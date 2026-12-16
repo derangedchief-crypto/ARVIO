@@ -31,7 +31,7 @@ jobs:
           Path(os.environ["RUNNER_TEMP"],"diagnostic.keystore").write_bytes(
               base64.b64decode(os.environ["RELEASE_KEYSTORE_BASE64"],validate=True))
           PY
-      - name: Compare player startup without the embedded ARVIO runtime
+      - name: Capture exact combined APK startup and blocked thread stacks
         uses: reactivecircus/android-emulator-runner@v2
         env:
           GH_TOKEN: ${{ github.token }}

@@ -43,7 +43,9 @@ cp "$ROOT/host/player-v3.apk" "$WORK/baseline.apk"
 gh run download 49894533226 --repo "$GITHUB_REPOSITORY" \
   --name extreme-hub-tivimate-candidate --dir "$WORK/shipped"
 cp "$WORK/shipped/Extreme-Hub-TiviMate.apk" "$WORK/shipped.apk"
-for name in baseline signer-only renamed renamed-version shipped; do
+adb root
+adb wait-for-device
+for name in shipped; do
   if [[ "$name" == renamed* || "$name" == shipped ]]; then package=com.arvio.tv.integration; else package=ar.tvplayer.tv; fi
   # These removals affect ONLY the fresh, disposable emulator.
   adb uninstall "$package" >/dev/null 2>&1 || true
@@ -52,6 +54,13 @@ for name in baseline signer-only renamed renamed-version shipped; do
   adb shell am start -W -n "$package/ar.tvplayer.tv.ui.MainActivity" > "$WORK/logs/$name-launch.txt"
   # Capture a bounded startup trace, including delayed JNI failure. No polling.
   timeout 80 adb logcat -v threadtime > "$WORK/logs/$name-logcat.txt" || test "$?" = 124
+  pid="$(adb shell pidof "$package" | tr -d '\r')"
+  if [[ "$pid" =~ ^[0-9]+$ ]]; then
+    adb shell debuggerd -b "$pid" > "$WORK/logs/$name-native-threads.txt" 2>&1 || true
+    adb shell kill -3 "$pid"
+    timeout 10 adb logcat -v threadtime > "$WORK/logs/$name-thread-capture.txt" || test "$?" = 124
+    adb pull /data/anr "$WORK/logs/$name-anr" || true
+  fi
   adb shell dumpsys activity activities > "$WORK/logs/$name-activities.txt"
   adb shell screencap -p /sdcard/native-diagnostic.png
   adb pull /sdcard/native-diagnostic.png "$WORK/logs/$name.png"
@@ -62,6 +71,8 @@ import re
 from pathlib import Path
 root=Path("build/native-diagnostic/logs")
 for name in ("baseline","signer-only","renamed","renamed-version","shipped"):
+    if not (root/(name+"-logcat.txt")).exists():
+        continue
     text=(root/(name+"-logcat.txt")).read_text(errors="replace")
     matches=[line for line in text.splitlines() if any(t in line for t in (
         "JNI_ERR","JNI_OnLoad","libavutil.so","FATAL EXCEPTION","ARVIO"))]
