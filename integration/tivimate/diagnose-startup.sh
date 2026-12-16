@@ -17,6 +17,7 @@ from manifest import rewrite_manifest,rewrite_resource_package
 root=Path("build/native-diagnostic")
 for name,relocate,version in (("signer-only",False,1000005332),
                              ("manifest-only",False,1000005332),
+                             ("process-name",False,1000005332),
                              ("renamed",True,1000005332),
                              ("renamed-version",True,455)):
     with zipfile.ZipFile("integration/tivimate/host/player-v3.apk") as src, zipfile.ZipFile(root/(name+"-unsigned.apk"),"w") as dst:
@@ -24,16 +25,17 @@ for name,relocate,version in (("signer-only",False,1000005332),
             if re.fullmatch(r"META-INF/([^/]+\.(SF|RSA|DSA|EC)|MANIFEST\.MF)",info.filename,re.I):
                 continue
             data=src.read(info)
-            if relocate or name=="manifest-only":
+            if relocate or name in ("manifest-only","process-name"):
                 if info.filename=="AndroidManifest.xml":
-                    data=rewrite_manifest(data,version,"5.3.3" if version==1000005332 else "2.0.138-integration")
+                    data=rewrite_manifest(data,version,"5.3.3" if version==1000005332 else "2.0.138-integration",
+                        native_process="ar.tvplayer.tv" if name=="process-name" else None)
                 elif relocate and info.filename=="resources.arsc":
                     data=rewrite_resource_package(data)
                 elif relocate and (root/"relocated"/info.filename).is_file():
                     data=(root/"relocated"/info.filename).read_bytes()
             dst.writestr(info,data)
 PY
-for name in signer-only manifest-only renamed renamed-version; do
+for name in signer-only manifest-only process-name renamed renamed-version; do
   "$BT/zipalign" -f -P 16 4 "$WORK/$name-unsigned.apk" "$WORK/$name-aligned.apk"
   "$BT/apksigner" sign --ks "$RUNNER_TEMP/diagnostic.keystore" \
     --ks-key-alias "$RELEASE_KEY_ALIAS" --ks-pass env:RELEASE_KEYSTORE_PASSWORD \
@@ -45,8 +47,8 @@ gh run download 49894533226 --repo "$GITHUB_REPOSITORY" \
 cp "$WORK/shipped/Extreme-Hub-TiviMate.apk" "$WORK/shipped.apk"
 adb root
 adb wait-for-device
-for name in signer-only renamed manifest-only; do
-  if [[ "$name" == renamed* || "$name" == shipped || "$name" == manifest-only ]]; then package=com.arvio.tv.integration; else package=ar.tvplayer.tv; fi
+for name in process-name; do
+  package=com.arvio.tv.integration
   # These removals affect ONLY the fresh, disposable emulator.
   adb uninstall "$package" >/dev/null 2>&1 || true
   adb logcat -c
@@ -54,7 +56,9 @@ for name in signer-only renamed manifest-only; do
   adb shell am start -W -n "$package/ar.tvplayer.tv.ui.MainActivity" > "$WORK/logs/$name-launch.txt"
   # Capture a bounded startup trace, including delayed JNI failure. No polling.
   timeout 80 adb logcat -v threadtime > "$WORK/logs/$name-logcat.txt" || test "$?" = 124
-  pid="$(adb shell pidof "$package" | tr -d '\r')"
+  process="$package"
+  if [[ "$name" == process-name ]]; then process=ar.tvplayer.tv; fi
+  pid="$(adb shell pidof "$process" | tr -d '\r')"
   if [[ "$pid" =~ ^[0-9]+$ ]]; then
     adb shell debuggerd -b "$pid" > "$WORK/logs/$name-native-threads.txt" 2>&1 || true
     adb shell kill -3 "$pid"
@@ -70,7 +74,7 @@ python3 - <<'PY'
 import re
 from pathlib import Path
 root=Path("build/native-diagnostic/logs")
-for name in ("baseline","signer-only","manifest-only","renamed","renamed-version","shipped"):
+for name in ("baseline","signer-only","manifest-only","process-name","renamed","renamed-version","shipped"):
     if not (root/(name+"-logcat.txt")).exists():
         continue
     text=(root/(name+"-logcat.txt")).read_text(errors="replace")

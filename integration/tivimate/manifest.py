@@ -77,7 +77,7 @@ class StringPool:
                 + struct.pack("<" + "I" * len(offsets), *offsets) + content)
 
 
-def rewrite_manifest(data, version_code, version_name):
+def rewrite_manifest(data, version_code, version_name, native_process=None):
     assert u16(data, 0) == 3 and u32(data, 4) == len(data)
     chunks = []
     offset = u16(data, 2)
@@ -93,6 +93,8 @@ def rewrite_manifest(data, version_code, version_name):
         offset += size
     if pool is None:
         raise ValueError("Missing string pool")
+    resource_map = next(c for c in chunks if u16(c, 0) == 0x180)
+    resource_ids = list(struct.unpack_from("<" + "I" * ((len(resource_map) - 8) // 4), resource_map, 8))
     changed = set()
     for chunk in chunks:
         if u16(chunk, 0) != 0x102:
@@ -136,6 +138,26 @@ def rewrite_manifest(data, version_code, version_name):
                 chunk[pos + 15] = 0x10
                 put32(chunk, pos + 16, number)
                 changed.add((tag, attr))
+        if tag == "application" and native_process is not None:
+            # Preserve Android's resource-ID attribute order for obtainAttributes.
+            name_index = pool.index("process")
+            assert resource_ids[name_index] == 0x01010011
+            namespace = pool.index("http://schemas.android.com/apk/res/android")
+            value = pool.index(native_process)
+            attribute = struct.pack("<IIIHBBI", namespace, name_index, value, 8, 0, 3, value)
+            index = count
+            for i in range(count):
+                attribute_name = u32(chunk, start + stride * i + 4)
+                if resource_ids[attribute_name] > 0x01010011:
+                    index = i
+                    break
+            chunk[start + stride * index:start + stride * index] = attribute
+            struct.pack_into("<H", chunk, 28, count + 1)
+            for field in (30, 32, 34):
+                old = u16(chunk, field)
+                if old and old >= index + 1:
+                    struct.pack_into("<H", chunk, field, old + 1)
+            put32(chunk, 4, len(chunk))
     assert {("manifest", "package"), ("manifest", "versionCode"),
             ("manifest", "versionName"), ("application", "name")} <= changed
     result = b"".join(pool.encode() if u16(c, 0) == 1 else c for c in chunks)
