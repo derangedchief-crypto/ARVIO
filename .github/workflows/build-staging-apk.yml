@@ -35,11 +35,8 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install packaging SDK
-        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"'
 
       - name: Prepare production configuration
         run: python3 integration/tivimate/prepare-secrets.py
