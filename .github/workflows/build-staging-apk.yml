@@ -9,19 +9,27 @@ on:
         description: "Run emulator-only native startup comparison; no APK artifact"
         type: boolean
         default: false
+      recovery:
+        description: "Prepare user-requested manual recovery from published production APK; no release"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   actions: read
 
 jobs:
+  production-recovery:
+    if: inputs.recovery == true
+    uses: ./.github/workflows/recover-production-apk.yml
+    secrets: inherit
   native-diagnostic:
-    if: inputs.diagnostic == true
+    if: inputs.diagnostic == true && inputs.recovery != true
     uses: ./.github/workflows/diagnose-native-startup.yml
     secrets: inherit
   build-staging-apk:
     name: Build signed Hub and TiviMate candidate
-    if: github.ref == 'refs/heads/integration/tivimate-native-ui' && inputs.diagnostic != true
+    if: github.ref == 'refs/heads/integration/tivimate-native-ui' && inputs.diagnostic != true && inputs.recovery != true
     runs-on: ubuntu-latest
     env:
       TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}

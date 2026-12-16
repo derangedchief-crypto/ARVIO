@@ -1,0 +1,79 @@
+name: Prepare manually installed Hub recovery
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  recovery:
+    if: github.ref == 'refs/heads/integration/tivimate-native-ui'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Download exact already-published production APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p build/recovery
+          gh release download v2.0.137 --repo "$GITHUB_REPOSITORY" \
+            --pattern ExtremeTV.apk --dir build/recovery
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+      - name: Change only APK version metadata
+        run: |
+          python3 integration/tivimate/recover-production.py package \
+            build/recovery/ExtremeTV.apk build/recovery/unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -P 16 4 \
+            build/recovery/unsigned.apk build/recovery/aligned.apk
+      - name: Sign recovery using existing production identity
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,base64
+          from pathlib import Path
+          Path(os.environ["RUNNER_TEMP"],"recovery.keystore").write_bytes(
+              base64.b64decode(os.environ["RELEASE_KEYSTORE_BASE64"],validate=True))
+          PY
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+            --ks "$RUNNER_TEMP/recovery.keystore" --ks-key-alias "$RELEASE_KEY_ALIAS" \
+            --ks-pass env:RELEASE_KEYSTORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
+            --out build/recovery/Extreme-Hub-Recovery.apk build/recovery/aligned.apk
+      - name: Verify unchanged production code, package and certificate
+        run: |
+          set -euo pipefail
+          python3 integration/tivimate/recover-production.py verify \
+            build/recovery/ExtremeTV.apk build/recovery/Extreme-Hub-Recovery.apk \
+            | tee build/recovery/verification.txt
+          python3 - <<'PY'
+          import os,re,subprocess
+          from pathlib import Path
+          bt=Path(os.environ["ANDROID_HOME"])/"build-tools/35.0.0"
+          for name,code in (("ExtremeTV.apk","453"),("Extreme-Hub-Recovery.apk","454")):
+              path=Path("build/recovery")/name
+              text=subprocess.check_output([bt/"aapt","dump","badging",path],text=True)
+              assert f"package: name='com.arvio.tv.beta' versionCode='{code}'" in text
+              assert "versionName='2.0.137" in text
+              assert "ar.tvplayer.tv.ui.MainActivity" not in text
+              signature=subprocess.check_output([bt/"apksigner","verify","--print-certs",path],text=True)
+              assert "Signer #1 certificate SHA-256 digest: 3273d0b0294a689565ab4b0c8ef7e1887e2ca680240718f5521628b5c46328b7" in signature
+          print("PASS: recovery has production package, matching signer and code454")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extreme-hub-production-recovery
+          path: |
+            build/recovery/Extreme-Hub-Recovery.apk
+            build/recovery/verification.txt
+          retention-days: 14
+      - name: Remove recovery signer
+        if: always()
+        run: rm -f "$RUNNER_TEMP/recovery.keystore"
