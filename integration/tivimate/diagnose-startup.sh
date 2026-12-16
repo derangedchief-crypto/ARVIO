@@ -5,8 +5,8 @@ ROOT=integration/tivimate
 WORK="$PWD/build/native-diagnostic"
 BT="$ANDROID_HOME/build-tools/35.0.0"
 mkdir -p "$WORK"/{tools,relocated,logs}
-curl -fsSL https://repo.maven.apache.org/maven2/org/smali/dexlib2/2.5.2/dexlib2-2.5.2.jar -o "$WORK/tools/dexlib.jar"
-curl -fsSL https://repo.maven.apache.org/maven2/com/google/guava/guava/27.1-android/guava-27.1-android.jar -o "$WORK/tools/guava.jar"
+curl -fsSL --retry 5 --retry-max-time 180 https://repo.maven.apache.org/maven2/org/smali/dexlib2/2.5.2/dexlib2-2.5.2.jar -o "$WORK/tools/dexlib.jar"
+curl -fsSL --retry 5 --retry-max-time 180 https://repo.maven.apache.org/maven2/com/google/guava/guava/27.1-android/guava-27.1-android.jar -o "$WORK/tools/guava.jar"
 python3 "$ROOT/check-tools.py" "$WORK/tools"
 java -Xmx2g -cp "$WORK/tools/dexlib.jar:$WORK/tools/guava.jar" \
     "$ROOT/RelocateHost.java" "$ROOT/host/player-v3.apk" "$WORK/relocated"
