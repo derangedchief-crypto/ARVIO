@@ -24,8 +24,9 @@ def identity(file):
 
 old_pkg, old_code, _ = identity(production)
 pkg, code, name = identity(apk)
-assert pkg == old_pkg == "com.arvio.tv.beta", "Production package mismatch"
-assert code > old_code, "Version code must exceed the current customer release"
+assert old_pkg == "com.arvio.tv.beta", "Unexpected customer reference APK"
+assert pkg == "com.arvio.tv.integration", "Refusing a test APK that could replace an existing Hub"
+assert pkg not in ("com.arvio.tv.beta", "com.arvio.tv.test")
 for path in (production, apk):
     result = subprocess.check_output([bt / "apksigner", "verify", "--verbose", "--print-certs", path], text=True)
     assert "Signer #1 certificate SHA-256 digest: " + certificate in result, "Release certificate mismatch"
@@ -58,6 +59,7 @@ with zipfile.ZipFile(base) as old, zipfile.ZipFile(apk) as new:
         for marker in (b"Lcom/arflix/tv/embedding/EmbeddedArvio;", b"initializeForEmbedding",
                        b"Ldagger/hilt/android/internal/managers/EmbeddedComponents;"):
             assert marker in dex, "R8 removed embedded entry point"
-print(f"PASS: production update identity {pkg}, {old_code} -> {code}; release certificate matches")
+print(f"PASS: isolated test identity {pkg}, version {code}; distinct from production and Hub Test")
+print("PASS: stable release certificate matches; this APK cannot update production Hub")
 print("PASS: embedded entry points, payload digest, player resources/assets, ZIP and alignment")
 print("SHA-256:", hashlib.sha256(apk.read_bytes()).hexdigest())

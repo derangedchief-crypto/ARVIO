@@ -1,7 +1,7 @@
 name: Build Optimized Test APK
 
-# Integration-branch candidate only. Uses the customer identity/signature but
-# uploads an Actions artifact, never the customer or staging-testing channels.
+# Separate integration package, signed with the stable key. Uploads an Actions
+# artifact, never the customer or staging-testing channels.
 on:
   workflow_dispatch:
 
@@ -67,7 +67,7 @@ jobs:
           test "$certificate_sha" = 3273d0b0294a689565ab4b0c8ef7e1887e2ca680240718f5521628b5c46328b7
 
       - name: Build embedded production-configured ARVIO
-        run: bash ./gradlew :app:assembleSideloadStaging --no-daemon --max-workers=2
+        run: bash ./gradlew :app:assembleSideloadStaging -PembeddedIntegration=true --no-daemon --max-workers=2
 
       - name: Verify embedded configuration
         run: python3 integration/tivimate/check-config.py

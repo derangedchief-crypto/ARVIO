@@ -30,8 +30,8 @@ existing player rather than translating channel IDs between databases.
 
 Portable build/packaging scripts and the hash-pinned player input now live in
 `integration/tivimate/`. The integration branch's `build-staging-apk.yml` uses
-GitHub production configuration and release signing, verifies compatibility
-against the latest published customer APK, and uploads an Actions artifact.
+GitHub configuration and stable signing, enforces the isolated
+`com.arvio.tv.integration` package, and uploads an Actions artifact.
 It does not publish to either update channel. See `integration/tivimate/README.md`.
 Phone verification must cover ARVIO startup, TV transition, preview rendering,
 select-to-fullscreen, and Back-to-menu.

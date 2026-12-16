@@ -67,6 +67,8 @@ public final class NativeArvioLoader {
         new Thread(new Runnable() {
             @Override public void run() {
             try {
+                awaitPlayerNativeInitialization(host);
+                android.util.Log.i(TAG, "Preparing embedded runtime after player native initialization");
                 prepare(host);
                 host.runOnUiThread(new Runnable() {
                     @Override public void run() {
@@ -111,6 +113,21 @@ public final class NativeArvioLoader {
             }
             }
         }, "arvio-ui-loader").start();
+    }
+
+    private static void awaitPlayerNativeInitialization(Activity host) throws Exception {
+        // The pinned player's native loader counts this latch down only AFTER
+        // System.loadLibrary returns. Loading ARVIO's native dependencies on the
+        // main thread meanwhile can block Runtime's global library-load monitor.
+        // Wait on the loader thread, leaving the main looper free for JNI startup.
+        Class<?> state = Class.forName("ar.tvplayer.core.domain.ᵻʽᵯ", true, host.getClassLoader());
+        Object value = state.getField("ːˏᵟᵯ").get(null);
+        if (!(value instanceof java.util.concurrent.CountDownLatch))
+            throw new IOException("Unexpected player native initialization state");
+        android.util.Log.i(TAG, "Waiting for player native initialization on loader thread");
+        if (!((java.util.concurrent.CountDownLatch) value).await(30, java.util.concurrent.TimeUnit.SECONDS))
+            throw new IOException("Player native initialization did not complete within 30 seconds");
+        android.util.Log.i(TAG, "Player native initialization completed");
     }
 
     private static void installHomeButton(Activity host) {

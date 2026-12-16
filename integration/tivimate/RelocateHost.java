@@ -9,7 +9,7 @@ import org.jf.dexlib2.rewriter.*;
 /** Relocate package-valued strings, retaining every original class descriptor. */
 public class RelocateHost {
     public static void main(String[] args) throws Exception {
-        String old = "ar.tvplayer.tv", pkg = "com.arvio.tv.beta";
+        String old = "ar.tvplayer.tv", pkg = "com.arvio.tv.integration";
         Map<String, String> replacements = new java.util.HashMap<>();
         replacements.put(old, pkg);
         for (String suffix : new String[] {".fileprovider", ".androidx-startup",

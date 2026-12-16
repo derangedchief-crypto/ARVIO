@@ -2,7 +2,7 @@
 import struct
 
 OLD = "ar.tvplayer.tv"
-PACKAGE = "com.arvio.tv.beta"
+PACKAGE = "com.arvio.tv.integration"
 IDENTITIES = {
     OLD: PACKAGE,
     **{OLD + suffix: PACKAGE + suffix for suffix in (
@@ -117,7 +117,7 @@ def rewrite_manifest(data, version_code, version_name):
             elif tag == "uses-sdk" and attr == "minSdkVersion":
                 number = 26
             elif tag == "application" and attr == "label":
-                replacement = "Extreme Hub"
+                replacement = "Hub + TV Test"
             elif attr in ("name", "targetActivity", "backupAgent", "appComponentFactory") and text:
                 if text.startswith("."):
                     replacement = OLD + text
