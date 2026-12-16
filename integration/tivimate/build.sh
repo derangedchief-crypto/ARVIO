@@ -8,8 +8,7 @@ BT="$SDK/build-tools/35.0.0"
 UI="${1:?Supply the source-built sideload staging APK}"
 mkdir -p "$WORK"/{classes,helper,relocated,tools}
 # Public build dependencies only; no machine-specific tool paths or signing keys.
-curl -fsSL https://repo.maven.apache.org/maven2/org/smali/dexlib2/2.5.2/dexlib2-2.5.2.jar -o "$WORK/tools/dexlib.jar"
-curl -fsSL https://repo.maven.apache.org/maven2/com/google/guava/guava/27.1-android/guava-27.1-android.jar -o "$WORK/tools/guava.jar"
+cp "$ROOT/tools/dexlib.jar" "$ROOT/tools/guava.jar" "$WORK/tools/"
 python3 "$ROOT/check-tools.py" "$WORK/tools"
 javac -source 8 -target 8 -bootclasspath "$SDK/platforms/android-36/android.jar" \
     -d "$WORK/classes" "$ROOT"/java/*.java
