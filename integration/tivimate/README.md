@@ -88,11 +88,18 @@ renamed package with original version, and renamed package with Hub version.
 It uploads logs/screenshots only, never APKs or release-channel changes.
 Emulator findings must be distinguished from the user's ARM64 phone results.
 
-Run 49899769175: all four host-only variants log successful x86_64 libavutil
-initialization and attach the v3 overlay. No package/signing/version-only failure
-was reproduced on that emulator. The next comparison adds the exact combined
+Run 49899769175: all four host-only variants log x86_64 libavutil opening
+and attach the v3 overlay. This is NOT proof that JNI_OnLoad returned successfully.
+The next comparison adds the exact combined
 APK from run 49894533226. Its embedded payload is ARM-focused, so any later
 embedded native-library failure on x86 must be distinguished from host JNI_OnLoad.
+
+Run 49903978579: combined APK's worker stack is inside JNI_OnLoad+10870, calling
+poll. Main thread is idle. Disassembly at that address shows poll(NULL,0,-1),
+reached after five unsuccessful initialization retries. No native bypass was
+attempted. The next diagnostic captures baseline and renamed-host-only stacks
+as controls; earlier statements of successful host-only initialization were
+premature because nativeloader "ok" reports library opening, not JNI completion.
 
 The embedded runtime still needs additional wiring for OS-launched activities,
 providers, background workers, file-picking and casting. This branch is a

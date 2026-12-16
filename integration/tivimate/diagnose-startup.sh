@@ -45,7 +45,7 @@ gh run download 49894533226 --repo "$GITHUB_REPOSITORY" \
 cp "$WORK/shipped/Extreme-Hub-TiviMate.apk" "$WORK/shipped.apk"
 adb root
 adb wait-for-device
-for name in shipped; do
+for name in baseline renamed-version shipped; do
   if [[ "$name" == renamed* || "$name" == shipped ]]; then package=com.arvio.tv.integration; else package=ar.tvplayer.tv; fi
   # These removals affect ONLY the fresh, disposable emulator.
   adb uninstall "$package" >/dev/null 2>&1 || true
