@@ -1,23 +1,32 @@
 name: Build Optimized Test APK
 
-# Release-grade build (R8 + resource shrinking + baseline profile +
-# non-debuggable) for on-device performance testing against the Play Store
-# build. Installs alongside it because the `staging` build type applies
-# applicationIdSuffix ".beta".
-#
-# Cloud-secret validation is deliberately skipped: Supabase realtime sync and
-# Trakt are not in use here. R8, the baseline profile and the non-debuggable
-# flag are all unaffected, so performance results remain valid.
+# Integration-branch candidate only. Uses the customer identity/signature but
+# uploads an Actions artifact, never the customer or staging-testing channels.
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-staging-apk:
-    name: Build sideload staging APK
+    name: Build signed Hub and TiviMate candidate
+    if: github.ref == 'refs/heads/integration/tivimate-native-ui'
     runs-on: ubuntu-latest
+    env:
+      TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+      ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL: ${{ secrets.ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL }}
+      SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      APP_ANON_KEY: ${{ secrets.APP_ANON_KEY }}
+      TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+      TRAKT_CLIENT_SECRET: ${{ secrets.TRAKT_CLIENT_SECRET }}
     steps:
-      - name: Checkout
+      - name: Checkout selected integration commit
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -26,71 +35,94 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Prepare build configuration
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install packaging SDK
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+
+      - name: Prepare production configuration
+        run: python3 integration/tivimate/prepare-secrets.py
+
+      - name: Restore and verify production signer
         env:
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-          ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL: ${{ secrets.ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL }}
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          cp secrets.defaults.properties secrets.properties
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          names = ("RELEASE_KEYSTORE_BASE64", "RELEASE_KEYSTORE_PASSWORD", "RELEASE_KEY_ALIAS", "RELEASE_KEY_PASSWORD")
+          if any(not os.environ.get(k) for k in names):
+              raise SystemExit("Production signing secrets are required")
+          Path("app/release.keystore").write_bytes(base64.b64decode(os.environ[names[0]], validate=True))
+          def escape(s):
+              return s.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
+          Path("keystore.properties").write_text(
+              "storeFile=release.keystore\n" +
+              "\n".join(k+"="+escape(os.environ[e]) for k,e in (
+                  ("storePassword", names[1]), ("keyAlias", names[2]), ("keyPassword", names[3]))) + "\n")
+          PY
+          certificate_sha=$(keytool -exportcert -keystore app/release.keystore -alias "$RELEASE_KEY_ALIAS" -storepass:env RELEASE_KEYSTORE_PASSWORD 2>/dev/null | sha256sum | cut -d ' ' -f 1)
+          test "$certificate_sha" = 3273d0b0294a689565ab4b0c8ef7e1887e2ca680240718f5521628b5c46328b7
 
-          # Delete-then-append rather than `sed s|old|new|`: these values can
-          # legitimately contain '|', '&' or '/', which would corrupt a
-          # substitution. Deleting the placeholder line and appending is safe
-          # for any value, and later keys win in a .properties file anyway.
-          set_secret() {
-            key="$1"
-            value="$2"
-            if [ -z "$value" ]; then
-              return 0
-            fi
-            sed -i "/^${key}=/d" secrets.properties
-            printf '%s\n' "${key}=${value}" >> secrets.properties
-          }
+      - name: Build embedded production-configured ARVIO
+        run: bash ./gradlew :app:assembleSideloadStaging --no-daemon --max-workers=2
 
-          set_secret TMDB_API_KEY "${TMDB_API_KEY}"
-          set_secret ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL "${ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL}"
-          set_secret SENTRY_DSN "${SENTRY_DSN}"
+      - name: Verify embedded configuration
+        run: python3 integration/tivimate/check-config.py
 
-          if [ -z "${TMDB_API_KEY}" ]; then
-            echo "::warning::TMDB_API_KEY is not set — Trending/catalog rows will be empty."
-          fi
-          if [ -z "${SENTRY_DSN}" ]; then
-            echo "::warning::SENTRY_DSN is not set — crashes will NOT be reported even though ENABLE_CRASH_REPORTING is true for the staging build type."
-          fi
+      - name: Package combined Hub
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find app/build/outputs/apk/sideload/staging -maxdepth 1 -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          bash integration/tivimate/build.sh "${apks[0]}"
 
-          echo "Supabase/Trakt secrets intentionally omitted; cloud sync will be non-functional in this APK."
+      - name: Sign combined Hub with production key
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+            --ks app/release.keystore --ks-key-alias "$RELEASE_KEY_ALIAS" \
+            --ks-pass env:RELEASE_KEYSTORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
+            --out build/tivimate/Extreme-Hub-TiviMate.apk build/tivimate/combined-aligned.apk
 
-      - name: Build staging APK
-        # `staging` = initWith(release): R8 full mode, resource shrinking,
-        # baseline profile (committed at app/src/main/baseline-prof.txt, so no
-        # device is needed to generate it), isDebuggable=false.
-        # Signing falls back to the debug config when keystore.properties is
-        # absent, so the artifact is installable via adb.
-        #
-        # validateReleaseCloudSecrets is excluded: it is attached to
-        # preSideloadStagingBuild purely as a guard and produces no build output.
-        run: >-
-          ./gradlew :app:assembleSideloadStaging
-          -x :app:validateReleaseCloudSecrets
-          --no-daemon
-          --stacktrace
+      - name: Verify against the current customer APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/tivimate/production
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern ExtremeTV.apk --dir build/tivimate/production
+          python3 integration/tivimate/verify.py \
+            build/tivimate/Extreme-Hub-TiviMate.apk build/tivimate/production/ExtremeTV.apk \
+            | tee build/tivimate/verification.txt
 
-      - name: Upload APK artifact
+      - name: Upload verified combined APK
         uses: actions/upload-artifact@v4
         with:
-          name: arvio-staging-apk
-          path: app/build/outputs/apk/sideload/staging/*.apk
-          retention-days: 14
+          name: extreme-hub-tivimate-candidate
+          path: |
+            build/tivimate/Extreme-Hub-TiviMate.apk
+            build/tivimate/verification.txt
+            build/tivimate/host-changes.json
+          retention-days: 30
 
-      - name: Upload R8 mapping file
-        # Required to deobfuscate any stack trace from this build — R8 renames
-        # everything, so a raw logcat trace will be unreadable without it.
+      - name: Upload R8 mapping
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: arvio-staging-mapping
+          name: extreme-hub-tivimate-mapping
           path: app/build/outputs/mapping/sideloadStaging/mapping.txt
           retention-days: 90
-          if-no-files-found: warn
+          if-no-files-found: ignore
+
+      - name: Remove signing and configuration files
+        if: always()
+        run: rm -f app/release.keystore keystore.properties secrets.properties

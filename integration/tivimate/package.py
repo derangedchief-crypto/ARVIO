@@ -1,0 +1,39 @@
+"""Create the unsigned combined Hub candidate. No signing keys are read here."""
+import hashlib
+import json
+import re
+import sys
+import zipfile
+from pathlib import Path
+from manifest import rewrite_manifest, rewrite_resource_package
+
+BASE_SHA = "83358d1299bf28148424ab1031e223ea85315f7d7c989917d3b110305e2c4428"
+root = Path(__file__).resolve().parent
+base = root / "host/player-v3.apk"
+embedded, work = map(Path, sys.argv[1:3])
+version, name = int(sys.argv[3]), sys.argv[4]
+assert version > 453
+assert hashlib.sha256(base.read_bytes()).hexdigest() == BASE_SHA
+signature = r"META-INF/([^/]+\.(SF|RSA|DSA|EC)|MANIFEST\.MF)"
+changes = {}
+with zipfile.ZipFile(base) as source, zipfile.ZipFile(work / "combined-unsigned.apk", "w") as target:
+    for info in source.infolist():
+        if re.fullmatch(signature, info.filename, re.I):
+            continue
+        old = source.read(info)
+        new = old
+        if info.filename == "AndroidManifest.xml":
+            new = rewrite_manifest(old, version, name)
+        elif info.filename == "resources.arsc":
+            new = rewrite_resource_package(old)
+        elif info.filename == "classes25.dex":
+            new = (work / "helper/classes.dex").read_bytes()
+        elif (work / "relocated" / info.filename).is_file():
+            new = (work / "relocated" / info.filename).read_bytes()
+        if old != new:
+            changes[info.filename] = hashlib.sha256(new).hexdigest()
+        target.writestr(info, new)
+    target.write(embedded, "assets/arvio-native/arvio-ui.apk", compress_type=zipfile.ZIP_STORED)
+    target.writestr("assets/arvio-native/sha256.txt", hashlib.sha256(embedded.read_bytes()).hexdigest())
+(work / "host-changes.json").write_text(json.dumps(changes, indent=2) + "\n")
+print("Packaged Hub identity, embedded runtime and relocated player")

@@ -83,7 +83,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.hilt.navigation.compose.hiltViewModel
+import com.arflix.tv.embedding.arvioViewModel as hiltViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.metrics.performance.JankStats
@@ -697,6 +697,7 @@ fun ArflixApp(
 ) {
     val context = LocalContext.current
     val authState by authRepository.authState.collectAsStateWithLifecycle()
+    val embeddedTv = com.arflix.tv.embedding.LocalEmbeddedTv.current
     val activeProfileState by remember(profileRepository) {
         profileRepository.activeProfile.map { profile ->
             ActiveProfileLoadState.Loaded(profile) as ActiveProfileLoadState
@@ -722,6 +723,16 @@ fun ArflixApp(
         activeProfileState is ActiveProfileLoadState.Loaded &&
         authState !is AuthState.Loading &&
         gateOnboardingDone != null
+
+    if (com.arflix.tv.embedding.LocalEmbeddedTv.current != null) {
+        LaunchedEffect(startupReady, startupIntroComplete, authState, activeProfileState, gateOnboardingDone) {
+            android.util.Log.i("ARVIO_NATIVE_STARTUP",
+                "ready=$startupReady intro=$startupIntroComplete " +
+                    "authLoading=${authState is AuthState.Loading} " +
+                    "profileLoaded=${activeProfileState is ActiveProfileLoadState.Loaded} " +
+                    "onboardingLoaded=${gateOnboardingDone != null}")
+        }
+    }
 
     if (!startupReady || !startupIntroComplete) {
         ArvioLoadingScreen()
@@ -865,7 +876,9 @@ fun ArflixApp(
                 currentRoute = currentRoute,
                 onNavigate = { route ->
                     if (showBottomBar) {
-                        navController.navigate(route) {
+                        if (embeddedTv != null && route.substringBefore("?") == "tv") {
+                            embeddedTv()
+                        } else navController.navigate(route) {
                             popUpTo("home") { inclusive = false }
                             launchSingleTop = true
                         }

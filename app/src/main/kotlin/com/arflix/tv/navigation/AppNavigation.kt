@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.hilt.navigation.compose.hiltViewModel
+import com.arflix.tv.embedding.arvioViewModel as hiltViewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -158,8 +158,11 @@ fun AppNavigation(
         }
         return
     }
+    val embeddedTv = com.arflix.tv.embedding.LocalEmbeddedTv.current
     val navigateTopLevel: (String) -> Unit = { route ->
-        navController.navigate(route) {
+        if (embeddedTv != null && route.substringBefore("?") == Screen.Tv.route.substringBefore("?")) {
+            embeddedTv()
+        } else navController.navigate(route) {
             popUpTo(Screen.Home.route) { saveState = true }
             launchSingleTop = true
             restoreState = true

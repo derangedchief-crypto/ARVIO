@@ -126,7 +126,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
-import androidx.hilt.navigation.compose.hiltViewModel
+import com.arflix.tv.embedding.arvioViewModel as hiltViewModel
 import androidx.compose.foundation.lazy.LazyColumn as TvLazyColumn
 import androidx.compose.foundation.lazy.LazyListState as TvLazyListState
 import androidx.compose.foundation.lazy.LazyRow as TvLazyRow

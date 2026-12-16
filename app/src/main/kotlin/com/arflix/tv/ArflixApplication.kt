@@ -100,6 +100,15 @@ class ArflixApplication : Application(), Configuration.Provider, ImageLoaderFact
     @Inject
     lateinit var xtreamEntitlementsGuard: XtreamEntitlementsGuard
 
+    fun initializeForEmbedding(context: android.content.Context) {
+        attachBaseContext(context)
+        super.onCreate()
+        instance = this
+        OkHttpProvider.init(this)
+        com.arflix.tv.core.runtime.PluginRuntimeHooks.onApplicationCreate(this)
+        appScope.launch { profileManager.initialize() }
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this

@@ -256,3 +256,10 @@
 -keep class com.arflix.tv.util.Result$* { *; }
 -keep class com.arflix.tv.util.UiState { *; }
 -keep class com.arflix.tv.util.UiState$* { *; }
+# The outer player loads these entry points from the embedded APK by reflection.
+-keep class com.arflix.tv.embedding.** { *; }
+-keep class dagger.hilt.android.internal.managers.EmbeddedComponents { *; }
+-keep class dagger.hilt.android.internal.lifecycle.EmbeddedViewModelFactory { *; }
+-keepclassmembers class com.arflix.tv.ArflixApplication {
+    public void initializeForEmbedding(android.content.Context);
+}

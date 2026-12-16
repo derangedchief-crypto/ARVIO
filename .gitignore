@@ -1,5 +1,6 @@
 # Built application files
 *.apk
+!integration/tivimate/host/player-v3.apk
 *.aar
 *.ap_
 *.aab

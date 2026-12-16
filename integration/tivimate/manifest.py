@@ -1,0 +1,162 @@
+"""Edit identity fields in compiled Android XML without rebuilding player resources."""
+import struct
+
+OLD = "ar.tvplayer.tv"
+PACKAGE = "com.arvio.tv.beta"
+IDENTITIES = {
+    OLD: PACKAGE,
+    **{OLD + suffix: PACKAGE + suffix for suffix in (
+        ".fileprovider", ".androidx-startup", ".tivimatevpn.init",
+        ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", ".reminders", ".settings",
+        ".action.REMINDER",
+    )},
+}
+NONE = 0xFFFFFFFF
+
+
+def u16(data, offset):
+    return struct.unpack_from("<H", data, offset)[0]
+
+
+def u32(data, offset):
+    return struct.unpack_from("<I", data, offset)[0]
+
+
+def put32(data, offset, value):
+    struct.pack_into("<I", data, offset, value)
+
+
+class StringPool:
+    def __init__(self, chunk):
+        count, styles, flags, start, style_start = struct.unpack_from("<5I", chunk, 8)
+        if styles:
+            raise ValueError("Manifest string styles are not supported")
+        self.strings = []
+        self.utf8 = bool(flags & 0x100)
+        for i in range(count):
+            pos = start + u32(chunk, u16(chunk, 2) + 4 * i)
+            if self.utf8:
+                _, pos = self.length(chunk, pos, 1)
+                size, pos = self.length(chunk, pos, 1)
+                value = chunk[pos:pos + size].decode("utf-8")
+            else:
+                size, pos = self.length(chunk, pos, 2)
+                value = chunk[pos:pos + 2 * size].decode("utf-16le")
+            self.strings.append(value)
+
+    @staticmethod
+    def length(data, pos, width):
+        high = 0x80 if width == 1 else 0x8000
+        first = data[pos] if width == 1 else u16(data, pos)
+        pos += width
+        if first & high:
+            second = data[pos] if width == 1 else u16(data, pos)
+            return ((first & ~high) << (8 * width)) | second, pos + width
+        return first, pos
+
+    def index(self, value):
+        if value not in self.strings:
+            self.strings.append(value)
+        return self.strings.index(value)
+
+    def encode(self):
+        # UTF-16 avoids ambiguous byte/character lengths. Existing indices stay stable.
+        offsets, content = [], bytearray()
+        for value in self.strings:
+            offsets.append(len(content))
+            raw = value.encode("utf-16le")
+            size = len(raw) // 2
+            if size >= 0x8000:
+                content.extend(struct.pack("<HH", 0x8000 | (size >> 16), size & 0xFFFF))
+            else:
+                content.extend(struct.pack("<H", size))
+            content.extend(raw + b"\0\0")
+        content.extend(b"\0" * (-len(content) % 4))
+        start = 28 + len(offsets) * 4
+        return (struct.pack("<HH6I", 1, 28, start + len(content), len(offsets), 0, 0, start, 0)
+                + struct.pack("<" + "I" * len(offsets), *offsets) + content)
+
+
+def rewrite_manifest(data, version_code, version_name):
+    assert u16(data, 0) == 3 and u32(data, 4) == len(data)
+    chunks = []
+    offset = u16(data, 2)
+    pool = None
+    while offset < len(data):
+        size = u32(data, offset + 4)
+        if size < 8 or offset + size > len(data):
+            raise ValueError("Invalid XML chunk")
+        chunk = bytearray(data[offset:offset + size])
+        if u16(chunk, 0) == 1:
+            pool = StringPool(chunk)
+        chunks.append(chunk)
+        offset += size
+    if pool is None:
+        raise ValueError("Missing string pool")
+    changed = set()
+    for chunk in chunks:
+        if u16(chunk, 0) != 0x102:
+            continue
+        tag = pool.strings[u32(chunk, 20)]
+        start = 16 + u16(chunk, 24)
+        stride, count = u16(chunk, 26), u16(chunk, 28)
+        for i in range(count):
+            pos = start + stride * i
+            attr = pool.strings[u32(chunk, pos + 4)]
+            kind, value = chunk[pos + 15], u32(chunk, pos + 16)
+            text = pool.strings[value] if kind == 3 else None
+            replacement = None
+            number = None
+            if tag == "manifest" and attr == "package":
+                assert text == OLD
+                replacement = PACKAGE
+            elif tag == "manifest" and attr == "versionCode":
+                number = version_code
+            elif tag == "manifest" and attr == "versionName":
+                replacement = version_name
+            elif tag == "uses-sdk" and attr == "minSdkVersion":
+                number = 26
+            elif tag == "application" and attr == "label":
+                replacement = "Extreme Hub"
+            elif attr in ("name", "targetActivity", "backupAgent", "appComponentFactory") and text:
+                if text.startswith("."):
+                    replacement = OLD + text
+                elif text in IDENTITIES:
+                    replacement = IDENTITIES[text]
+            elif attr in ("authorities", "taskAffinity") and text in IDENTITIES:
+                replacement = IDENTITIES[text]
+            if replacement is not None:
+                index = pool.index(replacement)
+                put32(chunk, pos + 8, index)
+                chunk[pos + 15] = 3
+                put32(chunk, pos + 16, index)
+                changed.add((tag, attr))
+            elif number is not None:
+                put32(chunk, pos + 8, NONE)
+                chunk[pos + 15] = 0x10
+                put32(chunk, pos + 16, number)
+                changed.add((tag, attr))
+    assert {("manifest", "package"), ("manifest", "versionCode"),
+            ("manifest", "versionName"), ("application", "name")} <= changed
+    result = b"".join(pool.encode() if u16(c, 0) == 1 else c for c in chunks)
+    return struct.pack("<HHI", 3, 8, 8 + len(result)) + result
+
+
+def rewrite_resource_package(data):
+    # Resource IDs and all resource contents stay unchanged. Only the package's
+    # fixed-width name changes to match Context.getPackageName()/getIdentifier.
+    result = bytearray(data)
+    assert u16(result, 0) == 2
+    offset, found = u16(result, 2), False
+    while offset < len(result):
+        size = u32(result, offset + 4)
+        assert size >= 8
+        if u16(result, offset) == 0x200:
+            pos = offset + 12
+            name = bytes(result[pos:pos + 256]).decode("utf-16le").rstrip("\0")
+            if name == OLD:
+                result[pos:pos + 256] = PACKAGE.encode("utf-16le").ljust(256, b"\0")
+                found = True
+        offset += size
+    assert found, "Player resource package not found"
+    return bytes(result)
