@@ -40,8 +40,11 @@ for name in signer-only renamed renamed-version; do
     --key-pass env:RELEASE_KEY_PASSWORD --out "$WORK/$name.apk" "$WORK/$name-aligned.apk"
 done
 cp "$ROOT/host/player-v3.apk" "$WORK/baseline.apk"
-for name in baseline signer-only renamed renamed-version; do
-  if [[ "$name" == renamed* ]]; then package=com.arvio.tv.integration; else package=ar.tvplayer.tv; fi
+gh run download 49894533226 --repo "$GITHUB_REPOSITORY" \
+  --name extreme-hub-tivimate-candidate --dir "$WORK/shipped"
+cp "$WORK/shipped/Extreme-Hub-TiviMate.apk" "$WORK/shipped.apk"
+for name in baseline signer-only renamed renamed-version shipped; do
+  if [[ "$name" == renamed* || "$name" == shipped ]]; then package=com.arvio.tv.integration; else package=ar.tvplayer.tv; fi
   # These removals affect ONLY the fresh, disposable emulator.
   adb uninstall "$package" >/dev/null 2>&1 || true
   adb logcat -c
@@ -58,7 +61,7 @@ python3 - <<'PY'
 import re
 from pathlib import Path
 root=Path("build/native-diagnostic/logs")
-for name in ("baseline","signer-only","renamed","renamed-version"):
+for name in ("baseline","signer-only","renamed","renamed-version","shipped"):
     text=(root/(name+"-logcat.txt")).read_text(errors="replace")
     matches=[line for line in text.splitlines() if any(t in line for t in (
         "JNI_ERR","JNI_OnLoad","libavutil.so","FATAL EXCEPTION","ARVIO"))]

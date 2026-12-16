@@ -88,6 +88,12 @@ renamed package with original version, and renamed package with Hub version.
 It uploads logs/screenshots only, never APKs or release-channel changes.
 Emulator findings must be distinguished from the user's ARM64 phone results.
 
+Run 49899769175: all four host-only variants log successful x86_64 libavutil
+initialization and attach the v3 overlay. No package/signing/version-only failure
+was reproduced on that emulator. The next comparison adds the exact combined
+APK from run 49894533226. Its embedded payload is ARM-focused, so any later
+embedded native-library failure on x86 must be distinguished from host JNI_OnLoad.
+
 The embedded runtime still needs additional wiring for OS-launched activities,
 providers, background workers, file-picking and casting. This branch is a
 test candidate, not a completed production-parity implementation.

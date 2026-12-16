@@ -3,6 +3,7 @@ on:
   workflow_call:
 permissions:
   contents: read
+  actions: read
 jobs:
   diagnose:
     if: github.ref == 'refs/heads/integration/tivimate-native-ui'
@@ -33,6 +34,7 @@ jobs:
       - name: Compare player startup without the embedded ARVIO runtime
         uses: reactivecircus/android-emulator-runner@v2
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
