@@ -4,14 +4,23 @@ name: Build Optimized Test APK
 # artifact, never the customer or staging-testing channels.
 on:
   workflow_dispatch:
+    inputs:
+      diagnostic:
+        description: "Run emulator-only native startup comparison; no APK artifact"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  native-diagnostic:
+    if: inputs.diagnostic == true
+    uses: ./.github/workflows/diagnose-native-startup.yml
+    secrets: inherit
   build-staging-apk:
     name: Build signed Hub and TiviMate candidate
-    if: github.ref == 'refs/heads/integration/tivimate-native-ui'
+    if: github.ref == 'refs/heads/integration/tivimate-native-ui' && inputs.diagnostic != true
     runs-on: ubuntu-latest
     env:
       TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}

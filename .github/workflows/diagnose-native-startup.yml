@@ -1,0 +1,55 @@
+name: Diagnose isolated native startup
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    if: github.ref == 'refs/heads/integration/tivimate-native-ui'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install packaging tools and enable emulator acceleration
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          sudo chmod 666 /dev/kvm
+      - name: Restore diagnostic signer
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          python3 - <<'PY'
+          import os,base64
+          from pathlib import Path
+          Path(os.environ["RUNNER_TEMP"],"diagnostic.keystore").write_bytes(
+              base64.b64decode(os.environ["RELEASE_KEYSTORE_BASE64"],validate=True))
+          PY
+      - name: Compare player startup without the embedded ARVIO runtime
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash integration/tivimate/diagnose-startup.sh
+      - name: Upload diagnostic logs and screenshots only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-startup-comparison
+          path: build/native-diagnostic/logs/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Remove diagnostic signer
+        if: always()
+        run: rm -f "$RUNNER_TEMP/diagnostic.keystore"

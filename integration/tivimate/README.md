@@ -75,6 +75,19 @@ the observed contention; whether package relocation also causes a separate nativ
 failure is unresolved and requires device verification. No native error or
 validation result is suppressed.
 
+## December 16, 15:35 report
+
+The isolated package also fails JNI_OnLoad. The loader reports the native-ready
+latch timeout at 15:34:40; the player reports fatal UnsatisfiedLinkError at
+15:35:05. ARVIO was not loaded, so the earlier two-runtime contention hypothesis
+does not explain this failure. The startup sequencing change is not a fix.
+
+`diagnose-native-startup.yml` compares the pinned host without embedded ARVIO
+on an ephemeral x86_64 emulator: unchanged baseline, production-signer-only,
+renamed package with original version, and renamed package with Hub version.
+It uploads logs/screenshots only, never APKs or release-channel changes.
+Emulator findings must be distinguished from the user's ARM64 phone results.
+
 The embedded runtime still needs additional wiring for OS-launched activities,
 providers, background workers, file-picking and casting. This branch is a
 test candidate, not a completed production-parity implementation.
