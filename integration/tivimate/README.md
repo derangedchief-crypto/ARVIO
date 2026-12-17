@@ -4,6 +4,21 @@ Branch: `integration/tivimate-graphite-theme`.
 
 ## Graphite theme experiment — candidate 460
 
+### Candidate 470 — player presentation
+
+Run `50161262384` passed. The player information card now has a subtle border,
+consistent secondary text, dark quality badges and a rounded channel-logo
+surface. Native action icons use matching dark tiles and medium-weight labels.
+Long OK opens the original action menu; screenshots include
+`graphite-player-info.png` and `graphite-player-actions.png`.
+
+Instrumentation verified the information card stays within the app, guide
+preview transforms are restored in fullscreen, and existing category, EPG
+repair and Home-return checks pass. Playback uses the local generated fixture;
+real-provider/device validation remains outstanding. The disposable emulator's
+Pixel Launcher is disabled in the smoke runner to prevent its unrelated ANR
+dialog from intercepting remote input.
+
 ### Candidate 469 — balanced whole-tab boundaries
 
 Run `50156793685` passed on retry (the first emulator run was interrupted by
