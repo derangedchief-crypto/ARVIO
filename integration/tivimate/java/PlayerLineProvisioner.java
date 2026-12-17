@@ -83,7 +83,14 @@ public final class PlayerLineProvisioner {
                             try { load(); } catch (Exception error) { finish(false); }
                         }
                     });
-                } catch (Exception error) { MAIN.post(() -> finish(false)); }
+                } catch (Exception error) {
+                    Throwable cause = error;
+                    for (int i = 0; i < 10 && cause.getCause() != null; i++) cause = cause.getCause();
+                    android.util.Log.e("ARVIO_LINE", "Playlist query failure type: " + cause.getClass().getName());
+                    for (StackTraceElement frame : cause.getStackTrace())
+                        android.util.Log.e("ARVIO_LINE", "Playlist query location: " + frame.toString());
+                    MAIN.post(() -> finish(false));
+                }
             }, "hub-activation-line").start();
         }
         long findPlaylist() throws Exception {
