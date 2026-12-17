@@ -52,6 +52,7 @@ final class GraphiteGuideHeader {
         overlay.setClipToPadding(true);
         guide.addView(overlay, new ViewGroup.LayoutParams(-1, -1));
         heading = text("EXTREME HUB  /  LIVE TV", 11, 0xfff3f2ef);
+        heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
         heading.setLetterSpacing(.12f);
         overlay.addView(heading);
         clock = new TextClock(host);
@@ -60,6 +61,8 @@ final class GraphiteGuideHeader {
         clock.setFormat12Hour("EEE d MMM · h:mm a");
         clock.setFormat24Hour("EEE d MMM · HH:mm");
         clock.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        clock.setSingleLine(true);
+        clock.setEllipsize(android.text.TextUtils.TruncateAt.END);
         overlay.addView(clock);
         scroll = new HorizontalScrollView(host);
         scroll.setTag("HUB_GUIDE_FILTER_VIEWPORT");
@@ -112,8 +115,19 @@ final class GraphiteGuideHeader {
         overlay.setClipBounds(new android.graphics.Rect(left, 0, right, height));
         View ruler = guide.findViewById(0x7f0b03a6);
         int rulerY = ruler == null ? dp(204) : ruler.getTop();
-        place(heading, left+inset, 0, Math.max(0, available/2-inset), dp(28));
-        place(clock, left+available/2, 0, Math.max(0, available/2-inset), dp(28));
+        boolean compact = available < dp(640);
+        String brand = compact ? "EXTREME HUB" : "EXTREME HUB  /  LIVE TV";
+        if (!brand.contentEquals(heading.getText())) heading.setText(brand);
+        String clock12 = compact ? "h:mm a" : "EEE d MMM · h:mm a";
+        String clock24 = compact ? "HH:mm" : "EEE d MMM · HH:mm";
+        if (!clock12.contentEquals(clock.getFormat12Hour())) {
+            clock.setFormat12Hour(clock12);
+            clock.setFormat24Hour(clock24);
+        }
+        int clockWidth = Math.min(available/2, dp(compact ? 90 : 220));
+        int headingWidth = Math.max(0, available-2*inset-clockWidth-dp(12));
+        place(heading, left+inset, 0, headingWidth, dp(28));
+        place(clock, right-inset-clockWidth, 0, clockWidth, dp(28));
         place(scroll, left+inset, Math.max(dp(140), rulerY-dp(39)),
             Math.max(0, available-2*inset), dp(34));
         place(footer, left, height-dp(26), available, dp(26));
@@ -254,7 +268,7 @@ final class GraphiteGuideHeader {
         ViewGroup best = null;
         if (root instanceof ViewGroup) {
             ViewGroup group = (ViewGroup)root;
-            if (root.getId() == 0x7f0b0435) best = group;
+            if (root.getId() == 0x7f0b0435 || isCategoryGrid(group)) best = group;
             for (int i = 0; i < group.getChildCount(); i++) {
                 ViewGroup candidate = findGroups(group.getChildAt(i));
                 if (candidate != null && (best == null ||
@@ -262,6 +276,14 @@ final class GraphiteGuideHeader {
             }
         }
         return best;
+    }
+    private boolean isCategoryGrid(ViewGroup group) {
+        if (!group.getClass().getName().endsWith("VerticalGridView")) return false;
+        // Identify native category rows themselves, rather than assuming the
+        // same container ID across all of the player's guide configurations.
+        for (int i = 0; i < group.getChildCount(); i++)
+            if (group.getChildAt(i).findViewById(0x7f0b03ea) instanceof TextView) return true;
+        return false;
     }
     private int groupScore(ViewGroup group) {
         boolean populated = group.findViewById(0x7f0b03ea) != null;
