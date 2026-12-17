@@ -159,10 +159,11 @@ public final class PlayerSmoke extends Instrumentation {
     void verifyCategoryTabs() throws Exception {
         sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
         runOnMainSync(() -> require(host.getCurrentFocus() != null &&
-            "HUB_GUIDE_TAB".equals(host.getCurrentFocus().getTag()), "Up did not reach category tabs"));
+            "HUB_GUIDE_TAB".equals(host.getCurrentFocus().getTag()) && host.getCurrentFocus().isSelected(),
+            "Up did not return to active category tab"));
         sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
-        runOnMainSync(() -> require(host.getCurrentFocus() instanceof TextView &&
-            "All channels".contentEquals(((TextView)host.getCurrentFocus()).getText()), "Right did not navigate tabs"));
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
+        runOnMainSync(() -> require(host.getCurrentFocus().isSelected(), "Left/Right did not navigate tabs"));
         sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
         runOnMainSync(() -> require(host.findViewById(0x7f0b0430).hasFocus(),
             "Back from tabs did not return to guide"));
@@ -179,8 +180,37 @@ public final class PlayerSmoke extends Instrumentation {
             require(grid != null && grid.getChildCount() == 1, "Sport tab did not filter native guide");
             TextView channel = grid.getChildAt(0).findViewById(0x7f0b03db);
             require(channel != null && "SPORT ONE".contentEquals(channel.getText()), "Sport tab selected wrong channel");
+            require(findTab(host.getWindow().getDecorView(), "Sport").isSelected(),
+                "Sport active tab did not follow native selection");
         });
         screenshot("graphite-sport-category");
+        runOnMainSync(() -> findTab(host.getWindow().getDecorView(), "All groups ›").requestFocus());
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        SystemClock.sleep(750);
+        runOnMainSync(() -> {
+            ViewGroup groups = host.findViewById(0x7f0b0435);
+            require(groups.isShown() && groups.hasFocus(), "All groups did not open original left category menu");
+            for (int i = 0; i < groups.getChildCount(); i++) {
+                TextView label = groups.getChildAt(i).findViewById(0x7f0b03ea);
+                if (label != null && "News".contentEquals(label.getText())) {
+                    groups.getChildAt(i).requestFocus();
+                    return;
+                }
+            }
+            throw new IllegalStateException("News missing from original category menu");
+        });
+        screenshot("original-left-categories");
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        SystemClock.sleep(1000);
+        runOnMainSync(() -> {
+            ViewGroup grid = host.findViewById(0x7f0b0430);
+            require(grid.getChildCount() == 1, "Original category menu did not filter guide");
+            TextView channel = grid.getChildAt(0).findViewById(0x7f0b03db);
+            require("NEWS 24".contentEquals(channel.getText()), "Original menu selected wrong channel");
+            require(findTab(host.getWindow().getDecorView(), "News").isSelected(),
+                "Filter shortcut did not follow original category menu");
+        });
+        screenshot("graphite-news-synced");
         runOnMainSync(() -> {
             View all = findTab(host.getWindow().getDecorView(), "All channels");
             require(all != null, "All channels tab missing");
@@ -192,8 +222,6 @@ public final class PlayerSmoke extends Instrumentation {
             ViewGroup grid = host.findViewById(0x7f0b0430);
             require(grid.getChildCount() >= 6, "All channels did not restore the guide");
         });
-        // Let the player's first-run tutorial finish before the appearance shot.
-        SystemClock.sleep(12000);
         screenshot("graphite-tabs-guide");
     }
     View findTab(View view, String name) {

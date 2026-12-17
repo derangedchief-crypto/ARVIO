@@ -9,6 +9,7 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
 
 /** Horizontal shortcuts invoke native group rows; the native full group list remains available. */
 final class GraphiteGuideHeader {
@@ -25,6 +26,12 @@ final class GraphiteGuideHeader {
     private View preview;
     private boolean previewScaled;
     private int consumedRelease = -1;
+    private Method selectedPosition, layoutManager, viewAtPosition;
+    private boolean selectionMappingFailed;
+    private static final String GUIDE_HINTS =
+        "OK  Watch     Hold OK  Options     ↑  Filters     Hold ←  Past guide     Back  Menu";
+    private static final String FILTER_HINTS =
+        "← / →  Browse filters     OK  Apply     ↓  Guide     Back  Guide";
 
     static GraphiteGuideHeader attach(Activity host, ViewGroup guide) {
         WeakReference<GraphiteGuideHeader> reference = ACTIVE.get(host);
@@ -59,7 +66,7 @@ final class GraphiteGuideHeader {
         tabs.setGravity(Gravity.CENTER_VERTICAL);
         scroll.addView(tabs, new ViewGroup.LayoutParams(-2, -1));
         overlay.addView(scroll);
-        footer = text("OK  Watch     Hold OK  Options     ↑  Categories     Hold ←  Past guide     Back  Menu", 10, 0xffa4a6aa);
+        footer = text(GUIDE_HINTS, 10, 0xffa4a6aa);
         footer.setBackgroundColor(0xff151617);
         footer.setPadding(dp(16), 0, dp(16), 0);
         overlay.addView(footer);
@@ -111,6 +118,8 @@ final class GraphiteGuideHeader {
             previewScaled = true;
         } else restorePreview();
         refreshTabs();
+        String hints = tabs.hasFocus() ? FILTER_HINTS : GUIDE_HINTS;
+        if (!hints.contentEquals(footer.getText())) footer.setText(hints);
     }
     void restorePreview() {
         if (previewScaled && preview != null) {
@@ -121,6 +130,7 @@ final class GraphiteGuideHeader {
     private void refreshTabs() {
         ViewGroup groups = host.findViewById(0x7f0b0435);
         if (groups == null) return;
+        syncNativeSelection(groups);
         List<View> rows = new ArrayList<>();
         StringBuilder key = new StringBuilder();
         for (int i = 0; i < groups.getChildCount(); i++) {
@@ -129,15 +139,59 @@ final class GraphiteGuideHeader {
             if (label == null || label.getText().length() == 0) continue;
             rows.add(row); key.append(label.getText()).append('\n');
         }
-        if (rows.isEmpty() || key.toString().equals(signature)) return;
+        if (rows.isEmpty()) return;
+        if (key.toString().equals(signature)) {
+            updateSelectedTabs();
+            return;
+        }
         // Recycled native rows are resolved again by text on activation.
         signature = key.toString();
+        View focus = tabs.findFocus();
+        String focusedName = focus instanceof TextView ? ((TextView)focus).getText().toString() : null;
         tabs.removeAllViews();
         for (View row : rows) {
             String name = ((TextView)row.findViewById(0x7f0b03ea)).getText().toString();
             addTab(name, () -> activate(name));
         }
         addTab("All groups ›", this::openGroups);
+        if (focusedName != null) {
+            for (int i = 0; i < tabs.getChildCount(); i++) {
+                TextView tab = (TextView)tabs.getChildAt(i);
+                if (focusedName.contentEquals(tab.getText())) { tab.requestFocus(); return; }
+            }
+            focusChosenTab();
+        }
+    }
+    private void syncNativeSelection(ViewGroup groups) {
+        if (selectionMappingFailed) return;
+        try {
+            if (selectedPosition == null) {
+                selectedPosition = groups.getClass().getMethod("getSelectedPosition");
+                layoutManager = groups.getClass().getMethod("getLayoutManager");
+                // Pinned RecyclerView.LayoutManager.findViewByPosition.
+                viewAtPosition = host.getClassLoader().loadClass("ʿᵖʞ").getMethod("ˉᵲ", int.class);
+            }
+            int position = (Integer)selectedPosition.invoke(groups);
+            Object manager = layoutManager.invoke(groups);
+            View row = manager == null ? null : (View)viewAtPosition.invoke(manager, position);
+            TextView label = row == null ? null : row.findViewById(0x7f0b03ea);
+            if (label != null && label.getText().length() > 0) chosen = label.getText().toString();
+        } catch (ReflectiveOperationException error) {
+            selectionMappingFailed = true;
+            android.util.Log.e("ARVIO_GRAPHITE", "Native category selection mapping unavailable", error);
+        }
+    }
+    private void updateSelectedTabs() {
+        for (int i = 0; i < tabs.getChildCount(); i++) {
+            TextView tab = (TextView)tabs.getChildAt(i);
+            boolean selected = chosen.contentEquals(tab.getText());
+            if (tab.isSelected() != selected) tab.setSelected(selected);
+        }
+    }
+    private void focusChosenTab() {
+        for (int i = 0; i < tabs.getChildCount(); i++)
+            if (tabs.getChildAt(i).isSelected()) { tabs.getChildAt(i).requestFocus(); return; }
+        if (tabs.getChildCount() > 0) tabs.getChildAt(0).requestFocus();
     }
     private void addTab(String name, Runnable action) {
         TextView tab = text(name, 13, 0xfff3f2ef);
@@ -177,10 +231,7 @@ final class GraphiteGuideHeader {
                 row.requestFocus();
                 row.performClick();
                 chosen = name;
-                for (int j = 0; j < tabs.getChildCount(); j++) {
-                    TextView tab = (TextView)tabs.getChildAt(j);
-                    tab.setSelected(name.contentEquals(tab.getText()));
-                }
+                updateSelectedTabs();
                 guide.post(() -> focusGrid());
                 return;
             }
@@ -230,7 +281,7 @@ final class GraphiteGuideHeader {
                 !grid.canScrollVertically(-1) && ui.tabs.getChildCount() > 0 &&
                 grid instanceof ViewGroup && ((ViewGroup)grid).getChildCount() > 0 &&
                 ((ViewGroup)grid).getChildAt(0).hasFocus()) {
-            if (down) ui.tabs.getChildAt(0).requestFocus();
+            if (down) ui.focusChosenTab();
             return true;
         }
         return false;
