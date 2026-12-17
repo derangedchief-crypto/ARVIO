@@ -116,22 +116,30 @@ public final class PlayerSmoke extends Instrumentation {
     void awaitGuide() throws Exception {
         long deadline = SystemClock.elapsedRealtime() + 90000;
         while (SystemClock.elapsedRealtime() < deadline) {
+            java.util.Set<Long> assignedChannels = new java.util.HashSet<>();
+            java.util.Set<Long> programmeChannels = new java.util.HashSet<>();
             for (String name : host.databaseList()) {
                 if (name.endsWith("-wal") || name.endsWith("-shm") || name.endsWith("-journal")) continue;
                 try (android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase.openDatabase(
                         host.getDatabasePath(name).getPath(), null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
-                     android.database.Cursor table = db.rawQuery("SELECT name FROM sqlite_master WHERE name='tvg_programs'", null)) {
-                    if (!table.moveToFirst()) continue;
-                    try (android.database.Cursor rows = db.rawQuery(
-                        "SELECT count(*) FROM tvg_programs p JOIN tvg_channels c ON c.id=p.tvg_channel_id " +
-                        "JOIN playlist_tvg_source_assignments a ON a.tvg_source_id=c.tvg_source_id " +
-                        "JOIN channels ch ON ch.playlist_id=a.playlist_id AND ch.tvg_id=c.xmltv_channel_id " +
-                        "WHERE p.title='Hub guide fixture'", null)) {
-                        rows.moveToFirst();
-                        if (rows.getInt(0) > 0) return;
+                     android.database.Cursor table = db.rawQuery(
+                         "SELECT name FROM sqlite_master WHERE name IN ('tvg_programs','tvg_channels')", null)) {
+                    while (table.moveToNext()) {
+                        boolean programmes = table.getString(0).equals("tvg_programs");
+                        String query = programmes
+                            ? "SELECT tvg_channel_id FROM tvg_programs WHERE title='Hub guide fixture'"
+                            : "SELECT c.id FROM tvg_channels c JOIN playlist_tvg_source_assignments a " +
+                              "ON a.tvg_source_id=c.tvg_source_id JOIN channels ch ON " +
+                              "ch.playlist_id=a.playlist_id AND ch.tvg_id=c.xmltv_channel_id";
+                        try (android.database.Cursor rows = db.rawQuery(query, null)) {
+                            while (rows.moveToNext())
+                                (programmes ? programmeChannels : assignedChannels).add(rows.getLong(0));
+                        }
                     }
                 }
             }
+            assignedChannels.retainAll(programmeChannels);
+            if (!assignedChannels.isEmpty()) return;
             SystemClock.sleep(500);
         }
         throw new IllegalStateException("EPG programmes missing or unassigned");
