@@ -91,7 +91,15 @@ public final class PlayerSmoke extends Instrumentation {
                     position[1]+card.getHeight() <= decor.getHeight(),
                     "Player information card extends outside the app");
             });
-            sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+            long pressTime = SystemClock.uptimeMillis();
+            sendKeySync(new KeyEvent(pressTime, pressTime, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_DPAD_CENTER, 0));
+            SystemClock.sleep(600);
+            sendKeySync(new KeyEvent(pressTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_DPAD_CENTER, 1, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                KeyEvent.FLAG_LONG_PRESS));
+            sendKeySync(new KeyEvent(pressTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP,
+                KeyEvent.KEYCODE_DPAD_CENTER, 0));
             SystemClock.sleep(750);
             screenshot("graphite-player-actions");
             dumpViews("player-actions");
