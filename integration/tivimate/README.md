@@ -4,6 +4,20 @@ Branch: `integration/tivimate-graphite-theme`.
 
 ## Graphite theme experiment — candidate 460
 
+### Candidate 465 — original menu/filter synchronisation
+
+Run `50150409116` passed. The user explicitly requested keeping both left
+menus and their existing behaviour; do not implement a persistent-rail change.
+Horizontal tabs remain extra shortcuts.
+
+Active filter styling now follows the native group grid's selected position,
+including changes made through the original left category menu. Up returns
+to the active filter; footer hints reflect whether focus is in tabs or guide.
+Tests opened the original menu through “All groups”, selected News there,
+verified NEWS 24 in the guide and the News shortcut highlight, then restored
+All channels. Existing EPG repair, provisioning and Home checks passed.
+Screenshots: `original-left-categories.png`, `graphite-news-synced.png`.
+
 ### Candidate 464 — category shortcuts and header/footer
 
 Run `50147829638` passed; APK artifact `17159611875`, evidence `17160936598`.
