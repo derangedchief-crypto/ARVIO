@@ -2,6 +2,34 @@
 
 Branch: `integration/tivimate-native-ui`.
 
+## Current result: candidate 457
+
+The user confirmed candidate 456 starts and plays successfully on their phone,
+and confirmed the separate production recovery restored normal operation.
+
+Candidate 457 adds Home to the actual native sidebar constraint chain, uses the
+Hub logo, removes the embedded activation message/padding wrapper, and applies
+mobile Hub / immersive player system-bar policies.
+
+After successful activation, the embedded Hub passes its canonical primary line
+in-process to `PlayerLineProvisioner`. The pinned player's own load/add/update
+ViewModels import Xtream channels. A read-only database lookup prevents duplicate
+imports; a stored owned-row ID lets a changed activation update that row. No
+credentials are written to logs by the adapter. TV handoff waits for import
+success and rechecks the activation binding.
+
+Run 50078777329 passed signing/package/payload verification and an API 35 x86_64
+instrumentation smoke test using a disposable local Xtream fixture: initial
+import, repeat import, changed-line update with one playlist remaining, and native
+Home row/click handling. The activation screenshot confirms the extra message
+and padding are gone. The player screenshot was obscured by Android's initial
+fullscreen hint; it is not proof of final sidebar appearance. Phone verification
+of layout, actual provider playback and preview/fullscreen/Back is still needed.
+
+The smoke instrumentation and fixture are separate emulator-only inputs, not
+included in the delivered APK. The candidate artifact is 17131171164, SHA-256
+`e3fd8d9b5cfd8f60df73c55475414e66a12bdb2c4f87d44ad043e56833e4c8aa`.
+
 ## Identity and workflow
 
 The shipped **Extreme Hub** customer artifact is `sideloadStaging`, whose
