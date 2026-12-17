@@ -42,10 +42,19 @@ public final class NativePlayerDatabase {
                 return rows.toArray(new String[rows.size()][]);
             } finally { ((AutoCloseable) statement).close(); }
         });
-        return (String[][]) await(loader, continuation ->
-            loader.loadClass("ᵗʓ").getMethod("ˈᵲᵢ", loader.loadClass("ᵙˊ"), function,
-                loader.loadClass("ᵪᵖᵯ"), boolean.class, boolean.class)
-                .invoke(null, continuation, block, database, true, false));
+        return (String[][]) await(loader, continuation -> {
+            // The optimized public wrapper narrows Function2 to SuspendLambda.
+            // Use its native coroutine body, retaining Room's own context/pool.
+            Class<?> continuationType = loader.loadClass("ᵙˊ");
+            Class<?> databaseType = loader.loadClass("ᵪᵖᵯ");
+            Object nativeBlock = loader.loadClass("ʿᵬˑˎ").getConstructor(continuationType, function,
+                databaseType, boolean.class, boolean.class)
+                .newInstance(continuation, block, database, true, false);
+            Object roomContext = loader.loadClass("ᵗʓ").getMethod("ᵟᵹᵙ", databaseType,
+                loader.loadClass("ᵥːᵻٴ")).invoke(null, database, nativeBlock);
+            return loader.loadClass("ᵲᵧˇ").getMethod("ᵠˏˏ", loader.loadClass("ᵩᵖᵥ"), function,
+                continuationType).invoke(null, roomContext, nativeBlock, continuation);
+        });
     }
 
     interface SuspendCall { Object invoke(Object continuation) throws Exception; }
