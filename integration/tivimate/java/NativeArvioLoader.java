@@ -46,15 +46,19 @@ public final class NativeArvioLoader {
         LinearLayout loading = new LinearLayout(host);
         loading.setOrientation(LinearLayout.VERTICAL);
         loading.setGravity(Gravity.CENTER);
-        loading.setBackgroundColor(Color.rgb(18, 22, 31));
+        loading.setBackgroundColor(Color.rgb(21, 22, 23));
+        loading.setTag(TAG + "_TRANSITION");
         loading.setClickable(true);
         TextView label = new TextView(host);
-        label.setText("Loading ARVIO…");
+        // Keep the transition visually quiet. Recovery controls belong only to
+        // a failed load, not every launch and return from the player.
+        label.setVisibility(View.GONE);
         label.setTextColor(Color.WHITE);
         label.setTextSize(24);
         loading.addView(label);
         Button openTv = new Button(host);
-        openTv.setText("TV");
+        openTv.setText("Return to TV");
+        openTv.setVisibility(View.GONE);
         openTv.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
             decor.removeView(loading);
@@ -85,6 +89,7 @@ public final class NativeArvioLoader {
                             public void onViewAttachedToWindow(View view) {}
                             public void onViewDetachedFromWindow(View view) {
                                 view.removeOnAttachStateChangeListener(this);
+                                decor.removeView(loading);
                                 // Run after the embedded close releases focus and ViewModels.
                                 decor.post(new Runnable() {
                                     @Override public void run() {
@@ -95,10 +100,26 @@ public final class NativeArvioLoader {
                                 });
                             }
                         });
-                        decor.removeView(loading);
+                        // Keep the neutral backing until Compose actually draws;
+                        // attaching a root alone does not mean its first frame is ready.
+                        root.getViewTreeObserver().addOnDrawListener(new android.view.ViewTreeObserver.OnDrawListener() {
+                            boolean drawn;
+                            public void onDraw() {
+                                if (drawn) return;
+                                drawn = true;
+                                root.post(() -> {
+                                    if (root.getViewTreeObserver().isAlive())
+                                        root.getViewTreeObserver().removeOnDrawListener(this);
+                                    decor.removeView(loading);
+                                });
+                            }
+                        });
                         android.util.Log.i(TAG, "Source-built native ARVIO view attached");
                     } catch (Throwable error) {
-                        label.setText("ARVIO could not start. TV is available below.");
+                        label.setText("Hub could not start. You can return to TV.");
+                        label.setVisibility(View.VISIBLE);
+                        openTv.setVisibility(View.VISIBLE);
+                        openTv.requestFocus();
                         android.util.Log.e(TAG, "Native ARVIO attach failed", error);
                     }
                     }
@@ -107,7 +128,10 @@ public final class NativeArvioLoader {
                 android.util.Log.e(TAG, "Native ARVIO loading failed", error);
                 host.runOnUiThread(new Runnable() {
                     @Override public void run() {
-                        label.setText("ARVIO could not load. TV is available below.");
+                        label.setText("Hub could not load. You can return to TV.");
+                        label.setVisibility(View.VISIBLE);
+                        openTv.setVisibility(View.VISIBLE);
+                        openTv.requestFocus();
                     }
                 });
             }

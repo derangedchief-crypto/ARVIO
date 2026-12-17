@@ -33,6 +33,7 @@ public final class PlayerSmoke extends Instrumentation {
             }
             require(mounted, "Embedded activation did not mount");
             SystemClock.sleep(3000);
+            assertTransitionFinished();
             screenshot("activation");
             Exception guideFailure = null;
             try {
@@ -133,6 +134,7 @@ public final class PlayerSmoke extends Instrumentation {
                 require(mountedHome, "Keyboard Enter did not open Hub");
             });
             screenshot("home-return");
+            assertTransitionFinished();
             if (guideFailure != null) throw guideFailure;
             result.putString("stream", "PASS: activation, native import, duplicate prevention, changed-line update, Home menu, EPG programmes and missing-guide repair\n");
             finish(Activity.RESULT_OK, result);
@@ -147,6 +149,11 @@ public final class PlayerSmoke extends Instrumentation {
                 dumpView(host.getWindow().getDecorView(), out, 0);
             } catch (Exception e) { throw new RuntimeException(e); }
         });
+    }
+    void assertTransitionFinished() {
+        runOnMainSync(() -> require(host.getWindow().getDecorView()
+            .findViewWithTag("ARVIO_NATIVE_HOST_TRANSITION") == null,
+            "Loading backing remained after Hub rendered"));
     }
     void dumpView(View view, PrintWriter out, int depth) {
         int[] xy = new int[2]; view.getLocationOnScreen(xy);
