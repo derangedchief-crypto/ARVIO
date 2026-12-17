@@ -14,8 +14,13 @@ import com.arflix.tv.MainActivity
 /** Only updater-owned, explicit activity tokens receive launch privileges. These
  * options opt in to Android's policy; they do not override OEM/BAL restrictions. */
 internal object UpdateRelaunch {
+    private fun embedded(context: Context): Boolean = runCatching {
+        context.classLoader.loadClass("com.arvio.mergeproof.NativeArvioLoader")
+    }.isSuccess
+
     fun statusIntent(context: Context, sessionId: Int) =
-        Intent(context, UpdateInstallActivity::class.java)
+        (if (embedded(context)) Intent().setClassName(context.packageName, "com.arvio.mergeproof.UpdateInstallActivity")
+        else Intent(context, UpdateInstallActivity::class.java))
             .setAction(ApkInstallReceiver.actionFor(context))
             .setData(Uri.parse("extreme-update://${context.packageName}/session/$sessionId"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -45,7 +50,9 @@ internal object UpdateRelaunch {
         }.toBundle()
     } else null
 
-    internal fun launchIntent(context: Context) = Intent(context, MainActivity::class.java)
+    internal fun launchIntent(context: Context) =
+        (if (embedded(context)) Intent().setClassName(context.packageName, "ar.tvplayer.tv.ui.MainActivity")
+        else Intent(context, MainActivity::class.java))
         .setAction(Intent.ACTION_MAIN)
         .addCategory(Intent.CATEGORY_LAUNCHER)
         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

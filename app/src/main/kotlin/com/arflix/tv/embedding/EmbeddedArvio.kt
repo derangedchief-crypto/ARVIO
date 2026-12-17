@@ -59,12 +59,24 @@ interface EmbeddedDependencies {
     fun launcherContinueWatchingRepository(): LauncherContinueWatchingRepository
     fun primaryAccess(): com.arflix.tv.access.PrimaryAccessRepository
     fun entitlementsGuard(): XtreamEntitlementsGuard
+    fun requiredUpdateController(): com.arflix.tv.updater.RequiredUpdateController
+    fun updateStatusManager(): com.arflix.tv.updater.UpdateStatusManager
 }
 
 /** Runs the real ARVIO composition as a view inside an existing Android activity. */
 object EmbeddedArvio {
     private var application: ArflixApplication? = null
     private const val TAG = "ARVIO_NATIVE_UI"
+
+    @JvmStatic
+    fun handleInstallResult(host: Activity, resources: Resources, loader: ClassLoader,
+                            intent: android.content.Intent): Boolean {
+        val app = application ?: return false
+        val context = EmbeddedContext(host, resources, loader) { app }
+        val dependencies = EntryPoints.get(app, EmbeddedDependencies::class.java)
+        com.arflix.tv.updater.ApkInstallResultHandler.handle(context, intent, dependencies.updateStatusManager())
+        return true
+    }
 
     @JvmStatic
     fun show(host: Activity, resources: Resources, loader: ClassLoader) {
@@ -78,6 +90,7 @@ object EmbeddedArvio {
         val context = EmbeddedContext(host, resources, loader) { app }
         com.arflix.tv.core.runtime.PluginRuntimeHooks.onActivityCreate(host)
         val dependencies = EntryPoints.get(app, EmbeddedDependencies::class.java)
+        val updater = dependencies.requiredUpdateController()
         val primaryAccess = dependencies.primaryAccess()
         primaryAccess.start()
         primaryAccess.foreground(true)
@@ -172,7 +185,9 @@ object EmbeddedArvio {
             }
         }
         val enterTv: () -> Unit = {
-            if (primaryAccess.primaryAllowed()) {
+            if (updater.state.value.blocksApp) {
+                android.widget.Toast.makeText(host, "Complete the required update first.", android.widget.Toast.LENGTH_SHORT).show()
+            } else if (primaryAccess.primaryAllowed()) {
                 android.widget.Toast.makeText(host, "Preparing your TV channels…", android.widget.Toast.LENGTH_SHORT).show()
                 preparePlayer(close) {
                     android.widget.Toast.makeText(host, "TV channels could not load. Check your connection and try again.",
@@ -215,6 +230,11 @@ object EmbeddedArvio {
             owner.onBackPressedDispatcher.setOnBackInvokedDispatcher(host.onBackInvokedDispatcher)
         }
         view.setContent {
+            val requiredUpdate by updater.state.collectAsStateWithLifecycle()
+            val updateStatus by updater.status.collectAsStateWithLifecycle()
+            LaunchedEffect(owner) {
+                owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { updater.refresh() }
+            }
             val access by primaryAccess.state.collectAsStateWithLifecycle()
             LaunchedEffect(access.primaryAllowed, access.bindingRevision) {
                 if (access.primaryAllowed) preparePlayer({}, {})
@@ -278,6 +298,13 @@ object EmbeddedArvio {
                     oledBlackBackground = prefs?.get(OLED_BLACK_BACKGROUND_KEY) ?: false,
                     accentColorName = prefs?.get(ACCENT_COLOR_KEY),
                 ) {
+                    com.arflix.tv.ui.components.RequiredUpdateGate(
+                        state = requiredUpdate,
+                        status = updateStatus,
+                        onDownload = updater::download,
+                        onInstall = updater::install,
+                        onPermission = updater::openInstallPermission,
+                    ) {
                     com.arflix.tv.ui.components.PrimaryActivationGate(primaryAccess, fullScreenActivation = true) {
                     ArflixApp(
                         authRepository = dependencies.authRepository(),
@@ -291,6 +318,7 @@ object EmbeddedArvio {
                         skipProfileSelection = returningHome || (prefs?.get(SKIP_PROFILE_SELECTION_KEY) ?: false),
                         onExitApp = enterTv,
                     )
+                    }
                     }
                 }
             }

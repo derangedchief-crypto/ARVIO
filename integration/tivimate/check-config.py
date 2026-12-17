@@ -13,5 +13,5 @@ for key in ("TMDB_API_KEY", "ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL",
             "SUPABASE_URL", "SUPABASE_ANON_KEY", "SENTRY_DSN"):
     match = re.search(r"\b" + key + r'\s*=\s*("(?:[^"\\]|\\.)*")', text)
     assert match and json.loads(match[1]) == os.environ[key], "Build configuration mismatch: " + key
-assert 'APPLICATION_ID = "com.arvio.tv.integration"' in text
+assert 'APPLICATION_ID = "com.arvio.tv.beta"' in text
 print("Verified GitHub secrets reached the embedded staging build")

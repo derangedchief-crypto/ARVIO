@@ -2,10 +2,10 @@
 import struct
 
 OLD = "ar.tvplayer.tv"
-PACKAGE = "com.arvio.tv.graphite"
+PACKAGE = "com.arvio.tv.beta"
 # Native APK discovery expects a 14-character process name contained in its path.
 # Keep install identity independent from this legacy native-loader constraint.
-NATIVE_PROCESS = "com.arvio.tv.g"
+NATIVE_PROCESS = "com.arvio.tv.b"
 assert len(NATIVE_PROCESS) == 14 and PACKAGE.startswith(NATIVE_PROCESS)
 IDENTITIES = {
     OLD: PACKAGE,
@@ -123,7 +123,7 @@ def rewrite_manifest(data, version_code, version_name, native_process=None, sour
             elif tag == "uses-sdk" and attr == "minSdkVersion":
                 number = 26
             elif tag == "application" and attr == "label":
-                replacement = "Hub Graphite Test"
+                replacement = "Extreme Hub"
             elif attr in ("name", "targetActivity", "backupAgent", "appComponentFactory") and text:
                 if text.startswith("."):
                     replacement = OLD + text
@@ -168,6 +168,37 @@ def rewrite_manifest(data, version_code, version_name, native_process=None, sour
     if source_package == OLD:
         required.add(("application", "name"))
     assert required <= changed
+    # Keep the old updater callback component resolvable across replacement,
+    # and expose a host-classloader activity for future embedded installations.
+    def element(tag, attributes):
+        ns = pool.index("http://schemas.android.com/apk/res/android")
+        attrs = []
+        for name, value in attributes.items():
+            index = pool.index(name)
+            if index >= len(resource_ids):
+                resource_ids.extend([0] * (index + 1 - len(resource_ids)))
+                resource_ids[index] = {"targetActivity": 0x01010202}[name]
+            kind = 0x12 if isinstance(value, bool) else 3
+            data = int(value) if isinstance(value, bool) else pool.index(value)
+            attrs.append((resource_ids[index], struct.pack("<IIIHBBI", ns, index,
+                NONE if kind != 3 else data, 8, 0, kind, data)))
+        attrs.sort(key=lambda a: a[0])
+        start = struct.pack("<HHIIIIIHHHHHH", 0x102, 16, 36+20*len(attrs),
+            0, NONE, NONE, pool.index(tag), 20, 20, len(attrs), 0, 0, 0)
+        end = struct.pack("<HHIIIII", 0x103, 16, 24, 0, NONE, NONE, pool.index(tag))
+        return start + b"".join(a[1] for a in attrs) + end
+    components = element("activity", {
+        "name": "com.arvio.mergeproof.UpdateInstallActivity", "exported": False,
+    }) + element("activity-alias", {
+        "name": "com.arflix.tv.updater.UpdateInstallActivity",
+        "targetActivity": "com.arvio.mergeproof.UpdateInstallActivity", "exported": False,
+    })
+    for i, chunk in enumerate(chunks):
+        if u16(chunk, 0) == 0x103 and pool.strings[u32(chunk, 20)] == "application":
+            chunks.insert(i, components)
+            break
+    resource_map[:] = struct.pack("<HHI", 0x180, 8, 8+4*len(resource_ids)) + \
+        struct.pack("<" + "I"*len(resource_ids), *resource_ids)
     result = b"".join(pool.encode() if u16(c, 0) == 1 else c for c in chunks)
     return struct.pack("<HHI", 3, 8, 8 + len(result)) + result
 

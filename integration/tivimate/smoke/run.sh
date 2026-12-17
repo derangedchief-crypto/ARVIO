@@ -27,7 +27,18 @@ adb shell wm size 1080x1920
 adb shell wm density 240
 adb reverse tcp:8765 tcp:8765
 adb shell settings put secure immersive_mode_confirmations confirmed
-adb install build/tivimate/Extreme-Hub-TiviMate.apk
+adb install build/tivimate/production/ExtremeTV.apk
+adb shell monkey -p com.arvio.tv.beta -c android.intent.category.LAUNCHER 1
+sleep 5
+adb shell am force-stop com.arvio.tv.beta
+adb shell 'mkdir -p /data/data/com.arvio.tv.beta/files /data/data/com.arvio.tv.beta/shared_prefs'
+adb shell 'echo private-upgrade-preservation > /data/data/com.arvio.tv.beta/files/private-upgrade-sentinel'
+adb shell 'stat -c %u /data/data/com.arvio.tv.beta' > "$WORK/results/uid-before.txt"
+adb install -r build/tivimate/Extreme-Hub-TiviMate.apk
+adb shell 'stat -c %u /data/data/com.arvio.tv.beta' > "$WORK/results/uid-after.txt"
+cmp "$WORK/results/uid-before.txt" "$WORK/results/uid-after.txt"
+adb shell cat /data/data/com.arvio.tv.beta/files/private-upgrade-sentinel | grep -q private-upgrade-preservation
+echo 'PASS: production APK replaced in place; UID and private file retained' > "$WORK/results/upgrade.txt"
 adb install "$WORK/test.apk"
 # The disposable Google APIs image's launcher can ANR during display resizing
 # and steal remote input with a system dialog. It is not used by this test,
@@ -37,5 +48,5 @@ adb shell am force-stop com.google.android.apps.nexuslauncher
 adb logcat -c
 adb shell am instrument -w com.arvio.tv.integration.smoke/.PlayerSmoke | tee "$WORK/results/instrumentation.txt"
 adb logcat -d > "$WORK/results/logcat.txt"
-adb pull /data/data/com.arvio.tv.graphite/files/smoke "$WORK/results/" || true
+adb pull /data/data/com.arvio.tv.beta/files/smoke "$WORK/results/" || true
 grep -q 'PASS: activation' "$WORK/results/instrumentation.txt"

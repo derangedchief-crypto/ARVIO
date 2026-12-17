@@ -1,4 +1,4 @@
-name: Build Graphite Theme Test APK
+name: Build Private In-place Upgrade APK
 
 # Separate integration package, signed with the stable key. Uploads an Actions
 # artifact, never the customer or staging-testing channels.
@@ -8,7 +8,7 @@ on:
       reuse_verified_457_payload:
         description: "Reuse pinned verified 457 embedded UI for Java-host-only changes"
         type: boolean
-        default: true
+        default: false
       diagnostic:
         description: "Run emulator-only native startup comparison; no APK artifact"
         type: boolean
@@ -33,7 +33,7 @@ jobs:
     secrets: inherit
   build-staging-apk:
     name: Build signed Hub and TiviMate candidate
-    if: github.ref == 'refs/heads/integration/tivimate-graphite-theme' && inputs.diagnostic != true && inputs.recovery != true
+    if: github.ref == 'refs/heads/integration/private-inplace-upgrade' && inputs.reuse_verified_457_payload != true && inputs.diagnostic != true && inputs.recovery != true
     runs-on: ubuntu-latest
     env:
       TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
@@ -90,7 +90,7 @@ jobs:
 
       - name: Build embedded production-configured ARVIO
         if: inputs.reuse_verified_457_payload != true
-        run: bash ./gradlew :app:assembleSideloadStaging -PembeddedIntegration=true --no-daemon --max-workers=2
+        run: bash ./gradlew :app:assembleSideloadStaging --no-daemon --max-workers=2
 
       - name: Verify embedded configuration
         if: inputs.reuse_verified_457_payload != true
@@ -174,7 +174,7 @@ jobs:
       - name: Upload verified combined APK
         uses: actions/upload-artifact@v4
         with:
-          name: extreme-hub-tivimate-candidate
+          name: private-inplace-upgrade-candidate
           path: |
             build/tivimate/Extreme-Hub-TiviMate.apk
             build/tivimate/verification.txt

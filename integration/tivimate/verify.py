@@ -27,8 +27,8 @@ def identity(file):
 old_pkg, old_code, _ = identity(production)
 pkg, code, name = identity(apk)
 assert old_pkg == "com.arvio.tv.beta", "Unexpected customer reference APK"
-assert pkg == "com.arvio.tv.graphite", "Refusing a theme APK that could replace an existing Hub"
-assert pkg not in ("com.arvio.tv.beta", "com.arvio.tv.test", "com.arvio.tv.integration")
+assert pkg == old_pkg == "com.arvio.tv.beta", "Private upgrade must retain customer identity"
+assert code > old_code, "Private upgrade must increase the installed version code"
 for path in (production, apk):
     result = subprocess.check_output([bt / "apksigner", "verify", "--verbose", "--print-certs", path], text=True)
     assert "Signer #1 certificate SHA-256 digest: " + certificate in result, "Release certificate mismatch"
@@ -68,8 +68,8 @@ with zipfile.ZipFile(base) as old, zipfile.ZipFile(apk) as new:
         for marker in (b"Lcom/arflix/tv/embedding/EmbeddedArvio;", b"initializeForEmbedding",
                        b"Ldagger/hilt/android/internal/managers/EmbeddedComponents;"):
             assert marker in dex, "R8 removed embedded entry point"
-print(f"PASS: isolated test identity {pkg}, version {code}; distinct from production and Hub Test")
-print("PASS: stable release certificate matches; this APK cannot update production Hub")
-print("PASS: native process-name compatibility; installed package remains isolated")
+print(f"PASS: private in-place upgrade identity {pkg}, version {old_code} -> {code}")
+print("PASS: customer signing certificate matches; artifact-only distribution")
+print("PASS: native process-name compatibility")
 print("PASS: embedded entry points, payload digest, player resources/assets, ZIP and alignment")
 print("SHA-256:", hashlib.sha256(apk.read_bytes()).hexdigest())

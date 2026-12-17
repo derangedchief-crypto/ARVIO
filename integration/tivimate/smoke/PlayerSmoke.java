@@ -16,7 +16,7 @@ public final class PlayerSmoke extends Instrumentation {
     public void onStart() {
         Bundle result = new Bundle();
         try {
-            host = startActivitySync(new Intent().setClassName("com.arvio.tv.graphite",
+            host = startActivitySync(new Intent().setClassName("com.arvio.tv.beta",
                 "ar.tvplayer.tv.ui.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             long end = SystemClock.elapsedRealtime() + 90000;
             boolean mounted = false;
@@ -51,7 +51,7 @@ public final class PlayerSmoke extends Instrumentation {
                 android.util.Log.e("HUB_SMOKE", "Fixture EPG phase failed: " + error);
             }
             runOnMainSync(() -> host.finish());
-            host = startActivitySync(new Intent().setClassName("com.arvio.tv.graphite",
+            host = startActivitySync(new Intent().setClassName("com.arvio.tv.beta",
                 "ar.tvplayer.tv.ui.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(() -> {
                 try {

@@ -30,6 +30,18 @@ public final class NativeArvioLoader {
     private static File uiApk;
     private static Resources uiResources;
 
+    public static boolean handleInstallResult(Activity host, android.content.Intent intent) {
+        if (uiLoader == null) return false;
+        try {
+            return (Boolean)uiLoader.loadClass("com.arflix.tv.embedding.EmbeddedArvio")
+                .getMethod("handleInstallResult", Activity.class, Resources.class, ClassLoader.class, android.content.Intent.class)
+                .invoke(null, host, uiResources, uiLoader, intent);
+        } catch (Exception error) {
+            android.util.Log.e(TAG, "Embedded installer callback unavailable", error);
+            return false;
+        }
+    }
+
     public static void show(Activity host) {
         if (host.isFinishing()) return;
         if (shown) {
