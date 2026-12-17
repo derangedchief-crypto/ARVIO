@@ -4,6 +4,30 @@ Branch: `integration/tivimate-graphite-theme`.
 
 ## Graphite theme experiment — candidate 460
 
+### Private upgrade candidate 472
+
+Branch `integration/private-inplace-upgrade` only; no merge or customer release.
+Run `50170810829` passed on retry after a Gradle plugin resolution failure.
+Private APK artifact: `17171652701`; evidence: `17170583840`.
+
+The candidate retains customer package `com.arvio.tv.beta` and the production
+signer. Emulator installation replaced the published customer APK with `-r`,
+retained its UID and a private sentinel file, and passed the existing native
+import, EPG repair, category and Home checks. This does not yet establish
+retention of a real customer's activation/settings; the user's phone is the
+next validation step.
+
+The embedded entry point now attaches RequiredUpdateGate and refreshes its
+controller on resume. A host installer callback and legacy component alias
+support update-result delivery across the classloader/package replacement.
+No customer update metadata was changed. Discovery/download/mandatory-update/
+installer completion still require an end-to-end update-flow test.
+
+Includes defensive category discovery across native grid configurations,
+nonempty shortcut fallback, stranded-scroll recovery and compact header text.
+The missing filter row reported on the user's phone is not confirmed fixed
+until they test this APK.
+
 ### Candidate 470 — player presentation
 
 Run `50161262384` passed. The player information card now has a subtle border,
