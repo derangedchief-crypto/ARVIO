@@ -48,7 +48,8 @@ final class GraphiteGuideHeader {
         density = host.getResources().getDisplayMetrics().density;
         overlay = new FrameLayout(host);
         overlay.setTag("HUB_GUIDE_HEADER");
-        overlay.setClipChildren(false);
+        overlay.setClipChildren(true);
+        overlay.setClipToPadding(true);
         guide.addView(overlay, new ViewGroup.LayoutParams(-1, -1));
         heading = text("EXTREME HUB  /  LIVE TV", 11, 0xfff3f2ef);
         heading.setLetterSpacing(.12f);
@@ -61,8 +62,11 @@ final class GraphiteGuideHeader {
         clock.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         overlay.addView(clock);
         scroll = new HorizontalScrollView(host);
+        scroll.setTag("HUB_GUIDE_FILTER_VIEWPORT");
         scroll.setHorizontalScrollBarEnabled(false);
-        scroll.setClipToPadding(false);
+        scroll.setClipChildren(true);
+        scroll.setClipToPadding(true);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         tabs = new LinearLayout(host);
         tabs.setGravity(Gravity.CENTER_VERTICAL);
         scroll.addView(tabs, new ViewGroup.LayoutParams(-2, -1));
@@ -93,12 +97,23 @@ final class GraphiteGuideHeader {
         if (!guide.isShown()) { restorePreview(); return; }
         int width = guide.getWidth(), height = guide.getHeight();
         if (width == 0 || height == 0) return;
+        // The native menu slides a full-width guide partly outside its parent.
+        // Size our chrome to the visible intersection, not that offscreen width.
+        android.graphics.Rect visible = new android.graphics.Rect();
+        android.graphics.Point origin = new android.graphics.Point();
+        if (!guide.getGlobalVisibleRect(visible, origin)) return;
+        int left = Math.max(0, visible.left-origin.x);
+        int right = Math.min(width, visible.right-origin.x);
+        int available = Math.max(0, right-left);
+        int inset = Math.min(dp(16), available/2);
+        overlay.setClipBounds(new android.graphics.Rect(left, 0, right, height));
         View ruler = guide.findViewById(0x7f0b03a6);
         int rulerY = ruler == null ? dp(204) : ruler.getTop();
-        place(heading, dp(16), 0, width/2, dp(28));
-        place(clock, width/2, 0, width/2-dp(16), dp(28));
-        place(scroll, dp(16), Math.max(dp(140), rulerY-dp(39)), width-dp(32), dp(34));
-        place(footer, 0, height-dp(26), width, dp(26));
+        place(heading, left+inset, 0, Math.max(0, available/2-inset), dp(28));
+        place(clock, left+available/2, 0, Math.max(0, available/2-inset), dp(28));
+        place(scroll, left+inset, Math.max(dp(140), rulerY-dp(39)),
+            Math.max(0, available-2*inset), dp(34));
+        place(footer, left, height-dp(26), available, dp(26));
         TextView nativeHint = guide.findViewById(0x7f0b03ec);
         if (nativeHint != null && styledHints.add(nativeHint)) {
             GradientDrawable background = fill(0xf2222427);

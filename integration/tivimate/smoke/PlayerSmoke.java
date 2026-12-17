@@ -200,6 +200,7 @@ public final class PlayerSmoke extends Instrumentation {
             throw new IllegalStateException("News missing from original category menu");
         });
         screenshot("original-left-categories");
+        assertFilterViewport();
         sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
         SystemClock.sleep(1000);
         runOnMainSync(() -> {
@@ -214,6 +215,7 @@ public final class PlayerSmoke extends Instrumentation {
         runOnMainSync(() -> findTab(host.getWindow().getDecorView(), "All groups ›").requestFocus());
         SystemClock.sleep(400);
         screenshot("graphite-filter-overflow");
+        assertFilterViewport();
         sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
         selectOriginalGroup("International documentaries", KeyEvent.KEYCODE_DPAD_DOWN);
         SystemClock.sleep(1000);
@@ -243,6 +245,23 @@ public final class PlayerSmoke extends Instrumentation {
             require(grid.getChildCount() >= 6, "All channels did not restore the guide");
         });
         screenshot("graphite-tabs-guide");
+        assertFilterViewport();
+    }
+    void assertFilterViewport() {
+        runOnMainSync(() -> {
+            View decor = host.getWindow().getDecorView();
+            HorizontalScrollView viewport = decor.findViewWithTag("HUB_GUIDE_FILTER_VIEWPORT");
+            require(viewport != null && viewport.isShown(), "Filter viewport missing");
+            int[] window = new int[2], bar = new int[2];
+            decor.getLocationOnScreen(window);
+            viewport.getLocationOnScreen(bar);
+            int inset = Math.round(12 * host.getResources().getDisplayMetrics().density);
+            require(bar[0] >= window[0] + inset &&
+                bar[0] + viewport.getWidth() <= window[0] + decor.getWidth() - inset,
+                "Filter bar extends beyond the visible app inset");
+            require(viewport.getClipChildren() && viewport.getClipToPadding(),
+                "Filter labels are not clipped to their scrolling viewport");
+        });
     }
     void selectOriginalGroup(String name, int direction) throws Exception {
         for (int i = 0; i < 25; i++) {
