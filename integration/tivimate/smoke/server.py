@@ -1,7 +1,9 @@
 """Disposable fake Xtream endpoint: no account or customer traffic."""
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 import json
+import time
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 
@@ -10,6 +12,20 @@ class Fixture(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if urlparse(self.path).path.startswith("/live/"):
+            video = Path("build/tivimate/smoke/demo.ts")
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp2t")
+            self.end_headers()
+            try:
+                while True:
+                    with video.open("rb") as stream:
+                        while packet := stream.read(188 * 100):
+                            self.wfile.write(packet)
+                            self.wfile.flush()
+                            time.sleep(.025)
+            except (BrokenPipeError, ConnectionResetError):
+                return
         if urlparse(self.path).path == "/xmltv.php":
             now = datetime.now(timezone.utc)
             start = (now - timedelta(hours=1)).strftime("%Y%m%d%H%M%S +0000")
@@ -53,4 +69,4 @@ class Fixture(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-HTTPServer(("127.0.0.1", 8765), Fixture).serve_forever()
+ThreadingHTTPServer(("127.0.0.1", 8765), Fixture).serve_forever()

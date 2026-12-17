@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 from manifest import NATIVE_PROCESS, rewrite_manifest, rewrite_resource_package
 from player_layout import MENU_LAYOUT, add_home_row
-from graphite_theme import apply_graphite
+from graphite_theme import apply_graphite, CHROME_LAYOUTS, tag_chrome
 
 apk, production = map(Path, sys.argv[1:3])
 sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ["ANDROID_HOME"])
@@ -48,10 +48,12 @@ with zipfile.ZipFile(base) as old, zipfile.ZipFile(apk) as new:
         old.read("AndroidManifest.xml"), code, name, native_process=NATIVE_PROCESS)
     assert new.read("resources.arsc") == apply_graphite(rewrite_resource_package(old.read("resources.arsc")))
     assert new.read(MENU_LAYOUT) == add_home_row(old.read(MENU_LAYOUT))
+    for filename, tag in CHROME_LAYOUTS.items():
+        assert new.read(filename) == tag_chrome(old.read(filename), tag)
     assert new.read("assets/arvio-native/hub-logo.webp") == Path(
         "app/src/main/res/drawable-nodpi/arvio_loading_logo.webp").read_bytes()
     for filename in original:
-        if filename in ("AndroidManifest.xml", "resources.arsc", MENU_LAYOUT) or re.fullmatch(r"classes\d*\.dex", filename):
+        if filename in ("AndroidManifest.xml", "resources.arsc", MENU_LAYOUT) or filename in CHROME_LAYOUTS or re.fullmatch(r"classes\d*\.dex", filename):
             continue
         assert old.read(filename) == new.read(filename), "Player payload changed: " + filename
     helper = new.read("classes25.dex")

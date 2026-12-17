@@ -4,7 +4,56 @@ Only typed resource values change; IDs, layouts and native code stay stable.
 This branch deliberately pins the player's palette choices to the experiment.
 """
 import struct
-from manifest import u16, u32, put32
+from manifest import StringPool, u16, u32, put32
+
+CHROME_LAYOUTS = {
+    "res/layout/APKTOOL_RENAMED_0x7f0e0069.xml": "hub_graphite_banner",
+    "res/layout/APKTOOL_RENAMED_0x7f0e0068.xml": "hub_graphite_controls",
+}
+
+
+def tag_chrome(data, tag):
+    """Tag existing roots for presentation hooks without altering binding IDs."""
+    chunks, pool = [], None
+    pos = u16(data, 2)
+    tagged = False
+    while pos < len(data):
+        chunk = bytearray(data[pos:pos + u32(data, pos + 4)])
+        kind = u16(chunk, 0)
+        if kind == 1:
+            pool = StringPool(chunk)
+            tag_name = len(pool.strings)
+            pool.strings.extend(["tag", tag])
+            chunks.append(pool.encode())
+        elif kind == 0x180:
+            count = (len(chunk) - 8) // 4
+            chunk.extend(b"\0" * ((tag_name + 1 - count) * 4))
+            put32(chunk, 8 + tag_name * 4, 0x010100d1)
+            put32(chunk, 4, len(chunk))
+            ids = [u32(chunk, i) for i in range(8, len(chunk), 4)]
+            chunks.append(chunk)
+        elif kind == 0x102 and not tagged:
+            start, stride, count = 16 + u16(chunk, 24), u16(chunk, 26), u16(chunk, 28)
+            assert stride == 20
+            namespace = pool.strings.index("http://schemas.android.com/apk/res/android")
+            attr = struct.pack("<IIIHBBI", namespace, tag_name, tag_name + 1, 8, 0, 3, tag_name + 1)
+            index = next((i for i in range(count)
+                          if ids[u32(chunk, start + i * stride + 4)] > 0x010100d1), count)
+            chunk[start + index * stride:start + index * stride] = attr
+            for field in (30, 32, 34):
+                old = u16(chunk, field)
+                if old > index:
+                    struct.pack_into("<H", chunk, field, old + 1)
+            struct.pack_into("<H", chunk, 28, count + 1)
+            put32(chunk, 4, len(chunk))
+            chunks.append(chunk)
+            tagged = True
+        else:
+            chunks.append(chunk)
+        pos += u32(data, pos + 4)
+    assert tagged
+    body = b"".join(chunks)
+    return struct.pack("<HHI", 3, 8, len(body) + 8) + body
 
 PANEL, BACKGROUND, SURFACE = 0xff202224, 0xff151617, 0xff2b2d30
 FOCUS, INK, TEXT, MUTED = 0xfff1f0e9, 0xff161719, 0xfff3f2ef, 0xffa4a6aa

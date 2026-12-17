@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 from manifest import NATIVE_PROCESS, rewrite_manifest, rewrite_resource_package
 from player_layout import MENU_LAYOUT, add_home_row
-from graphite_theme import apply_graphite
+from graphite_theme import apply_graphite, CHROME_LAYOUTS, tag_chrome
 
 BASE_SHA = "83358d1299bf28148424ab1031e223ea85315f7d7c989917d3b110305e2c4428"
 root = Path(__file__).resolve().parent
@@ -30,6 +30,8 @@ with zipfile.ZipFile(base) as source, zipfile.ZipFile(work / "combined-unsigned.
             new = apply_graphite(rewrite_resource_package(old))
         elif info.filename == MENU_LAYOUT:
             new = add_home_row(old)
+        elif info.filename in CHROME_LAYOUTS:
+            new = tag_chrome(old, CHROME_LAYOUTS[info.filename])
         elif info.filename == "classes25.dex":
             new = (work / "helper/classes.dex").read_bytes()
         elif (work / "relocated" / info.filename).is_file():

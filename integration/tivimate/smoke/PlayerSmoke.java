@@ -62,17 +62,29 @@ public final class PlayerSmoke extends Instrumentation {
                     View home = host.findViewById(0x7f0b07fe);
                     require(home != null && home.getParent() == host.findViewById(0x7f0b0213).getParent(), "Home not in native menu");
                     require("Home".contentEquals(((TextView)home.findViewById(0x7f0b0422)).getText()), "Home label missing");
-                    host.findViewById(0x7f0b0213).requestFocus();
                 } catch (Exception e) { throw new RuntimeException(e); }
             });
             SystemClock.sleep(2000);
-            // Return from the guide to the visible main sidebar before checking
-            // its visuals; direct requestFocus alone can target an obscured row.
+            screenshot("graphite-guide");
+            sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+            SystemClock.sleep(3000);
+            sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+            SystemClock.sleep(1000);
+            screenshot("graphite-player-controls");
+            sendKeyDownUpSync(KeyEvent.KEYCODE_INFO);
+            SystemClock.sleep(750);
+            screenshot("graphite-player-info");
             sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
             SystemClock.sleep(1000);
+            for (int i = 0; i < 3; i++) {
+                sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
+                SystemClock.sleep(750);
+                screenshot("graphite-menu-step-" + i);
+            }
             runOnMainSync(() -> host.findViewById(0x7f0b0213).requestFocus());
             SystemClock.sleep(1000);
             screenshot("player-menu-expanded");
+            dumpViews("expanded");
             sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             SystemClock.sleep(2000);
             screenshot("player-menu-collapsed");
@@ -117,6 +129,22 @@ public final class PlayerSmoke extends Instrumentation {
             result.putString("stream", "FAIL: " + error + "\n");
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+    void dumpViews(String name) throws Exception {
+        runOnMainSync(() -> {
+            try (PrintWriter out = new PrintWriter(new File(host.getFilesDir(), "smoke/" + name + "-views.txt"))) {
+                dumpView(host.getWindow().getDecorView(), out, 0);
+            } catch (Exception e) { throw new RuntimeException(e); }
+        });
+    }
+    void dumpView(View view, PrintWriter out, int depth) {
+        int[] xy = new int[2]; view.getLocationOnScreen(xy);
+        out.println(depth + " " + Integer.toHexString(view.getId()) + " " + view.getClass().getSimpleName() +
+            " shown=" + view.isShown() + " alpha=" + view.getAlpha() + " xy=" + xy[0] + "," + xy[1] +
+            " size=" + view.getWidth() + "," + view.getHeight() + " focus=" + view.hasFocus() +
+            " tag=" + view.getTag());
+        if (view instanceof ViewGroup)
+            for (int i = 0; i < ((ViewGroup)view).getChildCount(); i++) dumpView(((ViewGroup)view).getChildAt(i), out, depth + 1);
     }
     void provision(String user) throws Exception {
         CountDownLatch done = new CountDownLatch(1);

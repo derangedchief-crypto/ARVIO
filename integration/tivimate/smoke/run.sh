@@ -16,6 +16,8 @@ PY
 "$BT/apksigner" sign --ks app/release.keystore --ks-key-alias "$RELEASE_KEY_ALIAS" \
   --ks-pass env:RELEASE_KEYSTORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
   --out "$WORK/test.apk" "$WORK/test-aligned.apk"
+ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=size=1280x720:rate=25" \
+  -t 30 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -f mpegts "$WORK/demo.ts"
 python3 "$ROOT/server.py" &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT

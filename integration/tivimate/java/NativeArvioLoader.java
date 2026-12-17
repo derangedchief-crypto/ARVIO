@@ -170,6 +170,7 @@ public final class NativeArvioLoader {
         });
         installSidebarKeys(host);
         installHubLogo(host);
+        GraphiteChrome.install(host);
         if (home.getTag() == null) {
             home.setTag(TAG + "_SIDEBAR");
             // Native menu animations update Search's label, not our added row.
