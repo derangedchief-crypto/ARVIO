@@ -92,6 +92,15 @@ frame. The next diagnostic reads the stalled frame's APK path and intermediate
 buffer lengths in the disposable emulator to locate the failing stage.
 The diagnostic does not change native validation or application state.
 
+Run 49955069955 located the stalled frame: retry count 5, APK path null,
+no archive read. The x86_64 disassembly compares strlen(/proc/self/cmdline)
+against 14 at 0x44bc2; a different length skips APK discovery. With an accepted
+process name, mapped APK paths are searched for that name. Thus the original
+process-name control also failed because renamed APK paths do not contain it.
+The next emulator control sets android:process="com.arvio.tv.i" (14 characters,
+a prefix of the isolated installed package). Both host-only and combined
+controls retain com.arvio.tv.integration; native libraries remain unchanged.
+
 The isolated package also fails JNI_OnLoad. The loader reports the native-ready
 latch timeout at 15:34:40; the player reports fatal UnsatisfiedLinkError at
 15:35:05. ARVIO was not loaded, so the earlier two-runtime contention hypothesis
