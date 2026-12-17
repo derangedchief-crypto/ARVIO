@@ -4,6 +4,22 @@ Branch: `integration/tivimate-graphite-theme`.
 
 ## Graphite theme experiment — candidate 460
 
+### Candidate 464 — category shortcuts and header/footer
+
+Run `50147829638` passed; APK artifact `17159611875`, evidence `17160936598`.
+`GraphiteGuideHeader` adds a branded heading/clock, horizontal category
+shortcuts, reserved preview space and a remote-hint footer. Tabs come from
+currently bound native group rows and activate those native rows; they are not
+a separate playlist implementation. “All groups” retains access to the native
+selector for categories outside the current bound window. Large category lists
+and selection persistence still need broader device coverage.
+
+Emulator tests verified Up into tabs, Right across tabs, Back to guide,
+Sport filtering to SPORT ONE, and All channels restoring six channels.
+Existing activation/EPG/repair/Home checks also passed. Screenshots are actual
+1080p captures; the native first-run tutorial callout remains visible in them.
+The full-guide persistent compact rail from the design remains a future pass.
+
 ### Candidate 463 — first guide styling pass
 
 Run `50143666018` passed (APK artifact `17158637487`, evidence `17158657456`).
