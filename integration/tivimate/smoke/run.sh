@@ -29,6 +29,11 @@ adb reverse tcp:8765 tcp:8765
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb install build/tivimate/Extreme-Hub-TiviMate.apk
 adb install "$WORK/test.apk"
+# The disposable Google APIs image's launcher can ANR during display resizing
+# and steal remote input with a system dialog. It is not used by this test,
+# which launches the app directly through instrumentation.
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher
+adb shell am force-stop com.google.android.apps.nexuslauncher
 adb logcat -c
 adb shell am instrument -w com.arvio.tv.integration.smoke/.PlayerSmoke | tee "$WORK/results/instrumentation.txt"
 adb logcat -d > "$WORK/results/logcat.txt"
