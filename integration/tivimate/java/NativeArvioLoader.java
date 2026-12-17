@@ -159,6 +159,13 @@ public final class NativeArvioLoader {
         home.setNextFocusDownId(0x7f0b0213);
         View search = decor.findViewById(0x7f0b0213);
         if (search != null) search.setNextFocusUpId(home.getId());
+        home.setFocusable(true);
+        home.setFocusableInTouchMode(true);
+        home.setOnFocusChangeListener((view, focused) -> {
+            if (search != null && search.getOnFocusChangeListener() != null)
+                search.getOnFocusChangeListener().onFocusChange(search, focused);
+        });
+        installSidebarKeys(host);
         installHubLogo(host);
         if (home.getTag() == null) {
             home.setTag(TAG + "_SIDEBAR");
@@ -186,6 +193,59 @@ public final class NativeArvioLoader {
         }
         playerFullscreen(host);
         android.util.Log.i(TAG, "Home return control added to native menu");
+    }
+
+    private static void installSidebarKeys(Activity host) {
+        android.view.Window.Callback callback = host.getWindow().getCallback();
+        if (java.lang.reflect.Proxy.isProxyClass(callback.getClass()) &&
+                java.lang.reflect.Proxy.getInvocationHandler(callback) instanceof SidebarKeys) return;
+        host.getWindow().setCallback((android.view.Window.Callback) java.lang.reflect.Proxy.newProxyInstance(
+            android.view.Window.Callback.class.getClassLoader(),
+            new Class<?>[]{android.view.Window.Callback.class}, new SidebarKeys(host, callback)));
+    }
+
+    /** Intercept only the new sidebar edge, before native fixed-list navigation. */
+    private static final class SidebarKeys implements java.lang.reflect.InvocationHandler {
+        private final Activity host;
+        private final android.view.Window.Callback delegate;
+        SidebarKeys(Activity host, android.view.Window.Callback delegate) {
+            this.host = host; this.delegate = delegate;
+        }
+        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            if (method.getName().equals("dispatchKeyEvent")) {
+                android.view.KeyEvent event = (android.view.KeyEvent) args[0];
+                View home = host.findViewById(0x7f0b07fe);
+                View search = host.findViewById(0x7f0b0213);
+                if (home != null && search != null) {
+                    boolean down = event.getAction() == android.view.KeyEvent.ACTION_DOWN;
+                    int key = event.getKeyCode();
+                    if (search.hasFocus() && (key == android.view.KeyEvent.KEYCODE_DPAD_UP ||
+                            (key == android.view.KeyEvent.KEYCODE_TAB && event.isShiftPressed()))) {
+                        if (down) home.requestFocus();
+                        return true;
+                    }
+                    if (home.hasFocus()) {
+                        if (key == android.view.KeyEvent.KEYCODE_DPAD_UP ||
+                                (key == android.view.KeyEvent.KEYCODE_TAB && event.isShiftPressed())) return true;
+                        if (key == android.view.KeyEvent.KEYCODE_DPAD_DOWN ||
+                                key == android.view.KeyEvent.KEYCODE_TAB) {
+                            if (down) search.requestFocus();
+                            return true;
+                        }
+                        if (key == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+                                key == android.view.KeyEvent.KEYCODE_ENTER ||
+                                key == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                                key == android.view.KeyEvent.KEYCODE_SPACE) {
+                            if (!down && !event.isCanceled()) home.performClick();
+                            return true;
+                        }
+                        if (key == android.view.KeyEvent.KEYCODE_DPAD_RIGHT && down) search.requestFocus();
+                    }
+                }
+            }
+            try { return method.invoke(delegate, args); }
+            catch (java.lang.reflect.InvocationTargetException error) { throw error.getCause(); }
+        }
     }
 
     private static void installHubLogo(Activity host) {

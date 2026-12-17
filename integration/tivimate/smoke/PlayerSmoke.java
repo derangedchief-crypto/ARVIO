@@ -34,15 +34,21 @@ public final class PlayerSmoke extends Instrumentation {
             require(mounted, "Embedded activation did not mount");
             SystemClock.sleep(3000);
             screenshot("activation");
-            provision("fixture");
-            awaitGuide();
-            // Reproduce 457's missing guide without touching playlist/channels.
-            removeGuideAssignments();
-            provision("fixture"); // must not create a second playlist
-            awaitGuide();
-            provision("changed"); // must update the owned row, not add another
-            awaitGuide();
-            require(countPlaylists() == 1, "Duplicate activation playlists");
+            Exception guideFailure = null;
+            try {
+                provision("fixture");
+                awaitGuide();
+                // Reproduce 457's missing guide without touching playlist/channels.
+                removeGuideAssignments();
+                provision("fixture"); // must not create a second playlist
+                awaitGuide();
+                provision("changed"); // must update the owned row, not add another
+                awaitGuide();
+                require(countPlaylists() == 1, "Duplicate activation playlists");
+            } catch (Exception error) {
+                guideFailure = error;
+                android.util.Log.e("HUB_SMOKE", "Fixture EPG phase failed: " + error);
+            }
             runOnMainSync(() -> host.finish());
             host = startActivitySync(new Intent().setClassName("com.arvio.tv.integration",
                 "ar.tvplayer.tv.ui.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -76,9 +82,24 @@ public final class PlayerSmoke extends Instrumentation {
                         require(((ImageView) child).getDrawable() == null, "TiviMate lettering remains");
                 }
             });
-            runOnMainSync(() -> host.findViewById(0x7f0b07fe).performClick());
+            runOnMainSync(() -> host.findViewById(0x7f0b0213).requestFocus());
+            sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+            runOnMainSync(() -> require(host.findViewById(0x7f0b07fe).hasFocus(), "Remote Up cannot reach Home"));
+            sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+            runOnMainSync(() -> require(host.findViewById(0x7f0b0213).hasFocus(), "Remote Down cannot return to Search"));
+            sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+            sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER);
             SystemClock.sleep(5000);
+            runOnMainSync(() -> {
+                ViewGroup decor = (ViewGroup) host.getWindow().getDecorView();
+                boolean mountedHome = false;
+                for (int i = 0; i < decor.getChildCount(); i++)
+                    if (decor.getChildAt(i).getClass().getName().equals("androidx.compose.ui.platform.ComposeView"))
+                        mountedHome = true;
+                require(mountedHome, "Keyboard Enter did not open Hub");
+            });
             screenshot("home-return");
+            if (guideFailure != null) throw guideFailure;
             result.putString("stream", "PASS: activation, native import, duplicate prevention, changed-line update, Home menu, EPG programmes and missing-guide repair\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
