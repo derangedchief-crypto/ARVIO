@@ -28,6 +28,7 @@ final class GraphiteGuideHeader {
     private int consumedRelease = -1;
     private Method selectedPosition, layoutManager, viewAtPosition;
     private boolean selectionMappingFailed;
+    private final Set<View> styledHints = Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
     private static final String GUIDE_HINTS =
         "OK  Watch     Hold OK  Options     ↑  Filters     Hold ←  Past guide     Back  Menu";
     private static final String FILTER_HINTS =
@@ -98,6 +99,16 @@ final class GraphiteGuideHeader {
         place(clock, width/2, 0, width/2-dp(16), dp(28));
         place(scroll, dp(16), Math.max(dp(140), rulerY-dp(39)), width-dp(32), dp(34));
         place(footer, 0, height-dp(26), width, dp(26));
+        TextView nativeHint = guide.findViewById(0x7f0b03ec);
+        if (nativeHint != null && styledHints.add(nativeHint)) {
+            GradientDrawable background = fill(0xf2222427);
+            background.setStroke(dp(1), 0xff42464b);
+            nativeHint.setBackground(background);
+            nativeHint.setTextColor(0xffd3d5d7);
+            nativeHint.setTextSize(12);
+            nativeHint.setPadding(dp(12), dp(9), dp(12), dp(9));
+            nativeHint.setTranslationY(-dp(26));
+        }
         View grid = guide.findViewById(0x7f0b0430);
         if (grid != null && grid.getPaddingBottom() != dp(30))
             grid.setPadding(grid.getPaddingLeft(), grid.getPaddingTop(), grid.getPaddingRight(), dp(30));

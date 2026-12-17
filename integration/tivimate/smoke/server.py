@@ -15,6 +15,11 @@ CHANNELS = [
     ("NEWS 24", "Evening Report", "The Briefing", "World Tonight"),
     ("MUSIC", "Live Sessions", "After Hours", "On Stage"),
 ]
+EXTRA_CATEGORIES = ["World cinema", "Live concerts", "Family entertainment",
+                    "Science and technology", "Travel and adventure", "Classic films",
+                    "Regional television", "International documentaries"]
+CHANNELS += [(name.upper(), "Preview programme", "Up next", "Later tonight")
+             for name in EXTRA_CATEGORIES]
 
 
 def logo_png(number):
@@ -22,7 +27,7 @@ def logo_png(number):
     glyphs = ["10001100011000110101101011101110001", "01111100001000010000100001000001111",
               "01111100001000001110000010000111110", "11110100011000110001100011000111110",
               "10001110011010110011100011000110001", "10001110111010110101100011000110001"]
-    glyph = glyphs[number-1]
+    glyph = glyphs[(number-1) % len(glyphs)]
     rows = bytearray()
     for y in range(64):
         rows.append(0)
@@ -96,11 +101,11 @@ class Fixture(BaseHTTPRequestHandler):
             }
         elif action == "get_live_categories":
             body = [{"category_id": str(i), "category_name": name, "parent_id": 0}
-                    for i, name in enumerate(("Entertainment", "Sport", "News"), 1)]
+                    for i, name in enumerate(["Entertainment", "Sport", "News"] + EXTRA_CATEGORIES, 1)]
         elif action == "get_live_streams":
             body = [{"num": i, "name": channel[0], "stream_type": "live", "stream_id": i,
                      "stream_icon": f"http://127.0.0.1:8765/logo/{i}.png", "epg_channel_id": f"fixture{i}", "added": "1700000000",
-                     "category_id": "2" if i == 3 else "3" if i == 5 else "1",
+                     "category_id": str(i-3) if i > 6 else "2" if i == 3 else "3" if i == 5 else "1",
                      "custom_sid": "", "tv_archive": 0,
                      "direct_source": "", "tv_archive_duration": 0} for i, channel in enumerate(CHANNELS, 1)]
         else:

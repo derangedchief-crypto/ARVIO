@@ -211,6 +211,26 @@ public final class PlayerSmoke extends Instrumentation {
                 "Filter shortcut did not follow original category menu");
         });
         screenshot("graphite-news-synced");
+        runOnMainSync(() -> findTab(host.getWindow().getDecorView(), "All groups ›").requestFocus());
+        SystemClock.sleep(400);
+        screenshot("graphite-filter-overflow");
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        selectOriginalGroup("International documentaries", KeyEvent.KEYCODE_DPAD_DOWN);
+        SystemClock.sleep(1000);
+        runOnMainSync(() -> {
+            ViewGroup grid = host.findViewById(0x7f0b0430);
+            require(grid.getChildCount() == 1, "Offscreen original category did not filter guide");
+            TextView channel = grid.getChildAt(0).findViewById(0x7f0b03db);
+            require("INTERNATIONAL DOCUMENTARIES".contentEquals(channel.getText()),
+                "Wrong offscreen category selected");
+            View shortcut = findTab(host.getWindow().getDecorView(), "International documentaries");
+            require(shortcut != null && shortcut.isSelected(), "Offscreen category shortcut did not sync");
+        });
+        screenshot("graphite-large-category-synced");
+        runOnMainSync(() -> findTab(host.getWindow().getDecorView(), "All groups ›").requestFocus());
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        selectOriginalGroup("All channels", KeyEvent.KEYCODE_DPAD_UP);
+        SystemClock.sleep(750);
         runOnMainSync(() -> {
             View all = findTab(host.getWindow().getDecorView(), "All channels");
             require(all != null, "All channels tab missing");
@@ -223,6 +243,23 @@ public final class PlayerSmoke extends Instrumentation {
             require(grid.getChildCount() >= 6, "All channels did not restore the guide");
         });
         screenshot("graphite-tabs-guide");
+    }
+    void selectOriginalGroup(String name, int direction) throws Exception {
+        for (int i = 0; i < 25; i++) {
+            final boolean[] selected = {false};
+            runOnMainSync(() -> {
+                View focus = host.getCurrentFocus();
+                TextView label = focus == null ? null : focus.findViewById(0x7f0b03ea);
+                selected[0] = label != null && name.contentEquals(label.getText());
+            });
+            if (selected[0]) {
+                sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+                return;
+            }
+            sendKeyDownUpSync(direction);
+            SystemClock.sleep(150);
+        }
+        throw new IllegalStateException("Cannot reach original category: " + name);
     }
     View findTab(View view, String name) {
         if ("HUB_GUIDE_TAB".equals(view.getTag()) && view instanceof TextView &&
