@@ -149,6 +149,9 @@ public final class NativeArvioLoader {
         android.graphics.drawable.ShapeDrawable homeIcon = new android.graphics.drawable.ShapeDrawable(
             new android.graphics.drawable.shapes.PathShape(house, 24, 24));
         homeIcon.getPaint().setColor(Color.WHITE);
+        int iconSize = Math.round(24 * host.getResources().getDisplayMetrics().density);
+        homeIcon.setIntrinsicWidth(iconSize);
+        homeIcon.setIntrinsicHeight(iconSize);
         icon.setImageDrawable(homeIcon);
         home.setContentDescription("Return to Hub");
         home.setOnClickListener(new View.OnClickListener() {

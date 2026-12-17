@@ -79,6 +79,11 @@ public final class PlayerSmoke extends Instrumentation {
             runOnMainSync(() -> {
                 TextView nativeLabel = host.findViewById(0x7f0b0213).findViewById(0x7f0b0422);
                 TextView homeLabel = host.findViewById(0x7f0b07fe).findViewById(0x7f0b0422);
+                ImageView homeIcon = host.findViewById(0x7f0b07fe).findViewById(0x7f0b021f);
+                require(homeIcon.getDrawable().getIntrinsicWidth() > 0 &&
+                    homeIcon.getDrawable().getIntrinsicHeight() > 0 &&
+                    homeIcon.getDrawable().getBounds().width() > 0 &&
+                    homeIcon.getDrawable().getBounds().height() > 0, "Home icon has empty render bounds");
                 require(nativeLabel.getVisibility() == homeLabel.getVisibility() &&
                     nativeLabel.getAlpha() == homeLabel.getAlpha(), "Home does not follow native collapse");
                 ViewGroup logo = host.findViewById(0x7f0b026a);
