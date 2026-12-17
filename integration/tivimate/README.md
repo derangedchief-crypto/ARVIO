@@ -4,6 +4,20 @@ Branch: `integration/tivimate-graphite-theme`.
 
 ## Graphite theme experiment — candidate 460
 
+### Candidate 469 — balanced whole-tab boundaries
+
+Run `50156793685` passed on retry (the first emulator run was interrupted by
+a Pixel Launcher ANR dialog). The filter viewport follows the visible guide
+area when native left menus open. Partial edge tabs are hidden and the complete
+visible run is centred with equal outer spacing. Remote scrolling still uses
+the original tab layout positions.
+
+Instrumentation checks visible tab bounds and equal edge gaps, plus original
+category-menu selection, long-list navigation, EPG repair and Home return.
+Actual screenshots are `graphite-filter-overflow.png` and
+`original-left-categories.png` in the smoke evidence. Both original left menus
+retain their existing behaviour.
+
 ### Candidate 466 — help card and longer category lists
 
 Run `50152210384` passed. The native guide help card keeps its original
