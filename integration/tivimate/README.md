@@ -4,6 +4,22 @@ Branch: `integration/tivimate-graphite-theme`.
 
 ## Graphite theme experiment — candidate 460
 
+### Candidate 463 — first guide styling pass
+
+Run `50143666018` passed (APK artifact `17158637487`, evidence `17158657456`).
+`GraphiteGuide` adapts the pinned native programme paints, keeps native
+selection/timing logic, clips cards with small inset rounded corners, adds
+channel-logo tiles, and colours the actual current-time marker cyan.
+Tests now use six local channels and 1080p screenshots; provisioning, guide
+repair, duplicate prevention and Home navigation passed without mapping errors.
+The guide screenshot confirms ivory selected-programme contrast.
+
+This is the card/channel/ruler portion of the approved design. The concept's
+horizontal category tabs, persistent compact rail in the full guide and new
+header/footer arrangement are not implemented. Existing native group navigation
+is retained pending a separate layout pass. The user is reviewing appearance
+and has explicitly deferred device installation/testing.
+
 ### Candidate 461 — Hub chrome
 
 Run `50137373431` passed; APK artifact `17155167413`, screenshot/test
