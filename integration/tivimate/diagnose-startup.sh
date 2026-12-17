@@ -54,7 +54,9 @@ gh run download 49894533226 --repo "$GITHUB_REPOSITORY" \
 cp "$WORK/shipped/Extreme-Hub-TiviMate.apk" "$WORK/shipped.apk"
 adb root
 adb wait-for-device
-for name in normalized-control metadata-only package-minimal; do
+adb push "$WORK/native-startup-snapshot" /data/local/tmp/native-startup-snapshot
+adb shell chmod 755 /data/local/tmp/native-startup-snapshot
+for name in package-minimal; do
   package=ar.tvplayer.tv
   if [[ "$name" == package-minimal ]]; then package=com.arvio.tv.integration; fi
   # These removals affect ONLY the fresh, disposable emulator.
@@ -69,6 +71,8 @@ for name in normalized-control metadata-only package-minimal; do
   if [[ "$name" == process-name ]]; then process=ar.tvplayer.tv; fi
   pid="$(adb shell pidof "$process" | tr -d '\r' || true)"
   if [[ "$pid" =~ ^[0-9]+$ ]]; then
+    timeout 20 adb shell /data/local/tmp/native-startup-snapshot "$pid" \
+      > "$WORK/logs/$name-native-state.txt" 2>&1 || true
     adb shell debuggerd -b "$pid" > "$WORK/logs/$name-native-threads.txt" 2>&1 || true
     adb shell kill -3 "$pid"
     timeout 10 adb logcat -v threadtime > "$WORK/logs/$name-thread-capture.txt" || test "$?" = 124

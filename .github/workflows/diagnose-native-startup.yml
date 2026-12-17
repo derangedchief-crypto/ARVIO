@@ -21,6 +21,14 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
           sudo chmod 666 /dev/kvm
+      - name: Compile read-only native frame diagnostic
+        run: |
+          set -euo pipefail
+          compiler=$(find "$ANDROID_HOME/ndk" -path '*/bin/x86_64-linux-android26-clang' -print -quit)
+          test -n "$compiler"
+          mkdir -p build/native-diagnostic
+          "$compiler" -Wall -Wextra -Werror -O2 integration/tivimate/native-startup-snapshot.c \
+            -o build/native-diagnostic/native-startup-snapshot
       - name: Restore diagnostic signer
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -31,7 +39,7 @@ jobs:
           Path(os.environ["RUNNER_TEMP"],"diagnostic.keystore").write_bytes(
               base64.b64decode(os.environ["RELEASE_KEYSTORE_BASE64"],validate=True))
           PY
-      - name: Capture exact combined APK startup and blocked thread stacks
+      - name: Capture controlled native startup and frame state
         uses: reactivecircus/android-emulator-runner@v2
         env:
           GH_TOKEN: ${{ github.token }}
