@@ -262,13 +262,23 @@ public final class PlayerSmoke extends Instrumentation {
             require(viewport.getClipChildren() && viewport.getClipToPadding(),
                 "Filter labels are not clipped to their scrolling viewport");
             ViewGroup tabs = (ViewGroup)viewport.getChildAt(0);
+            float first = Float.MAX_VALUE, last = -Float.MAX_VALUE;
             for (int i = 0; i < tabs.getChildCount(); i++) {
                 View tab = tabs.getChildAt(i);
                 if (tab.getAlpha() == 0f) continue;
-                require(tab.getLeft() >= viewport.getScrollX() &&
-                    tab.getRight() <= viewport.getScrollX() + viewport.getWidth(),
+                float start = tab.getLeft() + tab.getTranslationX();
+                float end = tab.getRight() + tab.getTranslationX();
+                first = Math.min(first, start);
+                last = Math.max(last, end);
+                require(start >= viewport.getScrollX() &&
+                    end <= viewport.getScrollX() + viewport.getWidth(),
                     "A partial filter tab is visible at the scrolling edge");
             }
+            require(first != Float.MAX_VALUE, "No complete filter tabs visible");
+            float leftGap = first - viewport.getScrollX();
+            float rightGap = viewport.getScrollX() + viewport.getWidth() - last;
+            require(Math.abs(leftGap-rightGap) <= 1f,
+                "Visible filter tabs have uneven edge spacing");
         });
     }
     void selectOriginalGroup(String name, int direction) throws Exception {

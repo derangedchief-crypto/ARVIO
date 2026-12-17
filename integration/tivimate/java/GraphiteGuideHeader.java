@@ -152,6 +152,18 @@ final class GraphiteGuideHeader {
         int width = scroll.getWidth();
         if (width <= 0) return;
         int left = scroll.getScrollX(), right = left + width;
+        int first = -1, last = -1;
+        for (int i = 0; i < tabs.getChildCount(); i++) {
+            View tab = tabs.getChildAt(i);
+            if (tab.getWidth() > 0 && tab.getLeft() >= left && tab.getRight() <= right) {
+                if (first < 0) first = tab.getLeft();
+                last = tab.getRight();
+            }
+        }
+        // Centre the complete visible run, rather than leaving the space of a
+        // hidden edge fragment on just one side. Layout positions stay intact
+        // for native focus scrolling; drawing and touch bounds move together.
+        float offset = first < 0 ? 0 : (left + (width - (last-first))/2f) - first;
         for (int i = 0; i < tabs.getChildCount(); i++) {
             TextView tab = (TextView)tabs.getChildAt(i);
             int maximum = Math.max(dp(40), width-dp(32));
@@ -162,6 +174,7 @@ final class GraphiteGuideHeader {
                 tab.getRight() <= right;
             float alpha = complete ? 1f : 0f;
             if (tab.getAlpha() != alpha) tab.setAlpha(alpha);
+            if (tab.getTranslationX() != offset) tab.setTranslationX(offset);
             tab.setImportantForAccessibility(complete ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO :
                 View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
