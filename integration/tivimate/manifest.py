@@ -2,10 +2,10 @@
 import struct
 
 OLD = "ar.tvplayer.tv"
-PACKAGE = "com.arvio.tv.integration"
+PACKAGE = "com.arvio.tv.graphite"
 # Native APK discovery expects a 14-character process name contained in its path.
 # Keep install identity independent from this legacy native-loader constraint.
-NATIVE_PROCESS = "com.arvio.tv.i"
+NATIVE_PROCESS = "com.arvio.tv.g"
 assert len(NATIVE_PROCESS) == 14 and PACKAGE.startswith(NATIVE_PROCESS)
 IDENTITIES = {
     OLD: PACKAGE,
@@ -123,7 +123,7 @@ def rewrite_manifest(data, version_code, version_name, native_process=None, sour
             elif tag == "uses-sdk" and attr == "minSdkVersion":
                 number = 26
             elif tag == "application" and attr == "label":
-                replacement = "Hub + TV Test"
+                replacement = "Hub Graphite Test"
             elif attr in ("name", "targetActivity", "backupAgent", "appComponentFactory") and text:
                 if text.startswith("."):
                     replacement = OLD + text

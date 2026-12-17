@@ -1,4 +1,4 @@
-name: Build Optimized Test APK
+name: Build Graphite Theme Test APK
 
 # Separate integration package, signed with the stable key. Uploads an Actions
 # artifact, never the customer or staging-testing channels.
@@ -8,7 +8,7 @@ on:
       reuse_verified_457_payload:
         description: "Reuse pinned verified 457 embedded UI for Java-host-only changes"
         type: boolean
-        default: false
+        default: true
       diagnostic:
         description: "Run emulator-only native startup comparison; no APK artifact"
         type: boolean
@@ -24,16 +24,16 @@ permissions:
 
 jobs:
   production-recovery:
-    if: inputs.recovery == true
+    if: false
     uses: ./.github/workflows/recover-production-apk.yml
     secrets: inherit
   native-diagnostic:
-    if: inputs.diagnostic == true && inputs.recovery != true
+    if: false
     uses: ./.github/workflows/diagnose-native-startup.yml
     secrets: inherit
   build-staging-apk:
     name: Build signed Hub and TiviMate candidate
-    if: github.ref == 'refs/heads/integration/tivimate-native-ui' && inputs.diagnostic != true && inputs.recovery != true
+    if: github.ref == 'refs/heads/integration/tivimate-graphite-theme' && inputs.diagnostic != true && inputs.recovery != true
     runs-on: ubuntu-latest
     env:
       TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}

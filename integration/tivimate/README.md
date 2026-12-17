@@ -1,6 +1,23 @@
 # Extreme Hub + TiviMate candidate
 
-Branch: `integration/tivimate-native-ui`.
+Branch: `integration/tivimate-graphite-theme`.
+
+## Graphite theme experiment — candidate 460
+
+Forked from working build 459 (`47558bd7`). The working
+`integration/tivimate-native-ui` branch remains unchanged.
+
+This experiment installs separately as **Hub Graphite Test**
+(`com.arvio.tv.graphite`, native process `com.arvio.tv.g`).
+Its activation and player data are separate from the working installation.
+The workflow builds only this experiment branch and publishes Actions artifacts.
+
+`graphite_theme.py` patches typed native palette resources to charcoal surfaces,
+ivory focus and dark selected text, retaining resource IDs and native layouts.
+This first pass tests the palette rather than recreating the mockup's layout.
+Native palette options intentionally resolve to the experimental palette.
+The embedded Hub payload remains the SHA-pinned verified 457 UI.
+Device appearance and playback still need validation after emulator checks.
 
 ## Current result: candidate 458
 

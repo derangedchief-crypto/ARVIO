@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 from manifest import NATIVE_PROCESS, rewrite_manifest, rewrite_resource_package
 from player_layout import MENU_LAYOUT, add_home_row
+from graphite_theme import apply_graphite
 
 apk, production = map(Path, sys.argv[1:3])
 sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ["ANDROID_HOME"])
@@ -26,8 +27,8 @@ def identity(file):
 old_pkg, old_code, _ = identity(production)
 pkg, code, name = identity(apk)
 assert old_pkg == "com.arvio.tv.beta", "Unexpected customer reference APK"
-assert pkg == "com.arvio.tv.integration", "Refusing a test APK that could replace an existing Hub"
-assert pkg not in ("com.arvio.tv.beta", "com.arvio.tv.test")
+assert pkg == "com.arvio.tv.graphite", "Refusing a theme APK that could replace an existing Hub"
+assert pkg not in ("com.arvio.tv.beta", "com.arvio.tv.test", "com.arvio.tv.integration")
 for path in (production, apk):
     result = subprocess.check_output([bt / "apksigner", "verify", "--verbose", "--print-certs", path], text=True)
     assert "Signer #1 certificate SHA-256 digest: " + certificate in result, "Release certificate mismatch"
@@ -45,7 +46,7 @@ with zipfile.ZipFile(base) as old, zipfile.ZipFile(apk) as new:
     assert not original - current
     assert new.read("AndroidManifest.xml") == rewrite_manifest(
         old.read("AndroidManifest.xml"), code, name, native_process=NATIVE_PROCESS)
-    assert new.read("resources.arsc") == rewrite_resource_package(old.read("resources.arsc"))
+    assert new.read("resources.arsc") == apply_graphite(rewrite_resource_package(old.read("resources.arsc")))
     assert new.read(MENU_LAYOUT) == add_home_row(old.read(MENU_LAYOUT))
     assert new.read("assets/arvio-native/hub-logo.webp") == Path(
         "app/src/main/res/drawable-nodpi/arvio_loading_logo.webp").read_bytes()

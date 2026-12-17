@@ -28,5 +28,5 @@ adb install "$WORK/test.apk"
 adb logcat -c
 adb shell am instrument -w com.arvio.tv.integration.smoke/.PlayerSmoke | tee "$WORK/results/instrumentation.txt"
 adb logcat -d > "$WORK/results/logcat.txt"
-adb pull /data/data/com.arvio.tv.integration/files/smoke "$WORK/results/" || true
+adb pull /data/data/com.arvio.tv.graphite/files/smoke "$WORK/results/" || true
 grep -q 'PASS: activation' "$WORK/results/instrumentation.txt"
