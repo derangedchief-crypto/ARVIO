@@ -77,7 +77,7 @@ class StringPool:
                 + struct.pack("<" + "I" * len(offsets), *offsets) + content)
 
 
-def rewrite_manifest(data, version_code, version_name, native_process=None):
+def rewrite_manifest(data, version_code, version_name, native_process=None, source_package=OLD):
     assert u16(data, 0) == 3 and u32(data, 4) == len(data)
     chunks = []
     offset = u16(data, 2)
@@ -110,7 +110,7 @@ def rewrite_manifest(data, version_code, version_name, native_process=None):
             replacement = None
             number = None
             if tag == "manifest" and attr == "package":
-                assert text == OLD
+                assert source_package in (OLD, PACKAGE) and text == source_package
                 replacement = PACKAGE
             elif tag == "manifest" and attr == "versionCode":
                 number = version_code
@@ -139,6 +139,8 @@ def rewrite_manifest(data, version_code, version_name, native_process=None):
                 put32(chunk, pos + 16, number)
                 changed.add((tag, attr))
         if tag == "application" and native_process is not None:
+            assert all(pool.strings[u32(chunk, start + stride * i + 4)] != "process"
+                       for i in range(count)), "Application already declares a process"
             # Preserve Android's resource-ID attribute order for obtainAttributes.
             name_index = pool.index("process")
             assert resource_ids[name_index] == 0x01010011
@@ -158,8 +160,10 @@ def rewrite_manifest(data, version_code, version_name, native_process=None):
                 if old and old >= index + 1:
                     struct.pack_into("<H", chunk, field, old + 1)
             put32(chunk, 4, len(chunk))
-    assert {("manifest", "package"), ("manifest", "versionCode"),
-            ("manifest", "versionName"), ("application", "name")} <= changed
+    required = {("manifest", "package"), ("manifest", "versionCode"), ("manifest", "versionName")}
+    if source_package == OLD:
+        required.add(("application", "name"))
+    assert required <= changed
     result = b"".join(pool.encode() if u16(c, 0) == 1 else c for c in chunks)
     return struct.pack("<HHI", 3, 8, 8 + len(result)) + result
 

@@ -66,7 +66,8 @@ with zipfile.ZipFile(root/"shipped.apk") as src, zipfile.ZipFile(root/"combined-
             continue
         data=src.read(info)
         if info.filename=="AndroidManifest.xml":
-            data=rewrite_manifest(data,455,"2.0.138-integration",native_process="com.arvio.tv.i")
+            data=rewrite_manifest(data,455,"2.0.138-integration",native_process="com.arvio.tv.i",
+                                  source_package="com.arvio.tv.integration")
         dst.writestr(info,data)
 PY
 "$BT/zipalign" -f -P 16 4 "$WORK/combined-prefix-unsigned.apk" "$WORK/combined-prefix-aligned.apk"
