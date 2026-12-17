@@ -23,6 +23,8 @@ server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
 adb root
 adb wait-for-device
+adb shell wm size 1080x1920
+adb shell wm density 240
 adb reverse tcp:8765 tcp:8765
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb install build/tivimate/Extreme-Hub-TiviMate.apk

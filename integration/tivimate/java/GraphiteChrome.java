@@ -23,6 +23,7 @@ public final class GraphiteChrome {
     public static void install(Activity host) {
         View decor = host.getWindow().getDecorView();
         if (INSTALLED.put(decor, true) != null) return;
+        new GraphiteGuide(host);
         Set<View> styled = Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
         Runnable apply = () -> {
             for (int i = 0; i < ROWS.length; i++) {

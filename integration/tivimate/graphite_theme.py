@@ -7,6 +7,7 @@ import struct
 from manifest import StringPool, u16, u32, put32
 
 CHROME_LAYOUTS = {
+    "res/layout/APKTOOL_RENAMED_0x7f0e0058.xml": "hub_graphite_guide",
     "res/layout/APKTOOL_RENAMED_0x7f0e0069.xml": "hub_graphite_banner",
     "res/layout/APKTOOL_RENAMED_0x7f0e0068.xml": "hub_graphite_controls",
 }

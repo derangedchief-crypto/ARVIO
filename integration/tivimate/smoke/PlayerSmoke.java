@@ -193,7 +193,7 @@ public final class PlayerSmoke extends Instrumentation {
             for (String[] row : query(false, "SELECT c.id FROM tvg_channels c JOIN playlist_tvg_source_assignments a " +
                     "ON a.tvg_source_id=c.tvg_source_id JOIN channels ch ON " +
                     "ch.playlist_id=a.playlist_id AND ch.tvg_id=c.xmltv_channel_id")) assignedChannels.add(row[0]);
-            for (String[] row : query(true, "SELECT tvg_channel_id FROM tvg_programs WHERE title='Hub guide fixture'"))
+            for (String[] row : query(true, "SELECT tvg_channel_id FROM tvg_programs WHERE title='Wild Horizons'"))
                 programmeChannels.add(row[0]);
             assignedChannels.retainAll(programmeChannels);
             if (!assignedChannels.isEmpty()) return;
