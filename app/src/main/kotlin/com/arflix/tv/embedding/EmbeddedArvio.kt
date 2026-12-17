@@ -10,6 +10,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.KeyEvent
 import android.view.Window
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
@@ -151,6 +155,33 @@ object EmbeddedArvio {
                 android.util.Log.i(TAG, "Native ARVIO closed; original TV revealed")
             }
         }
+        fun preparePlayer(onReady: () -> Unit, onFailure: () -> Unit) {
+            try {
+                val binding = primaryAccess.requirePlayback()
+                val playlist = primaryAccess.canonicalConfig().m3uUrl
+                host.classLoader.loadClass("com.arvio.mergeproof.PlayerLineProvisioner")
+                    .getMethod("ensure", Activity::class.java, String::class.java, Runnable::class.java, Runnable::class.java)
+                    .invoke(null, host, playlist, Runnable {
+                        if (!closed && !host.isDestroyed) {
+                            if (runCatching { primaryAccess.requirePlayback(binding) }.isSuccess) onReady()
+                            else onFailure()
+                        }
+                    }, Runnable { if (!closed && !host.isDestroyed) onFailure() })
+            } catch (_: Exception) {
+                onFailure()
+            }
+        }
+        val enterTv: () -> Unit = {
+            if (primaryAccess.primaryAllowed()) {
+                android.widget.Toast.makeText(host, "Preparing your TV channels…", android.widget.Toast.LENGTH_SHORT).show()
+                preparePlayer(close) {
+                    android.widget.Toast.makeText(host, "TV channels could not load. Check your connection and try again.",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            } else {
+                android.widget.Toast.makeText(host, "Activate your Hub line first.", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
         callbacks = object : Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, state: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {
@@ -178,12 +209,16 @@ object EmbeddedArvio {
         }
         host.application.registerActivityLifecycleCallbacks(callbacks)
         owner.onBackPressedDispatcher.addCallback(owner, object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = close()
+            override fun handleOnBackPressed() = enterTv()
         })
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             owner.onBackPressedDispatcher.setOnBackInvokedDispatcher(host.onBackInvokedDispatcher)
         }
         view.setContent {
+            val access by primaryAccess.state.collectAsStateWithLifecycle()
+            LaunchedEffect(access.primaryAllowed, access.bindingRevision) {
+                if (access.primaryAllowed) preparePlayer({}, {})
+            }
             val prefs by context.settingsDataStore.data.collectAsStateWithLifecycle(initialValue = null)
             val detectedDevice = remember(context) { detectDeviceType(context) }
             val effectiveDevice = when (prefs?.get(DEVICE_MODE_OVERRIDE_KEY)) {
@@ -193,6 +228,21 @@ object EmbeddedArvio {
                 else -> detectedDevice
             }
             LaunchedEffect(effectiveDevice) {
+                WindowCompat.setDecorFitsSystemWindows(host.window, false)
+                val bars = WindowInsetsControllerCompat(host.window, decor)
+                if (effectiveDevice == DeviceType.TV) {
+                    bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    bars.hide(WindowInsetsCompat.Type.systemBars())
+                } else {
+                    host.window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+                    @Suppress("DEPRECATION")
+                    host.window.statusBarColor = android.graphics.Color.TRANSPARENT
+                    @Suppress("DEPRECATION")
+                    host.window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                    bars.isAppearanceLightStatusBars = false
+                    bars.isAppearanceLightNavigationBars = false
+                    bars.show(WindowInsetsCompat.Type.systemBars())
+                }
                 host.requestedOrientation = if (effectiveDevice == DeviceType.TV)
                     android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
@@ -217,7 +267,7 @@ object EmbeddedArvio {
             }
             CompositionLocalProvider(
                 LocalContext provides context,
-                LocalEmbeddedTv provides close,
+                LocalEmbeddedTv provides enterTv,
                 LocalEmbeddedViewModelFactory provides owner.factory,
                 LocalOnBackPressedDispatcherOwner provides owner,
                 LocalDeviceType provides effectiveDevice,
@@ -228,7 +278,7 @@ object EmbeddedArvio {
                     oledBlackBackground = prefs?.get(OLED_BLACK_BACKGROUND_KEY) ?: false,
                     accentColorName = prefs?.get(ACCENT_COLOR_KEY),
                 ) {
-                    com.arflix.tv.ui.components.PrimaryActivationGate(primaryAccess) {
+                    com.arflix.tv.ui.components.PrimaryActivationGate(primaryAccess, fullScreenActivation = true) {
                     ArflixApp(
                         authRepository = dependencies.authRepository(),
                         profileRepository = dependencies.profileRepository(),
@@ -239,7 +289,7 @@ object EmbeddedArvio {
                         iptvRepository = dependencies.iptvRepository(),
                         launcherContinueWatchingRepository = dependencies.launcherContinueWatchingRepository(),
                         skipProfileSelection = returningHome || (prefs?.get(SKIP_PROFILE_SELECTION_KEY) ?: false),
-                        onExitApp = close,
+                        onExitApp = enterTv,
                     )
                     }
                 }

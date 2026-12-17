@@ -8,6 +8,7 @@ import sys
 import zipfile
 from pathlib import Path
 from manifest import NATIVE_PROCESS, rewrite_manifest, rewrite_resource_package
+from player_layout import MENU_LAYOUT, add_home_row
 
 apk, production = map(Path, sys.argv[1:3])
 sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ["ANDROID_HOME"])
@@ -39,13 +40,17 @@ with zipfile.ZipFile(base) as old, zipfile.ZipFile(apk) as new:
     assert new.testzip() is None
     original = {n for n in old.namelist() if not re.fullmatch(signature, n, re.I)}
     current = {n for n in new.namelist() if not re.fullmatch(signature, n, re.I)}
-    assert current - original == {"assets/arvio-native/arvio-ui.apk", "assets/arvio-native/sha256.txt"}
+    assert current - original == {"assets/arvio-native/arvio-ui.apk", "assets/arvio-native/sha256.txt",
+                                  "assets/arvio-native/hub-logo.webp"}
     assert not original - current
     assert new.read("AndroidManifest.xml") == rewrite_manifest(
         old.read("AndroidManifest.xml"), code, name, native_process=NATIVE_PROCESS)
     assert new.read("resources.arsc") == rewrite_resource_package(old.read("resources.arsc"))
+    assert new.read(MENU_LAYOUT) == add_home_row(old.read(MENU_LAYOUT))
+    assert new.read("assets/arvio-native/hub-logo.webp") == Path(
+        "app/src/main/res/drawable-nodpi/arvio_loading_logo.webp").read_bytes()
     for filename in original:
-        if filename in ("AndroidManifest.xml", "resources.arsc") or re.fullmatch(r"classes\d*\.dex", filename):
+        if filename in ("AndroidManifest.xml", "resources.arsc", MENU_LAYOUT) or re.fullmatch(r"classes\d*\.dex", filename):
             continue
         assert old.read(filename) == new.read(filename), "Player payload changed: " + filename
     helper = new.read("classes25.dex")

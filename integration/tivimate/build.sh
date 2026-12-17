@@ -10,7 +10,7 @@ mkdir -p "$WORK"/{classes,helper,relocated,tools}
 # Public build dependencies only; no machine-specific tool paths or signing keys.
 cp "$ROOT/tools/dexlib.jar" "$ROOT/tools/guava.jar" "$WORK/tools/"
 python3 "$ROOT/check-tools.py" "$WORK/tools"
-javac -source 8 -target 8 -bootclasspath "$SDK/platforms/android-36/android.jar" \
+javac --release 8 -classpath "$SDK/platforms/android-36/android.jar" \
     -d "$WORK/classes" "$ROOT"/java/*.java
 "$BT/d8" --min-api 26 --lib "$SDK/platforms/android-36/android.jar" \
     --output "$WORK/helper" "$WORK"/classes/com/arvio/mergeproof/*.class

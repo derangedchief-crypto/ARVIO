@@ -33,14 +33,16 @@ val LocalPrimaryState=staticCompositionLocalOf { PrimaryAccessState() }
 /** Account restrictions are NOT activation. Keep the bound identity and wait for
  * automatic verification; do not invite customers to re-enter a code or trial. */
 @Composable
-fun PrimaryActivationGate(controller:PrimaryAccessRepository,content: @Composable () -> Unit){
+fun PrimaryActivationGate(controller:PrimaryAccessRepository,fullScreenActivation:Boolean=false,content: @Composable () -> Unit){
     val state by controller.state.collectAsStateWithLifecycle()
     CompositionLocalProvider(LocalPrimaryAccess provides controller,LocalPrimaryState provides state){
         when(state.gatePage()){
             PrimaryGatePage.CHECKING -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
             PrimaryGatePage.ACTIVATION -> {
                 BackHandler{}
-                Column(Modifier.fillMaxSize().padding(16.dp)){
+                if(fullScreenActivation){
+                    XtreamGateScreen(allowTrial=!state.bound,onLoginSuccess={controller.finishActivation();controller.retry()},onSkip={})
+                }else Column(Modifier.fillMaxSize().padding(16.dp)){
                     Text(state.message)
                     Box(Modifier.weight(1f)){XtreamGateScreen(allowTrial=!state.bound,onLoginSuccess={controller.finishActivation();controller.retry()},onSkip={})}
                 }

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT=integration/tivimate/smoke
+WORK=build/tivimate/smoke
+BT="$ANDROID_HOME/build-tools/35.0.0"
+mkdir -p "$WORK"/{classes,dex,results}
+javac --release 8 -classpath "$ANDROID_HOME/platforms/android-36/android.jar" -d "$WORK/classes" "$ROOT/PlayerSmoke.java"
+"$BT/d8" --min-api 26 --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output "$WORK/dex" "$WORK"/classes/com/arvio/tv/integration/smoke/*.class
+"$BT/aapt" package -f -M "$ROOT/AndroidManifest.xml" -I "$ANDROID_HOME/platforms/android-36/android.jar" -F "$WORK/test-unsigned.apk"
+python3 - <<'PY'
+import zipfile
+with zipfile.ZipFile("build/tivimate/smoke/test-unsigned.apk", "a") as z:
+    z.write("build/tivimate/smoke/dex/classes.dex", "classes.dex")
+PY
+"$BT/zipalign" -f 4 "$WORK/test-unsigned.apk" "$WORK/test-aligned.apk"
+"$BT/apksigner" sign --ks app/release.keystore --ks-key-alias "$RELEASE_KEY_ALIAS" \
+  --ks-pass env:RELEASE_KEYSTORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
+  --out "$WORK/test.apk" "$WORK/test-aligned.apk"
+python3 "$ROOT/server.py" &
+server=$!
+trap 'kill "$server" 2>/dev/null || true' EXIT
+adb root
+adb wait-for-device
+adb reverse tcp:8765 tcp:8765
+adb install build/tivimate/Extreme-Hub-TiviMate.apk
+adb install "$WORK/test.apk"
+adb logcat -c
+adb shell am instrument -w com.arvio.tv.integration.smoke/.PlayerSmoke | tee "$WORK/results/instrumentation.txt"
+adb logcat -d > "$WORK/results/logcat.txt"
+adb pull /data/data/com.arvio.tv.integration/files/smoke "$WORK/results/" || true
+grep -q 'PASS: activation' "$WORK/results/instrumentation.txt"

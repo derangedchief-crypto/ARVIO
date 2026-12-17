@@ -119,6 +119,31 @@ jobs:
             build/tivimate/Extreme-Hub-TiviMate.apk build/tivimate/production/ExtremeTV.apk \
             | tee build/tivimate/verification.txt
 
+      - name: Enable emulator acceleration
+        run: sudo chmod 666 /dev/kvm
+
+      - name: Verify native menu and activation provisioning on disposable emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash integration/tivimate/smoke/run.sh
+
+      - name: Upload emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-ui-smoke
+          path: build/tivimate/smoke/results/
+          retention-days: 14
+          if-no-files-found: ignore
+
       - name: Upload verified combined APK
         uses: actions/upload-artifact@v4
         with:

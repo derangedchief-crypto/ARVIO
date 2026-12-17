@@ -132,28 +132,73 @@ public final class NativeArvioLoader {
 
     private static void installHomeButton(Activity host) {
         ViewGroup decor = (ViewGroup) host.getWindow().getDecorView();
-        if (host.isFinishing() || host.isDestroyed() || decor.findViewWithTag(TAG + "_HOME") != null) return;
-        Button home = new Button(new android.view.ContextThemeWrapper(
-            host, android.R.style.Theme_Material_NoActionBar));
-        home.setTag(TAG + "_HOME");
-        home.setText("Home");
-        home.setContentDescription("Home");
-        home.setTextColor(Color.WHITE);
-        home.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(35, 40, 52)));
-        int margin = Math.round(12 * host.getResources().getDisplayMetrics().density);
-        FrameLayout.LayoutParams position = new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP | Gravity.END);
-        position.setMargins(margin, margin, margin, margin);
+        if (host.isFinishing() || host.isDestroyed()) return;
+        View home = decor.findViewById(0x7f0b07fe);
+        if (home == null) {
+            android.util.Log.e(TAG, "Native Home menu row missing");
+            return;
+        }
+        TextView title = home.findViewById(0x7f0b0422);
+        android.widget.ImageView icon = home.findViewById(0x7f0b021f);
+        title.setText("Home");
+        icon.setImageResource(android.R.drawable.ic_menu_revert);
+        home.setContentDescription("Return to Hub");
         home.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
-            decor.removeView(home);
             openHome(host);
             }
         });
-        decor.addView(home, position);
-        // Do not steal focus from the TV guide/player or intercept Back.
-        android.util.Log.i(TAG, "Home return control added");
+        home.setNextFocusDownId(0x7f0b0213);
+        View search = decor.findViewById(0x7f0b0213);
+        if (search != null) search.setNextFocusUpId(home.getId());
+        installHubLogo(host);
+        playerFullscreen(host);
+        android.util.Log.i(TAG, "Home return control added to native menu");
+    }
+
+    private static void installHubLogo(Activity host) {
+        ViewGroup logo = host.findViewById(0x7f0b026a);
+        if (logo == null || logo.findViewWithTag(TAG + "_LOGO") != null) return;
+        try (InputStream in = host.getAssets().open("arvio-native/hub-logo.webp")) {
+            android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeStream(in);
+            if (bitmap == null) throw new IOException("Unreadable Hub logo");
+            android.widget.ImageView image = new android.widget.ImageView(host);
+            image.setTag(TAG + "_LOGO");
+            image.setContentDescription("Extreme Hub");
+            image.setImageBitmap(bitmap);
+            image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            ViewGroup.LayoutParams params = logo.getChildAt(0).getLayoutParams();
+            float density = host.getResources().getDisplayMetrics().density;
+            params.width = Math.round(64 * density);
+            params.height = Math.round(48 * density);
+            for (int i = 0; i < logo.getChildCount(); i++) logo.getChildAt(i).setVisibility(View.GONE);
+            logo.addView(image, params);
+        } catch (IOException error) {
+            android.util.Log.e(TAG, "Hub logo unavailable", error);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void playerFullscreen(Activity host) {
+        host.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        if (Build.VERSION.SDK_INT >= 28) {
+            android.view.WindowManager.LayoutParams p = host.getWindow().getAttributes();
+            p.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            host.getWindow().setAttributes(p);
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            host.getWindow().setDecorFitsSystemWindows(false);
+            android.view.WindowInsetsController controller = host.getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(android.view.WindowInsets.Type.systemBars());
+            }
+        } else {
+            host.getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN |
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        }
     }
 
     private static synchronized void prepare(Activity host) throws Exception {

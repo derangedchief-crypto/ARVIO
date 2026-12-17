@@ -6,6 +6,7 @@ import sys
 import zipfile
 from pathlib import Path
 from manifest import NATIVE_PROCESS, rewrite_manifest, rewrite_resource_package
+from player_layout import MENU_LAYOUT, add_home_row
 
 BASE_SHA = "83358d1299bf28148424ab1031e223ea85315f7d7c989917d3b110305e2c4428"
 root = Path(__file__).resolve().parent
@@ -26,6 +27,8 @@ with zipfile.ZipFile(base) as source, zipfile.ZipFile(work / "combined-unsigned.
             new = rewrite_manifest(old, version, name, native_process=NATIVE_PROCESS)
         elif info.filename == "resources.arsc":
             new = rewrite_resource_package(old)
+        elif info.filename == MENU_LAYOUT:
+            new = add_home_row(old)
         elif info.filename == "classes25.dex":
             new = (work / "helper/classes.dex").read_bytes()
         elif (work / "relocated" / info.filename).is_file():
@@ -35,5 +38,7 @@ with zipfile.ZipFile(base) as source, zipfile.ZipFile(work / "combined-unsigned.
         target.writestr(info, new)
     target.write(embedded, "assets/arvio-native/arvio-ui.apk", compress_type=zipfile.ZIP_STORED)
     target.writestr("assets/arvio-native/sha256.txt", hashlib.sha256(embedded.read_bytes()).hexdigest())
+    target.write(root.parent.parent / "app/src/main/res/drawable-nodpi/arvio_loading_logo.webp",
+                 "assets/arvio-native/hub-logo.webp")
 (work / "host-changes.json").write_text(json.dumps(changes, indent=2) + "\n")
 print("Packaged Hub identity, embedded runtime and relocated player")
