@@ -4,6 +4,16 @@ Branch: `integration/tivimate-graphite-theme`.
 
 ## Graphite theme experiment — candidate 460
 
+### Candidate 466 — help card and longer category lists
+
+Run `50152210384` passed. The native guide help card keeps its original
+instructions but uses smaller type, a dark bordered surface and footer clearance.
+The fixture now has 14 channels across 11 provider categories. Emulator checks
+scrolled the original left category list to International documentaries,
+verified its channel and selected shortcut, and returned to All channels.
+Existing EPG repair, import, filter/navigation and Home checks passed.
+Device/provider testing remains deferred at the user's request.
+
 ### Candidate 465 — original menu/filter synchronisation
 
 Run `50150409116` passed. The user explicitly requested keeping both left
