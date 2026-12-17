@@ -84,17 +84,37 @@ int main(int argc, char **argv) {
         if (stopped == tid && WIFSTOPPED(status) &&
             ptrace(PTRACE_GETREGSET, tid, (void *)NT_PRSTATUS, &io) == 0) {
             uint64_t frame = regs[4]; /* Linux x86_64 rbp */
+            int matched = 0;
             for (int depth = 0; depth < 32 && frame; depth++) {
                 uint64_t parent, ret;
                 if (!read_value(frame, &parent) || !read_value(frame + 8, &ret)) break;
-                if (ret == base + 0x46f76) {
+                /* Unwinder reports return-PC minus one (0x46f76).
+                 * The actual saved return address is 0x46f77. */
+                if (ret == base + 0x46f77) {
                     printf("tid=%d\n", tid);
                     snapshot(parent);
                     found++;
+                    matched = 1;
                     break;
                 }
                 if (parent <= frame || parent - frame > 1024 * 1024) break;
                 frame = parent;
+            }
+            /* Bionic's poll wrappers may omit frame pointers. In that case
+             * rbp still belongs to JNI_OnLoad and its return address is on rsp.
+             * Confirm the retry counter before interpreting that candidate. */
+            for (int word = 0; !matched && word < 256; word++) {
+                uint64_t ret, counter;
+                if (!read_value(regs[19] + word * 8, &ret)) break;
+                if (ret != base + 0x46f77) continue;
+                printf("tid=%d frameless-poll return found; rbp=0x%" PRIx64 "\n", tid, regs[4]);
+                if (read_value(regs[4] - 0x3c54, &counter) && (uint32_t)counter == 5) {
+                    snapshot(regs[4]);
+                    found++;
+                    matched = 1;
+                } else {
+                    puts("Candidate frame not validated; no state interpreted");
+                }
             }
         }
         if (ptrace(PTRACE_DETACH, tid, 0, 0) != 0)
