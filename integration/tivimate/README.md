@@ -4,6 +4,21 @@ Branch: `integration/tivimate-graphite-theme`.
 
 ## Graphite theme experiment — candidate 460
 
+### Candidate 461 — Hub chrome
+
+Run `50137373431` passed; APK artifact `17155167413`, screenshot/test
+evidence artifact `17155172332`. `GraphiteChrome` styles existing native
+sidebar rows with outline icons, inset ivory focus, a compact blue X and
+expanded Hub wordmark. Tagged native player layouts get a charcoal information
+card with Hub branding and blue progress. Native handlers and binding IDs remain.
+
+The disposable emulator now plays a locally generated colour test pattern.
+Screenshots verified expanded/collapsed sidebar, focused Search icon contrast,
+Home visibility and the player information card. Navigation tests now require
+the sidebar to be shown, rather than accepting focus on a hidden row.
+EPG provisioning, missing-assignment repair, changed-line update and duplicate
+prevention also passed. Real provider playback and device layout need user checks.
+
 Forked from working build 459 (`47558bd7`). The working
 `integration/tivimate-native-ui` branch remains unchanged.
 
