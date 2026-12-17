@@ -77,6 +77,24 @@ public final class PlayerSmoke extends Instrumentation {
             SystemClock.sleep(750);
             screenshot("graphite-player-info");
             dumpViews("player-info");
+            runOnMainSync(() -> {
+                View preview = host.findViewById(0x7f0b00eb);
+                require(preview.getScaleX() == 1f && preview.getScaleY() == 1f &&
+                    preview.getTranslationY() == 0f, "Guide preview transform leaked into fullscreen");
+                View controls = host.getWindow().getDecorView().findViewWithTag("hub_graphite_controls");
+                View card = controls.findViewById(0x7f0b0204);
+                int[] position = new int[2];
+                card.getLocationOnScreen(position);
+                View decor = host.getWindow().getDecorView();
+                require(card.isShown() && position[0] >= 0 && position[1] >= 0 &&
+                    position[0]+card.getWidth() <= decor.getWidth() &&
+                    position[1]+card.getHeight() <= decor.getHeight(),
+                    "Player information card extends outside the app");
+            });
+            sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+            SystemClock.sleep(750);
+            screenshot("graphite-player-actions");
+            dumpViews("player-actions");
             // Back out of the fullscreen player's channel/group browser before
             // focusing the app sidebar. Hidden rows can accept requestFocus.
             for (int i = 0; i < 6; i++) {

@@ -60,7 +60,9 @@ public final class GraphiteChrome {
             }
             for (String tag : new String[]{"hub_graphite_banner", "hub_graphite_controls"}) {
                 View panel = decor.findViewWithTag(tag);
-                if (panel == null || !styled.add(panel)) continue;
+                if (panel == null) continue;
+                stylePlayerButtons(host, panel, styled);
+                if (!styled.add(panel)) continue;
                 boolean banner = tag.endsWith("banner");
                 if (!banner) panel = panel.findViewById(0x7f0b0204);
                 if (panel != null) {
@@ -70,6 +72,27 @@ public final class GraphiteChrome {
                     if (title != null) {
                         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                         title.setTextSize(22);
+                        title.setTextColor(PAPER);
+                    }
+                    for (int id : new int[]{0x7f0b040f, 0x7f0b0410, 0x7f0b040d,
+                            0x7f0b03f8, 0x7f0b03f9}) {
+                        TextView detail = panel.findViewById(id);
+                        if (detail == null) continue;
+                        detail.setTextColor(0xffb6b9bd);
+                        detail.setTextSize(id == 0x7f0b03f9 ? 15 : 14);
+                    }
+                    for (int id : new int[]{0x7f0b0425, 0x7f0b03e9, 0x7f0b03d6}) {
+                        TextView badge = panel.findViewById(id);
+                        if (badge == null) continue;
+                        badge.setBackground(playerTile(host, 0xff34383d));
+                        badge.setTextColor(0xffd9e0e5);
+                        badge.setTextSize(10);
+                        badge.setPadding(dp(host, 5), dp(host, 2), dp(host, 5), dp(host, 2));
+                    }
+                    View logo = panel.findViewById(0x7f0b0224);
+                    if (logo != null) {
+                        logo.setBackground(playerTile(host, 0xff292d31));
+                        logo.setClipToOutline(true);
                     }
                     ProgressBar progress = panel.findViewById(0x7f0b0304);
                     if (progress != null) progress.setProgressTintList(ColorStateList.valueOf(BLUE));
@@ -78,6 +101,37 @@ public final class GraphiteChrome {
         };
         decor.getViewTreeObserver().addOnGlobalLayoutListener(apply::run);
         apply.run();
+    }
+
+    private static GradientDrawable playerTile(Activity host, int color) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(host, 6));
+        return shape;
+    }
+
+    private static void stylePlayerButtons(Activity host, View view, Set<View> styled) {
+        if (view.getClass().getSimpleName().equals("CircleButton") && styled.add(view)) {
+            ImageView icon = view.findViewById(0x7f0b021f);
+            if (icon != null) {
+                icon.setImageTintList(INK_STATES);
+                StateListDrawable surface = new StateListDrawable();
+                surface.addState(new int[]{android.R.attr.state_focused}, playerTile(host, PAPER));
+                surface.addState(new int[]{android.R.attr.state_pressed}, playerTile(host, PAPER));
+                surface.addState(new int[]{}, playerTile(host, 0xe6292d31));
+                icon.setBackground(surface);
+            }
+            TextView label = view.findViewById(0x7f0b03ef);
+            if (label != null) {
+                label.setTextColor(PAPER);
+                label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup)view;
+            for (int i = 0; i < group.getChildCount(); i++)
+                stylePlayerButtons(host, group.getChildAt(i), styled);
+        }
     }
 
     private static int dp(Activity host, int n) {
@@ -136,6 +190,12 @@ public final class GraphiteChrome {
             Rect b = getBounds();
             paint.setColor(banner ? 0xf2202224 : 0xe6151617);
             canvas.drawRoundRect(new RectF(b), 10*density, 10*density, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(density);
+            paint.setColor(0xff3a3e43);
+            canvas.drawRoundRect(b.left+density/2, b.top+density/2,
+                b.right-density/2, b.bottom-density/2, 10*density, 10*density, paint);
+            paint.setStyle(Paint.Style.FILL);
             paint.setColor(BLUE);
             canvas.drawRect(b.left + 16*density, b.top, b.left + 64*density, b.top + 2*density, paint);
             if (banner) {
