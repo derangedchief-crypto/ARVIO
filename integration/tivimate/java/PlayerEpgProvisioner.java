@@ -1,10 +1,7 @@
 package com.arvio.mergeproof;
 
 import android.content.Context;
-import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 import java.lang.reflect.*;
-import java.util.concurrent.*;
 
 /** Pinned native EPG source/assignment APIs, including repair of candidate 457. */
 final class PlayerEpgProvisioner {
@@ -38,30 +35,27 @@ final class PlayerEpgProvisioner {
     private void ensureInternal() throws Exception {
         boolean assigned = false;
         long source = 0, updated = 0;
-        for (String name : context.databaseList()) {
-            if (name.endsWith("-wal") || name.endsWith("-shm") || name.endsWith("-journal")) continue;
-            try (SQLiteDatabase db = SQLiteDatabase.openDatabase(context.getDatabasePath(name).getPath(), null, SQLiteDatabase.OPEN_READONLY);
-                 Cursor tables = db.rawQuery("SELECT name FROM sqlite_master WHERE name='tvg_sources'", null)) {
-                if (!tables.moveToFirst()) continue;
-                try (Cursor rows = db.rawQuery("SELECT s.id,s.last_update_time FROM tvg_sources s " +
-                        "JOIN playlist_tvg_source_assignments a ON a.tvg_source_id=s.id " +
-                        "WHERE a.playlist_id=? AND s.url=?", new String[]{Long.toString(playlist), url})) {
-                    if (rows.moveToFirst()) { assigned = true; source = rows.getLong(0); updated = rows.getLong(1); }
-                }
-            }
+        for (String[] row : NativePlayerDatabase.query(context, false,
+                "SELECT id,last_update_time FROM tvg_sources WHERE url=?", new String[]{url})) {
+            source = Long.parseLong(row[0]); updated = Long.parseLong(row[1]);
         }
+        assigned = NativePlayerDatabase.query(context, false,
+            "SELECT id FROM playlist_tvg_source_assignments WHERE playlist_id=? AND tvg_source_id=?",
+            new String[]{Long.toString(playlist), Long.toString(source)}).length > 0;
         if (!assigned) {
             android.util.Log.i("ARVIO_LINE", "Repairing activation EPG assignment");
             Object companion = type("ar.tvplayer.core.data.database.TvPlayerDatabase").getField("ᵱᵽʡᵚ").get(null);
             Object database = companion.getClass().getMethod("ᵱᵽʡᵚ").invoke(companion);
             dao = database.getClass().getMethod("ˊᵨᵧ").invoke(database);
             room = dao.getClass().getField("ᵲᵶᵳˈ").get(dao);
-            source = ((Number) await(continuation -> {
-                Object block = type("ᵸᵸˈ").getConstructor(boolean.class, String.class, boolean.class, type("ᵙˊ"))
-                    .newInstance(true, url, false, continuation);
-                return block.getClass().getMethod("ˊᵙᵾᵲ", Object.class)
-                    .invoke(block, type("ᵹːᵱˋ").getField("ᵲᵶᵳˈ").get(null));
-            })).longValue();
+            if (source == 0) {
+                source = ((Number) await(continuation -> {
+                    Object block = type("ᵸᵸˈ").getConstructor(boolean.class, String.class, boolean.class, type("ᵙˊ"))
+                        .newInstance(true, url, false, continuation);
+                    return block.getClass().getMethod("ˊᵙᵾᵲ", Object.class)
+                        .invoke(block, type("ᵹːᵱˋ").getField("ᵲᵶᵳˈ").get(null));
+                })).longValue();
+            }
             android.util.Log.i("ARVIO_LINE", "Native EPG source resolved");
             if (source <= 0) throw new IllegalStateException("EPG source unavailable");
             // Insert first so a failed repair never removes the previous guide.
@@ -93,25 +87,7 @@ final class PlayerEpgProvisioner {
         await(continuation -> type("ᵗʓ").getMethod("ˈᵲᵢ", type("ᵙˊ"), type("ʾᵰ"), type("ᵪᵖᵯ"),
             boolean.class, boolean.class).invoke(null, continuation, callback, room, false, true));
     }
-    private interface SuspendCall { Object invoke(Object continuation) throws Exception; }
-    private Object await(SuspendCall call) throws Exception {
-        CountDownLatch latch = new CountDownLatch(1);
-        Object[] value = {null};
-        Object dispatcher = type("ˏˀᵨ").getField("ᵜᵪʾ").get(null);
-        Object continuation = Proxy.newProxyInstance(loader, new Class<?>[]{type("ᵙˊ")}, (proxy, method, args) -> {
-            if (method.getName().equals("ᵮᵣᵗˈ")) return dispatcher;
-            if (method.getName().equals("ᵨᵣ")) { value[0] = args[0]; latch.countDown(); return null; }
-            if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);
-            if (method.getName().equals("equals")) return proxy == args[0];
-            return "HubEpgContinuation";
-        });
-        Object result = call.invoke(continuation);
-        Object suspended = type("ʽˌᵟ").getField("ˌᴵ").get(null);
-        if (result == suspended) {
-            if (!latch.await(60, TimeUnit.SECONDS)) throw new IllegalStateException("EPG operation timed out");
-            result = value[0];
-        }
-        type("ᵟˌᵫ").getMethod("ˊˌˊ", Object.class).invoke(null, result);
-        return result;
+    private Object await(NativePlayerDatabase.SuspendCall call) throws Exception {
+        return NativePlayerDatabase.await(loader, call);
     }
 }

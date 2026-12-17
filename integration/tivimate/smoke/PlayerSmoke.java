@@ -121,58 +121,49 @@ public final class PlayerSmoke extends Instrumentation {
         require(done.await(90, TimeUnit.SECONDS) && ok[0], "Native provisioning failed: " + user);
     }
     int countPlaylists() throws Exception {
-        for (String name : host.databaseList()) {
-            if (name.endsWith("-wal") || name.endsWith("-shm") || name.endsWith("-journal")) continue;
-            try (android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase.openDatabase(
-                    host.getDatabasePath(name).getPath(), null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
-                 android.database.Cursor table = db.rawQuery("SELECT name FROM sqlite_master WHERE name='playlists'", null)) {
-                if (!table.moveToFirst()) continue;
-                try (android.database.Cursor rows = db.rawQuery("SELECT count(*) FROM playlists", null)) {
-                    rows.moveToFirst(); return rows.getInt(0);
-                }
-            }
-        }
-        return 0;
+        return Integer.parseInt(query(false, "SELECT count(*) FROM playlists")[0][0]);
+    }
+    String[][] query(boolean programmes, String sql) throws Exception {
+        return (String[][]) host.getClassLoader().loadClass("com.arvio.mergeproof.NativePlayerDatabase")
+            .getMethod("query", Context.class, boolean.class, String.class, String[].class)
+            .invoke(null, host, programmes, sql, new String[0]);
     }
     void awaitGuide() throws Exception {
         long deadline = SystemClock.elapsedRealtime() + 90000;
         while (SystemClock.elapsedRealtime() < deadline) {
-            java.util.Set<Long> assignedChannels = new java.util.HashSet<>();
-            java.util.Set<Long> programmeChannels = new java.util.HashSet<>();
-            for (String name : host.databaseList()) {
-                if (name.endsWith("-wal") || name.endsWith("-shm") || name.endsWith("-journal")) continue;
-                try (android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase.openDatabase(
-                        host.getDatabasePath(name).getPath(), null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
-                     android.database.Cursor table = db.rawQuery(
-                         "SELECT name FROM sqlite_master WHERE name IN ('tvg_programs','tvg_channels')", null)) {
-                    while (table.moveToNext()) {
-                        boolean programmes = table.getString(0).equals("tvg_programs");
-                        String query = programmes
-                            ? "SELECT tvg_channel_id FROM tvg_programs WHERE title='Hub guide fixture'"
-                            : "SELECT c.id FROM tvg_channels c JOIN playlist_tvg_source_assignments a " +
-                              "ON a.tvg_source_id=c.tvg_source_id JOIN channels ch ON " +
-                              "ch.playlist_id=a.playlist_id AND ch.tvg_id=c.xmltv_channel_id";
-                        try (android.database.Cursor rows = db.rawQuery(query, null)) {
-                            while (rows.moveToNext())
-                                (programmes ? programmeChannels : assignedChannels).add(rows.getLong(0));
-                        }
-                    }
-                }
-            }
+            java.util.Set<String> assignedChannels = new java.util.HashSet<>();
+            java.util.Set<String> programmeChannels = new java.util.HashSet<>();
+            for (String[] row : query(false, "SELECT c.id FROM tvg_channels c JOIN playlist_tvg_source_assignments a " +
+                    "ON a.tvg_source_id=c.tvg_source_id JOIN channels ch ON " +
+                    "ch.playlist_id=a.playlist_id AND ch.tvg_id=c.xmltv_channel_id")) assignedChannels.add(row[0]);
+            for (String[] row : query(true, "SELECT tvg_channel_id FROM tvg_programs WHERE title='Hub guide fixture'"))
+                programmeChannels.add(row[0]);
             assignedChannels.retainAll(programmeChannels);
             if (!assignedChannels.isEmpty()) return;
             SystemClock.sleep(500);
         }
         throw new IllegalStateException("EPG programmes missing or unassigned");
     }
-    void removeGuideAssignments() {
-        for (String name : host.databaseList()) {
-            if (name.endsWith("-wal") || name.endsWith("-shm") || name.endsWith("-journal")) continue;
-            try (android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase.openDatabase(
-                    host.getDatabasePath(name).getPath(), null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE);
-                 android.database.Cursor table = db.rawQuery("SELECT name FROM sqlite_master WHERE name='playlist_tvg_source_assignments'", null)) {
-                if (table.moveToFirst()) db.execSQL("DELETE FROM playlist_tvg_source_assignments");
-            }
+    void removeGuideAssignments() throws Exception {
+        java.util.List<Long[]> assignments = new java.util.ArrayList<>();
+        for (String[] row : query(false, "SELECT playlist_id,tvg_source_id FROM playlist_tvg_source_assignments"))
+            assignments.add(new Long[]{Long.valueOf(row[0]), row[1] == null ? null : Long.valueOf(row[1])});
+        // Mutate through the same Room connection pool as the application.
+        ClassLoader loader = host.getClassLoader();
+        Class<?> adapter = loader.loadClass("com.arvio.mergeproof.PlayerEpgProvisioner");
+        Constructor<?> constructor = adapter.getDeclaredConstructor(Context.class, long.class, String.class);
+        constructor.setAccessible(true);
+        Object companion = loader.loadClass("ar.tvplayer.core.data.database.TvPlayerDatabase").getField("ᵱᵽʡᵚ").get(null);
+        Object database = companion.getClass().getMethod("ᵱᵽʡᵚ").invoke(companion);
+        Object dao = database.getClass().getMethod("ˊᵨᵧ").invoke(database);
+        Field roomField = adapter.getDeclaredField("room");
+        roomField.setAccessible(true);
+        Method remove = adapter.getDeclaredMethod("removeAssignment", Long.class);
+        remove.setAccessible(true);
+        for (Long[] row : assignments) {
+            Object instance = constructor.newInstance(host, row[0], "");
+            roomField.set(instance, dao.getClass().getField("ᵲᵶᵳˈ").get(dao));
+            remove.invoke(instance, row[1]);
         }
     }
     void screenshot(String name) throws Exception {

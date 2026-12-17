@@ -1,12 +1,9 @@
 package com.arvio.mergeproof;
 
 import android.app.Activity;
-import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
-import java.io.File;
 import java.lang.reflect.*;
 import java.util.ArrayList;
 import org.json.JSONObject;
@@ -91,21 +88,11 @@ public final class PlayerLineProvisioner {
         }
         long findPlaylist() throws Exception {
             long saved = host.getSharedPreferences("hub-player-line", 0).getLong("owned_id", 0);
-            for (String name : host.databaseList()) {
-                if (name.endsWith("-wal") || name.endsWith("-shm") || name.endsWith("-journal")) continue;
-                File file = host.getDatabasePath(name);
-                try (SQLiteDatabase db = SQLiteDatabase.openDatabase(file.getPath(), null, SQLiteDatabase.OPEN_READONLY)) {
-                    try (Cursor table = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='playlists'", null)) {
-                        if (!table.moveToFirst()) continue;
-                    }
-                    try (Cursor rows = db.rawQuery("SELECT id,url,is_enabled FROM playlists", null)) {
-                        while (rows.moveToNext()) {
-                            long id = rows.getLong(0);
-                            if (id == saved) ownedId = id;
-                            if (sameLine(rows.getString(1), url) && rows.getInt(2) != 0) return id;
-                        }
-                    }
-                }
+            for (String[] row : NativePlayerDatabase.query(host, false,
+                    "SELECT id,url,is_enabled FROM playlists", new String[0])) {
+                long id = Long.parseLong(row[0]);
+                if (id == saved) ownedId = id;
+                if (sameLine(row[1], url) && !"0".equals(row[2])) return id;
             }
             return 0;
         }
