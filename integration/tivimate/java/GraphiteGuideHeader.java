@@ -71,6 +71,9 @@ final class GraphiteGuideHeader {
         tabs.setGravity(Gravity.CENTER_VERTICAL);
         scroll.addView(tabs, new ViewGroup.LayoutParams(-2, -1));
         overlay.addView(scroll);
+        // The native groups panel may not be bound on first entry. Never leave
+        // the entire shortcut row empty while waiting for its category rows.
+        addTab("All groups ›", this::openGroups);
         footer = text(GUIDE_HINTS, 10, 0xffa4a6aa);
         footer.setBackgroundColor(0xff151617);
         footer.setPadding(dp(16), 0, dp(16), 0);
@@ -151,6 +154,9 @@ final class GraphiteGuideHeader {
     private void containWholeTabs() {
         int width = scroll.getWidth();
         if (width <= 0) return;
+        int maximumScroll = Math.max(0, tabs.getWidth()-width);
+        if (scroll.getScrollX() > maximumScroll)
+            scroll.scrollTo(maximumScroll, 0);
         int left = scroll.getScrollX(), right = left + width;
         int first = -1, last = -1;
         for (int i = 0; i < tabs.getChildCount(); i++) {
@@ -158,6 +164,28 @@ final class GraphiteGuideHeader {
             if (tab.getWidth() > 0 && tab.getLeft() >= left && tab.getRight() <= right) {
                 if (first < 0) first = tab.getLeft();
                 last = tab.getRight();
+            }
+        }
+        // A phone resize or a recycled list can strand the viewport between
+        // two long tabs. Snap to a whole tab instead of hiding the entire row.
+        if (first < 0 && tabs.getChildCount() > 0 && !tabs.isLayoutRequested()) {
+            View anchor = tabs.getChildAt(0);
+            for (int i = 0; i < tabs.getChildCount(); i++) {
+                View candidate = tabs.getChildAt(i);
+                if (candidate.hasFocus() || candidate.getRight() > left) {
+                    anchor = candidate;
+                    break;
+                }
+            }
+            scroll.scrollTo(Math.min(maximumScroll, anchor.getLeft()), 0);
+            left = scroll.getScrollX();
+            right = left+width;
+            for (int i = 0; i < tabs.getChildCount(); i++) {
+                View tab = tabs.getChildAt(i);
+                if (tab.getWidth() > 0 && tab.getLeft() >= left && tab.getRight() <= right) {
+                    if (first < 0) first = tab.getLeft();
+                    last = tab.getRight();
+                }
             }
         }
         // Centre the complete visible run, rather than leaving the space of a
@@ -186,7 +214,7 @@ final class GraphiteGuideHeader {
         }
     }
     private void refreshTabs() {
-        ViewGroup groups = host.findViewById(0x7f0b0435);
+        ViewGroup groups = findGroups(host.getWindow().getDecorView());
         if (groups == null) return;
         syncNativeSelection(groups);
         List<View> rows = new ArrayList<>();
@@ -219,6 +247,25 @@ final class GraphiteGuideHeader {
             }
             focusChosenTab();
         }
+    }
+    // There can be several inflated native grids with the same ID. Prefer a
+    // populated visible one over the first (possibly empty) hidden instance.
+    private ViewGroup findGroups(View root) {
+        ViewGroup best = null;
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup)root;
+            if (root.getId() == 0x7f0b0435) best = group;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                ViewGroup candidate = findGroups(group.getChildAt(i));
+                if (candidate != null && (best == null ||
+                        groupScore(candidate) > groupScore(best))) best = candidate;
+            }
+        }
+        return best;
+    }
+    private int groupScore(ViewGroup group) {
+        boolean populated = group.findViewById(0x7f0b03ea) != null;
+        return (populated ? 4 : 0) + (group.isShown() ? 2 : 0) + (group.hasFocus() ? 1 : 0);
     }
     private void syncNativeSelection(ViewGroup groups) {
         if (selectionMappingFailed) return;
@@ -282,7 +329,7 @@ final class GraphiteGuideHeader {
         return shape;
     }
     private void activate(String name) {
-        ViewGroup groups = host.findViewById(0x7f0b0435);
+        ViewGroup groups = findGroups(host.getWindow().getDecorView());
         if (groups == null) return;
         for (int i = 0; i < groups.getChildCount(); i++) {
             View row = groups.getChildAt(i);

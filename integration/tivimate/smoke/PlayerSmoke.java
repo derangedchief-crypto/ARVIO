@@ -272,6 +272,20 @@ public final class PlayerSmoke extends Instrumentation {
         });
         screenshot("graphite-tabs-guide");
         assertFilterViewport();
+        // Exercise phone-like wide landscape bounds and restoration, not just
+        // the 16:9 TV fixture used by the original appearance checks.
+        try (android.os.ParcelFileDescriptor command =
+                getUiAutomation().executeShellCommand("wm size 1080x2520")) {
+            SystemClock.sleep(1500);
+            assertFilterViewport();
+            screenshot("graphite-phone-wide-filters");
+        } finally {
+            try (android.os.ParcelFileDescriptor command =
+                    getUiAutomation().executeShellCommand("wm size 1080x1920")) {
+                SystemClock.sleep(1500);
+            }
+        }
+        assertFilterViewport();
     }
     void assertFilterViewport() {
         runOnMainSync(() -> {
