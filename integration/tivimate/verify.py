@@ -10,6 +10,7 @@ from pathlib import Path
 from manifest import NATIVE_PROCESS, rewrite_manifest, rewrite_resource_package
 from player_layout import MENU_LAYOUT, add_home_row
 from graphite_theme import apply_graphite, CHROME_LAYOUTS, tag_chrome
+from launcher_branding import launcher_artwork
 
 apk, production = map(Path, sys.argv[1:3])
 sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ["ANDROID_HOME"])
@@ -38,6 +39,9 @@ base = Path(__file__).resolve().parent / "host/player-v3.apk"
 assert hashlib.sha256(base.read_bytes()).hexdigest() == "83358d1299bf28148424ab1031e223ea85315f7d7c989917d3b110305e2c4428"
 signature = r"META-INF/([^/]+\.(SF|RSA|DSA|EC)|MANIFEST\.MF)"
 with zipfile.ZipFile(base) as old, zipfile.ZipFile(apk) as new:
+    branding = launcher_artwork(production)
+    for filename, artwork in branding.items():
+        assert new.read(filename) == artwork, "Customer launcher artwork mismatch: " + filename
     assert new.testzip() is None
     original = {n for n in old.namelist() if not re.fullmatch(signature, n, re.I)}
     current = {n for n in new.namelist() if not re.fullmatch(signature, n, re.I)}
@@ -53,6 +57,8 @@ with zipfile.ZipFile(base) as old, zipfile.ZipFile(apk) as new:
     assert new.read("assets/arvio-native/hub-logo.webp") == Path(
         "app/src/main/res/drawable-nodpi/arvio_loading_logo.webp").read_bytes()
     for filename in original:
+        if filename in branding:
+            continue
         if filename in ("AndroidManifest.xml", "resources.arsc", MENU_LAYOUT) or filename in CHROME_LAYOUTS or re.fullmatch(r"classes\d*\.dex", filename):
             continue
         assert old.read(filename) == new.read(filename), "Player payload changed: " + filename
