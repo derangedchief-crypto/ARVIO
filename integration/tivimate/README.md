@@ -2,6 +2,34 @@
 
 Branch: `integration/tivimate-native-ui`.
 
+## Current result: candidate 458
+
+Run 50110401984 passed; candidate artifact 17141098836. This is a host-only
+update using the SHA-pinned, previously verified 457 embedded UI payload.
+
+- Home mirrors the native Search label's visibility/alpha while the sidebar
+  animates; the Hub logo switches to a compact X image when collapsed.
+- Original logo ImageViews retain their binding identities but have their
+  drawables cleared, preventing native expansion from restoring “iimate”.
+- A narrowly scoped Window.Callback handles Search-Up -> Home, Home-Down ->
+  Search, and Home-OK/Enter. It delegates other keys to the native player and
+  remains underneath the embedded Hub's own input callback.
+- Activation imports now supply the authenticated XMLTV endpoint. Existing
+  imports gain a native EPG source/assignment, followed by native WorkManager
+  guide refresh. Changed activation lines replace the owned guide assignment.
+- All database reads use the player's bundled SQLite/Room pool; opening live
+  files through Android's separate SQLite library caused query failures during
+  concurrent guide updates. `NativePlayerDatabase` uses the native coroutine
+  body because its optimized public wrapper narrows Function2 to SuspendLambda.
+
+Emulator checks include actual programme download and channel assignment,
+repair after removing the guide assignment, changed-line update, no duplicate
+playlist, Search-Up/Home-Down navigation and keyboard Enter returning to Hub.
+Screenshots show guide programme titles. The attempted expanded/collapsed
+screenshots still show the guide rather than the visible sidebar, so final
+sidebar appearance needs phone/TV confirmation. Do not describe those captures
+as visual sidebar verification.
+
 ## Current result: candidate 457
 
 The user confirmed candidate 456 starts and plays successfully on their phone,
