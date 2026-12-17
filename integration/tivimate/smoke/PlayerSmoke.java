@@ -157,6 +157,15 @@ public final class PlayerSmoke extends Instrumentation {
             "Loading backing remained after Hub rendered"));
     }
     void verifyCategoryTabs() throws Exception {
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+        runOnMainSync(() -> require(host.getCurrentFocus() != null &&
+            "HUB_GUIDE_TAB".equals(host.getCurrentFocus().getTag()), "Up did not reach category tabs"));
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
+        runOnMainSync(() -> require(host.getCurrentFocus() instanceof TextView &&
+            "All channels".contentEquals(((TextView)host.getCurrentFocus()).getText()), "Right did not navigate tabs"));
+        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        runOnMainSync(() -> require(host.findViewById(0x7f0b0430).hasFocus(),
+            "Back from tabs did not return to guide"));
         runOnMainSync(() -> {
             View sport = findTab(host.getWindow().getDecorView(), "Sport");
             require(sport != null, "Native Sport category not exposed as a tab");
@@ -183,6 +192,8 @@ public final class PlayerSmoke extends Instrumentation {
             ViewGroup grid = host.findViewById(0x7f0b0430);
             require(grid.getChildCount() >= 6, "All channels did not restore the guide");
         });
+        // Let the player's first-run tutorial finish before the appearance shot.
+        SystemClock.sleep(12000);
         screenshot("graphite-tabs-guide");
     }
     View findTab(View view, String name) {

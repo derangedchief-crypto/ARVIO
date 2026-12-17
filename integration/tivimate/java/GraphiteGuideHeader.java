@@ -59,7 +59,7 @@ final class GraphiteGuideHeader {
         tabs.setGravity(Gravity.CENTER_VERTICAL);
         scroll.addView(tabs, new ViewGroup.LayoutParams(-2, -1));
         overlay.addView(scroll);
-        footer = text("OK  Watch     Hold OK  Options     ↑  Categories     Back  Menu", 10, 0xffa4a6aa);
+        footer = text("OK  Watch     Hold OK  Options     ↑  Categories     Hold ←  Past guide     Back  Menu", 10, 0xffa4a6aa);
         footer.setBackgroundColor(0xff151617);
         footer.setPadding(dp(16), 0, dp(16), 0);
         overlay.addView(footer);
@@ -106,7 +106,7 @@ final class GraphiteGuideHeader {
         preview = host.findViewById(0x7f0b00eb);
         if (preview != null && preview.getWidth() < width*.75f && preview.getHeight() < height*.6f) {
             preview.setPivotX(0); preview.setPivotY(0);
-            if (preview.getScaleX() != .78f) { preview.setScaleX(.78f); preview.setScaleY(.78f); }
+            if (preview.getScaleX() != .72f) { preview.setScaleX(.72f); preview.setScaleY(.72f); }
             if (preview.getTranslationY() != dp(20)) preview.setTranslationY(dp(20));
             previewScaled = true;
         } else restorePreview();
