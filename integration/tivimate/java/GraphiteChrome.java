@@ -57,10 +57,10 @@ public final class GraphiteChrome {
                 View panel = decor.findViewWithTag(tag);
                 if (panel == null || !styled.add(panel)) continue;
                 boolean banner = tag.endsWith("banner");
-                panel.setBackground(new PlayerSurface(host, banner));
-                if (banner) {
-                    panel.setPadding(panel.getPaddingLeft(), dp(host, 34),
-                        panel.getPaddingRight(), dp(host, 16));
+                if (!banner) panel = panel.findViewById(0x7f0b0204);
+                if (panel != null) {
+                    panel.setBackground(new PlayerSurface(host, true));
+                    panel.setPadding(dp(host, 12), dp(host, 34), dp(host, 12), dp(host, 16));
                     TextView title = panel.findViewById(0x7f0b0411);
                     if (title != null) {
                         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));

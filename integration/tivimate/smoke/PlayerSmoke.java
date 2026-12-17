@@ -74,8 +74,17 @@ public final class PlayerSmoke extends Instrumentation {
             sendKeyDownUpSync(KeyEvent.KEYCODE_INFO);
             SystemClock.sleep(750);
             screenshot("graphite-player-info");
-            sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
-            SystemClock.sleep(1000);
+            dumpViews("player-info");
+            // Back out of the fullscreen player's channel/group browser before
+            // focusing the app sidebar. Hidden rows can accept requestFocus.
+            for (int i = 0; i < 6; i++) {
+                final boolean[] visible = {false};
+                runOnMainSync(() -> visible[0] = host.findViewById(0x7f0b07fe).isShown());
+                if (visible[0]) break;
+                sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+                SystemClock.sleep(750);
+                screenshot("graphite-back-step-" + i);
+            }
             for (int i = 0; i < 3; i++) {
                 sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
                 SystemClock.sleep(750);
@@ -85,6 +94,8 @@ public final class PlayerSmoke extends Instrumentation {
             SystemClock.sleep(1000);
             screenshot("player-menu-expanded");
             dumpViews("expanded");
+            runOnMainSync(() -> require(host.findViewById(0x7f0b07fe).isShown(),
+                "Sidebar is hidden; cannot verify its appearance or navigation"));
             sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             SystemClock.sleep(2000);
             screenshot("player-menu-collapsed");
