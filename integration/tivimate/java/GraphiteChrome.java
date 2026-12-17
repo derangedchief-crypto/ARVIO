@@ -37,8 +37,8 @@ public final class GraphiteChrome {
                 label.setTextSize(15);
                 label.setTextColor(INK_STATES);
                 if (LABELS[i] != null) label.setText(LABELS[i]);
-                icon.setImageTintList(INK_STATES);
                 if (i != 7) icon.setImageDrawable(new LineIcon(host, i));
+                icon.setImageTintList(INK_STATES);
             }
             // Locate by the loader's public asset tag suffix instead of changing
             // any of the original bound logo views.
@@ -51,6 +51,10 @@ public final class GraphiteChrome {
                     ViewGroup.LayoutParams p = child.getLayoutParams();
                     p.width = dp(host, 150); p.height = dp(host, 42);
                     child.setLayoutParams(p);
+                } else if (child instanceof ImageView && child.getTag() instanceof String &&
+                        child.getTag().toString().endsWith("_ICON") && styled.add(child)) {
+                    ((ImageView) child).setImageDrawable(new LineIcon(host, 9));
+                    ((ImageView) child).setImageTintList(ColorStateList.valueOf(BLUE));
                 }
             }
             for (String tag : new String[]{"hub_graphite_banner", "hub_graphite_controls"}) {
@@ -143,13 +147,21 @@ public final class GraphiteChrome {
     /** Consistent 24dp outline set; no font-dependent icon glyphs. */
     private static final class LineIcon extends Drawing {
         final int kind;
+        private ColorStateList tint = ColorStateList.valueOf(PAPER);
         LineIcon(Activity host, int kind) { super(host); this.kind = kind; }
+        public void setTintList(ColorStateList tint) {
+            this.tint = tint == null ? ColorStateList.valueOf(PAPER) : tint;
+            invalidateSelf();
+        }
+        public boolean isStateful() { return true; }
+        protected boolean onStateChange(int[] state) { invalidateSelf(); return true; }
         public int getIntrinsicWidth() { return (int)(24*density); }
         public int getIntrinsicHeight() { return (int)(24*density); }
         public void draw(Canvas c) {
             c.save(); c.translate(getBounds().left, getBounds().top);
             c.scale(getBounds().width()/24f, getBounds().height()/24f);
-            paint.setColor(PAPER); paint.setStyle(Paint.Style.STROKE);
+            paint.setColor(tint.getColorForState(getState(), tint.getDefaultColor()));
+            paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(1.7f); paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
             Path p = new Path();
@@ -177,6 +189,8 @@ public final class GraphiteChrome {
                 case 6:
                     p.moveTo(6, 3); p.lineTo(18, 3); p.lineTo(18, 21);
                     p.lineTo(12, 17); p.lineTo(6, 21); p.close(); c.drawPath(p, paint); break;
+                case 9:
+                    c.drawLine(4, 4, 20, 20, paint); c.drawLine(20, 4, 4, 20, paint); break;
                 default:
                     c.drawCircle(12, 12, 6, paint); c.drawCircle(12, 12, 2, paint);
                     for (int a = 0; a < 360; a += 60) {

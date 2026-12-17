@@ -152,7 +152,9 @@ public final class NativeArvioLoader {
         int iconSize = Math.round(24 * host.getResources().getDisplayMetrics().density);
         homeIcon.setIntrinsicWidth(iconSize);
         homeIcon.setIntrinsicHeight(iconSize);
-        icon.setImageDrawable(homeIcon);
+        if (icon.getDrawable() == null ||
+                !icon.getDrawable().getClass().getName().startsWith("com.arvio.mergeproof.GraphiteChrome"))
+            icon.setImageDrawable(homeIcon);
         home.setContentDescription("Return to Hub");
         home.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
