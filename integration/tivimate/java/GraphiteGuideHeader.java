@@ -144,8 +144,27 @@ final class GraphiteGuideHeader {
             previewScaled = true;
         } else restorePreview();
         refreshTabs();
+        containWholeTabs();
         String hints = tabs.hasFocus() ? FILTER_HINTS : GUIDE_HINTS;
         if (!hints.contentEquals(footer.getText())) footer.setText(hints);
+    }
+    private void containWholeTabs() {
+        int width = scroll.getWidth();
+        if (width <= 0) return;
+        int left = scroll.getScrollX(), right = left + width;
+        for (int i = 0; i < tabs.getChildCount(); i++) {
+            TextView tab = (TextView)tabs.getChildAt(i);
+            int maximum = Math.max(dp(40), width-dp(32));
+            if (tab.getMaxWidth() != maximum) tab.setMaxWidth(maximum);
+            // Keep offscreen tabs focusable so remote navigation can bring them
+            // into view, but never draw a fragment of a label at either edge.
+            boolean complete = tab.getWidth() > 0 && tab.getLeft() >= left &&
+                tab.getRight() <= right;
+            float alpha = complete ? 1f : 0f;
+            if (tab.getAlpha() != alpha) tab.setAlpha(alpha);
+            tab.setImportantForAccessibility(complete ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO :
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
     }
     void restorePreview() {
         if (previewScaled && preview != null) {
@@ -226,6 +245,8 @@ final class GraphiteGuideHeader {
         tab.setPadding(dp(13), 0, dp(13), 0);
         tab.setFocusable(true);
         tab.setFocusableInTouchMode(true);
+        tab.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tab.setOnTouchListener((view, event) -> view.getAlpha() == 0f);
         tab.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_focused},{}},
             new int[]{0xff161719,0xffe2e3df}));
         android.graphics.drawable.StateListDrawable background = new android.graphics.drawable.StateListDrawable();

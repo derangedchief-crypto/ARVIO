@@ -261,6 +261,14 @@ public final class PlayerSmoke extends Instrumentation {
                 "Filter bar extends beyond the visible app inset");
             require(viewport.getClipChildren() && viewport.getClipToPadding(),
                 "Filter labels are not clipped to their scrolling viewport");
+            ViewGroup tabs = (ViewGroup)viewport.getChildAt(0);
+            for (int i = 0; i < tabs.getChildCount(); i++) {
+                View tab = tabs.getChildAt(i);
+                if (tab.getAlpha() == 0f) continue;
+                require(tab.getLeft() >= viewport.getScrollX() &&
+                    tab.getRight() <= viewport.getScrollX() + viewport.getWidth(),
+                    "A partial filter tab is visible at the scrolling edge");
+            }
         });
     }
     void selectOriginalGroup(String name, int direction) throws Exception {
