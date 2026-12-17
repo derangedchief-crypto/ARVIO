@@ -67,6 +67,7 @@ public final class PlayerSmoke extends Instrumentation {
             });
             SystemClock.sleep(2000);
             screenshot("graphite-guide");
+            verifyCategoryTabs();
             sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
             SystemClock.sleep(3000);
             sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
@@ -154,6 +155,47 @@ public final class PlayerSmoke extends Instrumentation {
         runOnMainSync(() -> require(host.getWindow().getDecorView()
             .findViewWithTag("ARVIO_NATIVE_HOST_TRANSITION") == null,
             "Loading backing remained after Hub rendered"));
+    }
+    void verifyCategoryTabs() throws Exception {
+        runOnMainSync(() -> {
+            View sport = findTab(host.getWindow().getDecorView(), "Sport");
+            require(sport != null, "Native Sport category not exposed as a tab");
+            sport.requestFocus();
+        });
+        screenshot("graphite-tabs-focused");
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        SystemClock.sleep(1500);
+        runOnMainSync(() -> {
+            ViewGroup grid = host.findViewById(0x7f0b0430);
+            require(grid != null && grid.getChildCount() == 1, "Sport tab did not filter native guide");
+            TextView channel = grid.getChildAt(0).findViewById(0x7f0b03db);
+            require(channel != null && "SPORT ONE".contentEquals(channel.getText()), "Sport tab selected wrong channel");
+        });
+        screenshot("graphite-sport-category");
+        runOnMainSync(() -> {
+            View all = findTab(host.getWindow().getDecorView(), "All channels");
+            require(all != null, "All channels tab missing");
+            all.requestFocus();
+        });
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        SystemClock.sleep(1000);
+        runOnMainSync(() -> {
+            ViewGroup grid = host.findViewById(0x7f0b0430);
+            require(grid.getChildCount() >= 6, "All channels did not restore the guide");
+        });
+        screenshot("graphite-tabs-guide");
+    }
+    View findTab(View view, String name) {
+        if ("HUB_GUIDE_TAB".equals(view.getTag()) && view instanceof TextView &&
+                name.contentEquals(((TextView)view).getText())) return view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup)view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = findTab(group.getChildAt(i), name);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
     void dumpView(View view, PrintWriter out, int depth) {
         int[] xy = new int[2]; view.getLocationOnScreen(xy);

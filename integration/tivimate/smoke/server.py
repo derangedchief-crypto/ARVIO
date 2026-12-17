@@ -95,11 +95,13 @@ class Fixture(BaseHTTPRequestHandler):
                                 "timestamp_now": 1797500000, "time_now": "2026-12-17 12:00:00"},
             }
         elif action == "get_live_categories":
-            body = [{"category_id": "1", "category_name": "Fixture", "parent_id": 0}]
+            body = [{"category_id": str(i), "category_name": name, "parent_id": 0}
+                    for i, name in enumerate(("Entertainment", "Sport", "News"), 1)]
         elif action == "get_live_streams":
             body = [{"num": i, "name": channel[0], "stream_type": "live", "stream_id": i,
                      "stream_icon": f"http://127.0.0.1:8765/logo/{i}.png", "epg_channel_id": f"fixture{i}", "added": "1700000000",
-                     "category_id": "1", "custom_sid": "", "tv_archive": 0,
+                     "category_id": "2" if i == 3 else "3" if i == 5 else "1",
+                     "custom_sid": "", "tv_archive": 0,
                      "direct_source": "", "tv_archive_duration": 0} for i, channel in enumerate(CHANNELS, 1)]
         else:
             body = []

@@ -244,6 +244,7 @@ public final class NativeArvioLoader {
         public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
             if (method.getName().equals("dispatchKeyEvent")) {
                 android.view.KeyEvent event = (android.view.KeyEvent) args[0];
+                if (GraphiteGuideHeader.dispatch(host, event)) return true;
                 View home = host.findViewById(0x7f0b07fe);
                 View search = host.findViewById(0x7f0b0213);
                 if (home != null && search != null) {

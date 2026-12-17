@@ -1,0 +1,238 @@
+package com.arvio.mergeproof;
+
+import android.app.Activity;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import java.lang.ref.WeakReference;
+
+/** Horizontal shortcuts invoke native group rows; the native full group list remains available. */
+final class GraphiteGuideHeader {
+    private static final Map<Activity, WeakReference<GraphiteGuideHeader>> ACTIVE = new WeakHashMap<>();
+    private final Activity host;
+    private final ViewGroup guide;
+    private final FrameLayout overlay;
+    private final LinearLayout tabs;
+    private final HorizontalScrollView scroll;
+    private final TextView heading, footer;
+    private final TextClock clock;
+    private final float density;
+    private String signature = "", chosen = "All channels";
+    private View preview;
+    private boolean previewScaled;
+    private int consumedRelease = -1;
+
+    static GraphiteGuideHeader attach(Activity host, ViewGroup guide) {
+        WeakReference<GraphiteGuideHeader> reference = ACTIVE.get(host);
+        GraphiteGuideHeader old = reference == null ? null : reference.get();
+        if (old != null && old.guide == guide) return old;
+        if (old != null) old.restorePreview();
+        GraphiteGuideHeader result = new GraphiteGuideHeader(host, guide);
+        ACTIVE.put(host, new WeakReference<>(result));
+        return result;
+    }
+    private GraphiteGuideHeader(Activity host, ViewGroup guide) {
+        this.host = host; this.guide = guide;
+        density = host.getResources().getDisplayMetrics().density;
+        overlay = new FrameLayout(host);
+        overlay.setTag("HUB_GUIDE_HEADER");
+        overlay.setClipChildren(false);
+        guide.addView(overlay, new ViewGroup.LayoutParams(-1, -1));
+        heading = text("EXTREME HUB  /  LIVE TV", 11, 0xfff3f2ef);
+        heading.setLetterSpacing(.12f);
+        overlay.addView(heading);
+        clock = new TextClock(host);
+        clock.setTextSize(11);
+        clock.setTextColor(0xffa4a6aa);
+        clock.setFormat12Hour("EEE d MMM · h:mm a");
+        clock.setFormat24Hour("EEE d MMM · HH:mm");
+        clock.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        overlay.addView(clock);
+        scroll = new HorizontalScrollView(host);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setClipToPadding(false);
+        tabs = new LinearLayout(host);
+        tabs.setGravity(Gravity.CENTER_VERTICAL);
+        scroll.addView(tabs, new ViewGroup.LayoutParams(-2, -1));
+        overlay.addView(scroll);
+        footer = text("OK  Watch     Hold OK  Options     ↑  Categories     Back  Menu", 10, 0xffa4a6aa);
+        footer.setBackgroundColor(0xff151617);
+        footer.setPadding(dp(16), 0, dp(16), 0);
+        overlay.addView(footer);
+    }
+    private int dp(float n) { return Math.round(n*density); }
+    private TextView text(String value, int size, int color) {
+        TextView view = new TextView(host);
+        view.setText(value); view.setTextSize(size); view.setTextColor(color);
+        view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        view.setSingleLine(true);
+        return view;
+    }
+    private void place(View view, int x, int y, int width, int height) {
+        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams)view.getLayoutParams();
+        if (p == null || p.width != width || p.height != height || p.leftMargin != x || p.topMargin != y) {
+            p = new FrameLayout.LayoutParams(width, height);
+            p.leftMargin = x; p.topMargin = y;
+            view.setLayoutParams(p);
+        }
+    }
+    void refresh() {
+        if (!guide.isShown()) { restorePreview(); return; }
+        int width = guide.getWidth(), height = guide.getHeight();
+        if (width == 0 || height == 0) return;
+        View ruler = guide.findViewById(0x7f0b03a6);
+        int rulerY = ruler == null ? dp(204) : ruler.getTop();
+        place(heading, dp(16), 0, width/2, dp(28));
+        place(clock, width/2, 0, width/2-dp(16), dp(28));
+        place(scroll, dp(16), Math.max(dp(140), rulerY-dp(39)), width-dp(32), dp(34));
+        place(footer, 0, height-dp(26), width, dp(26));
+        View grid = guide.findViewById(0x7f0b0430);
+        if (grid != null && grid.getPaddingBottom() != dp(30))
+            grid.setPadding(grid.getPaddingLeft(), grid.getPaddingTop(), grid.getPaddingRight(), dp(30));
+        View details = guide.findViewById(0x7f0b031f);
+        if (details != null) {
+            if (details.getTranslationY() != dp(20)) details.setTranslationY(dp(20));
+            TextView description = details.findViewById(0x7f0b040d);
+            if (description != null && description.getMaxLines() != 3) description.setMaxLines(3);
+            // Reserve the lower part of the original details area for the tabs.
+            details.setClipBounds(new android.graphics.Rect(0, 0, details.getWidth(),
+                Math.max(0, rulerY-dp(44)-details.getTop()-dp(20))));
+        }
+        preview = host.findViewById(0x7f0b00eb);
+        if (preview != null && preview.getWidth() < width*.75f && preview.getHeight() < height*.6f) {
+            preview.setPivotX(0); preview.setPivotY(0);
+            if (preview.getScaleX() != .78f) { preview.setScaleX(.78f); preview.setScaleY(.78f); }
+            if (preview.getTranslationY() != dp(20)) preview.setTranslationY(dp(20));
+            previewScaled = true;
+        } else restorePreview();
+        refreshTabs();
+    }
+    void restorePreview() {
+        if (previewScaled && preview != null) {
+            preview.setScaleX(1); preview.setScaleY(1); preview.setTranslationY(0);
+            previewScaled = false;
+        }
+    }
+    private void refreshTabs() {
+        ViewGroup groups = host.findViewById(0x7f0b0435);
+        if (groups == null) return;
+        List<View> rows = new ArrayList<>();
+        StringBuilder key = new StringBuilder();
+        for (int i = 0; i < groups.getChildCount(); i++) {
+            View row = groups.getChildAt(i);
+            TextView label = row.findViewById(0x7f0b03ea);
+            if (label == null || label.getText().length() == 0) continue;
+            rows.add(row); key.append(label.getText()).append('\n');
+        }
+        if (rows.isEmpty() || key.toString().equals(signature)) return;
+        // Recycled native rows are resolved again by text on activation.
+        signature = key.toString();
+        tabs.removeAllViews();
+        for (View row : rows) {
+            String name = ((TextView)row.findViewById(0x7f0b03ea)).getText().toString();
+            addTab(name, () -> activate(name));
+        }
+        addTab("All groups ›", this::openGroups);
+    }
+    private void addTab(String name, Runnable action) {
+        TextView tab = text(name, 13, 0xfff3f2ef);
+        tab.setTag("HUB_GUIDE_TAB");
+        tab.setId(View.generateViewId());
+        tab.setPadding(dp(13), 0, dp(13), 0);
+        tab.setFocusable(true);
+        tab.setFocusableInTouchMode(true);
+        tab.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_focused},{}},
+            new int[]{0xff161719,0xffe2e3df}));
+        android.graphics.drawable.StateListDrawable background = new android.graphics.drawable.StateListDrawable();
+        background.addState(new int[]{android.R.attr.state_focused}, fill(0xfff1f0e9));
+        background.addState(new int[]{android.R.attr.state_selected}, fill(0xff34373a));
+        background.addState(new int[]{}, fill(Color.TRANSPARENT));
+        tab.setBackground(background);
+        tab.setSelected(name.equals(chosen));
+        tab.setOnClickListener(v -> action.run());
+        tab.setOnFocusChangeListener((v, focused) -> {
+            if (focused) scroll.smoothScrollTo(Math.max(0, v.getLeft()-dp(16)), 0);
+        });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(30));
+        p.rightMargin = dp(7);
+        tabs.addView(tab, p);
+    }
+    private GradientDrawable fill(int color) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color); shape.setCornerRadius(dp(5));
+        return shape;
+    }
+    private void activate(String name) {
+        ViewGroup groups = host.findViewById(0x7f0b0435);
+        if (groups == null) return;
+        for (int i = 0; i < groups.getChildCount(); i++) {
+            View row = groups.getChildAt(i);
+            TextView label = row.findViewById(0x7f0b03ea);
+            if (label != null && name.contentEquals(label.getText())) {
+                row.requestFocus();
+                row.performClick();
+                chosen = name;
+                for (int j = 0; j < tabs.getChildCount(); j++) {
+                    TextView tab = (TextView)tabs.getChildAt(j);
+                    tab.setSelected(name.contentEquals(tab.getText()));
+                }
+                guide.post(() -> focusGrid());
+                return;
+            }
+        }
+        openGroups();
+    }
+    private void focusGrid() {
+        View grid = guide.findViewById(0x7f0b0430);
+        if (grid != null) grid.requestFocus();
+    }
+    private void openGroups() {
+        focusGrid();
+        host.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT));
+        host.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_LEFT));
+    }
+    static boolean dispatch(Activity host, KeyEvent event) {
+        WeakReference<GraphiteGuideHeader> reference = ACTIVE.get(host);
+        GraphiteGuideHeader ui = reference == null ? null : reference.get();
+        if (ui == null || !ui.guide.isShown()) return false;
+        View focus = host.getCurrentFocus();
+        int key = event.getKeyCode();
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        if (!down && ui.consumedRelease == key) {
+            ui.consumedRelease = -1;
+            return true;
+        }
+        if (focus != null && "HUB_GUIDE_TAB".equals(focus.getTag())) {
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (down) {
+                    int index = ui.tabs.indexOfChild(focus) + (key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
+                    if (index >= 0 && index < ui.tabs.getChildCount()) ui.tabs.getChildAt(index).requestFocus();
+                }
+                return true;
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_DOWN || key == KeyEvent.KEYCODE_BACK) {
+                if (down) { ui.consumedRelease = key; ui.focusGrid(); }
+                return true;
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_UP) return true;
+            if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
+                if (!down && !event.isCanceled()) focus.performClick();
+                return true;
+            }
+        }
+        View grid = ui.guide.findViewById(0x7f0b0430);
+        if (key == KeyEvent.KEYCODE_DPAD_UP && grid != null && grid.hasFocus() &&
+                !grid.canScrollVertically(-1) && ui.tabs.getChildCount() > 0 &&
+                grid instanceof ViewGroup && ((ViewGroup)grid).getChildCount() > 0 &&
+                ((ViewGroup)grid).getChildAt(0).hasFocus()) {
+            if (down) ui.tabs.getChildAt(0).requestFocus();
+            return true;
+        }
+        return false;
+    }
+}

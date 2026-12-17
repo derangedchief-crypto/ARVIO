@@ -16,13 +16,19 @@ final class GraphiteGuide {
     private final Typeface medium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private Field selected, surface, elapsed, timeDot, timeLine;
     private boolean failed;
+    private GraphiteGuideHeader header;
 
     GraphiteGuide(Activity host) {
         density = host.getResources().getDisplayMetrics().density;
         View decor = host.getWindow().getDecorView();
         decor.getViewTreeObserver().addOnPreDrawListener(() -> {
             View guide = decor.findViewWithTag("hub_graphite_guide");
-            if (guide == null || !guide.isShown() || failed) return true;
+            if (guide == null || !guide.isShown() || failed) {
+                if (header != null) header.restorePreview();
+                return true;
+            }
+            header = GraphiteGuideHeader.attach(host, (ViewGroup)guide);
+            header.refresh();
             try {
                 View grid = guide.findViewById(0x7f0b0430);
                 if (grid != null) styleTree(grid);
