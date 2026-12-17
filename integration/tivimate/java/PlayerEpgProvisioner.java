@@ -23,6 +23,19 @@ final class PlayerEpgProvisioner {
 
     /** Runs off the main thread; uses Room for writes and native refresh scheduling. */
     void ensure() throws Exception {
+        try {
+            ensureInternal();
+        } catch (Exception error) {
+            Throwable cause = error instanceof InvocationTargetException ? error.getCause() : error;
+            android.util.Log.e("ARVIO_LINE", "EPG repair error type: " + cause.getClass().getName());
+            for (StackTraceElement frame : cause.getStackTrace()) {
+                // Stack locations only: exception messages can contain line credentials.
+                android.util.Log.e("ARVIO_LINE", "EPG repair location: " + frame.toString());
+            }
+            throw error;
+        }
+    }
+    private void ensureInternal() throws Exception {
         boolean assigned = false;
         long source = 0, updated = 0;
         for (String name : context.databaseList()) {
@@ -38,6 +51,7 @@ final class PlayerEpgProvisioner {
             }
         }
         if (!assigned) {
+            android.util.Log.i("ARVIO_LINE", "Repairing activation EPG assignment");
             Object companion = type("ar.tvplayer.core.data.database.TvPlayerDatabase").getField("ᵱᵽʡᵚ").get(null);
             Object database = companion.getClass().getMethod("ᵱᵽʡᵚ").invoke(companion);
             dao = database.getClass().getMethod("ˊᵨᵧ").invoke(database);
@@ -48,6 +62,7 @@ final class PlayerEpgProvisioner {
                 return block.getClass().getMethod("ˊᵙᵾᵲ", Object.class)
                     .invoke(block, type("ᵹːᵱˋ").getField("ᵲᵶᵳˈ").get(null));
             })).longValue();
+            android.util.Log.i("ARVIO_LINE", "Native EPG source resolved");
             if (source <= 0) throw new IllegalStateException("EPG source unavailable");
             // Insert first so a failed repair never removes the previous guide.
             Object entity = type("ˑᵻᵼ").getConstructor(long.class, long.class, Long.class, int.class)

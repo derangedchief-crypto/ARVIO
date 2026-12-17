@@ -5,6 +5,10 @@ name: Build Optimized Test APK
 on:
   workflow_dispatch:
     inputs:
+      reuse_verified_457_payload:
+        description: "Reuse pinned verified 457 embedded UI for Java-host-only changes"
+        type: boolean
+        default: false
       diagnostic:
         description: "Run emulator-only native startup comparison; no APK artifact"
         type: boolean
@@ -85,10 +89,31 @@ jobs:
           test "$certificate_sha" = 3273d0b0294a689565ab4b0c8ef7e1887e2ca680240718f5521628b5c46328b7
 
       - name: Build embedded production-configured ARVIO
+        if: inputs.reuse_verified_457_payload != true
         run: bash ./gradlew :app:assembleSideloadStaging -PembeddedIntegration=true --no-daemon --max-workers=2
 
       - name: Verify embedded configuration
+        if: inputs.reuse_verified_457_payload != true
         run: python3 integration/tivimate/check-config.py
+
+      - name: Reuse pinned verified embedded UI
+        if: inputs.reuse_verified_457_payload == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 50078777329 --repo "$GITHUB_REPOSITORY" --name extreme-hub-tivimate-candidate --dir build/verified-457
+          python3 - <<'PY'
+          import hashlib, zipfile
+          from pathlib import Path
+          original = Path("build/verified-457/Extreme-Hub-TiviMate.apk")
+          assert hashlib.sha256(original.read_bytes()).hexdigest() == "e3fd8d9b5cfd8f60df73c55475414e66a12bdb2c4f87d44ad043e56833e4c8aa"
+          with zipfile.ZipFile(original) as z:
+              payload = z.read("assets/arvio-native/arvio-ui.apk")
+              assert hashlib.sha256(payload).hexdigest() == z.read("assets/arvio-native/sha256.txt").decode()
+          target = Path("app/build/outputs/apk/sideload/staging")
+          target.mkdir(parents=True, exist_ok=True)
+          (target/"verified-457-ui.apk").write_bytes(payload)
+          PY
 
       - name: Package combined Hub
         run: |
