@@ -77,6 +77,15 @@ validation result is suppressed.
 
 ## December 16, 15:35 report
 
+December 17: user confirmed production Hub recovery works normally. Continue
+only on the integration branch with isolated test identity.
+
+The earlier "manifest-only" diagnostic used the full manifest rewriter, which
+also changes label, minimum SDK, authorities, and component names. It did not
+strictly isolate the package attribute. The next controls normalize relative
+component names equally, then compare original identity, metadata changes only,
+and package attribute only. Native libraries and DEX stay unchanged.
+
 The isolated package also fails JNI_OnLoad. The loader reports the native-ready
 latch timeout at 15:34:40; the player reports fatal UnsatisfiedLinkError at
 15:35:05. ARVIO was not loaded, so the earlier two-runtime contention hypothesis

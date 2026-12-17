@@ -11,20 +11,27 @@ java -Xmx2g -cp "$WORK/tools/dexlib.jar:$WORK/tools/guava.jar" \
     "$ROOT/RelocateHost.java" "$ROOT/host/player-v3.apk" "$WORK/relocated"
 python3 - <<'PY'
 import re,sys,zipfile
+import runpy
 from pathlib import Path
 sys.path.insert(0,"integration/tivimate")
 from manifest import rewrite_manifest,rewrite_resource_package
 root=Path("build/native-diagnostic")
+transform=runpy.run_path("integration/tivimate/diagnostic-manifest.py")["transform"]
 for name,relocate,version in (("signer-only",False,1000005332),
                              ("manifest-only",False,1000005332),
                              ("process-name",False,1000005332),
                              ("renamed",True,1000005332),
-                             ("renamed-version",True,455)):
+                             ("renamed-version",True,455),
+                             ("normalized-control",False,1000005332),
+                             ("metadata-only",False,455),
+                             ("package-minimal",False,1000005332)):
     with zipfile.ZipFile("integration/tivimate/host/player-v3.apk") as src, zipfile.ZipFile(root/(name+"-unsigned.apk"),"w") as dst:
         for info in src.infolist():
             if re.fullmatch(r"META-INF/([^/]+\.(SF|RSA|DSA|EC)|MANIFEST\.MF)",info.filename,re.I):
                 continue
             data=src.read(info)
+            if name in ("normalized-control","metadata-only","package-minimal") and info.filename=="AndroidManifest.xml":
+                data=transform(data,name)
             if relocate or name in ("manifest-only","process-name"):
                 if info.filename=="AndroidManifest.xml":
                     data=rewrite_manifest(data,version,"5.3.3" if version==1000005332 else "2.0.138-integration",
@@ -35,7 +42,7 @@ for name,relocate,version in (("signer-only",False,1000005332),
                     data=(root/"relocated"/info.filename).read_bytes()
             dst.writestr(info,data)
 PY
-for name in signer-only manifest-only process-name renamed renamed-version; do
+for name in signer-only manifest-only process-name renamed renamed-version normalized-control metadata-only package-minimal; do
   "$BT/zipalign" -f -P 16 4 "$WORK/$name-unsigned.apk" "$WORK/$name-aligned.apk"
   "$BT/apksigner" sign --ks "$RUNNER_TEMP/diagnostic.keystore" \
     --ks-key-alias "$RELEASE_KEY_ALIAS" --ks-pass env:RELEASE_KEYSTORE_PASSWORD \
@@ -47,10 +54,12 @@ gh run download 49894533226 --repo "$GITHUB_REPOSITORY" \
 cp "$WORK/shipped/Extreme-Hub-TiviMate.apk" "$WORK/shipped.apk"
 adb root
 adb wait-for-device
-for name in process-name; do
-  package=com.arvio.tv.integration
+for name in normalized-control metadata-only package-minimal; do
+  package=ar.tvplayer.tv
+  if [[ "$name" == package-minimal ]]; then package=com.arvio.tv.integration; fi
   # These removals affect ONLY the fresh, disposable emulator.
-  adb uninstall "$package" >/dev/null 2>&1 || true
+  adb uninstall ar.tvplayer.tv >/dev/null 2>&1 || true
+  adb uninstall com.arvio.tv.integration >/dev/null 2>&1 || true
   adb logcat -c
   adb install "$WORK/$name.apk"
   adb shell am start -W -n "$package/ar.tvplayer.tv.ui.MainActivity" > "$WORK/logs/$name-launch.txt"
@@ -58,7 +67,7 @@ for name in process-name; do
   timeout 80 adb logcat -v threadtime > "$WORK/logs/$name-logcat.txt" || test "$?" = 124
   process="$package"
   if [[ "$name" == process-name ]]; then process=ar.tvplayer.tv; fi
-  pid="$(adb shell pidof "$process" | tr -d '\r')"
+  pid="$(adb shell pidof "$process" | tr -d '\r' || true)"
   if [[ "$pid" =~ ^[0-9]+$ ]]; then
     adb shell debuggerd -b "$pid" > "$WORK/logs/$name-native-threads.txt" 2>&1 || true
     adb shell kill -3 "$pid"
@@ -74,7 +83,7 @@ python3 - <<'PY'
 import re
 from pathlib import Path
 root=Path("build/native-diagnostic/logs")
-for name in ("baseline","signer-only","manifest-only","process-name","renamed","renamed-version","shipped"):
+for name in ("normalized-control","metadata-only","package-minimal"):
     if not (root/(name+"-logcat.txt")).exists():
         continue
     text=(root/(name+"-logcat.txt")).read_text(errors="replace")
