@@ -101,6 +101,13 @@ The next emulator control sets android:process="com.arvio.tv.i" (14 characters,
 a prefix of the isolated installed package). Both host-only and combined
 controls retain com.arvio.tv.integration; native libraries remain unchanged.
 
+Run 49956535295: the process-prefix host and combined candidate have no blocked
+JNI_OnLoad frames. Combined logs explicitly report native initialization complete
+and source-built ARVIO attached; screenshot shows the activation form behind the
+Android fullscreen hint. Candidate 456 applies this manifest-only compatibility
+setting to normal packaging and verification. No native-library bytes change.
+This is verified on x86_64; ARM64 phone startup and playback remain to be checked.
+
 The isolated package also fails JNI_OnLoad. The loader reports the native-ready
 latch timeout at 15:34:40; the player reports fatal UnsatisfiedLinkError at
 15:35:05. ARVIO was not loaded, so the earlier two-runtime contention hypothesis

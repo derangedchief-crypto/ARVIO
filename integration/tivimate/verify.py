@@ -7,7 +7,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
-from manifest import rewrite_manifest, rewrite_resource_package
+from manifest import NATIVE_PROCESS, rewrite_manifest, rewrite_resource_package
 
 apk, production = map(Path, sys.argv[1:3])
 sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ["ANDROID_HOME"])
@@ -41,7 +41,8 @@ with zipfile.ZipFile(base) as old, zipfile.ZipFile(apk) as new:
     current = {n for n in new.namelist() if not re.fullmatch(signature, n, re.I)}
     assert current - original == {"assets/arvio-native/arvio-ui.apk", "assets/arvio-native/sha256.txt"}
     assert not original - current
-    assert new.read("AndroidManifest.xml") == rewrite_manifest(old.read("AndroidManifest.xml"), code, name)
+    assert new.read("AndroidManifest.xml") == rewrite_manifest(
+        old.read("AndroidManifest.xml"), code, name, native_process=NATIVE_PROCESS)
     assert new.read("resources.arsc") == rewrite_resource_package(old.read("resources.arsc"))
     for filename in original:
         if filename in ("AndroidManifest.xml", "resources.arsc") or re.fullmatch(r"classes\d*\.dex", filename):
@@ -61,5 +62,6 @@ with zipfile.ZipFile(base) as old, zipfile.ZipFile(apk) as new:
             assert marker in dex, "R8 removed embedded entry point"
 print(f"PASS: isolated test identity {pkg}, version {code}; distinct from production and Hub Test")
 print("PASS: stable release certificate matches; this APK cannot update production Hub")
+print("PASS: native process-name compatibility; installed package remains isolated")
 print("PASS: embedded entry points, payload digest, player resources/assets, ZIP and alignment")
 print("SHA-256:", hashlib.sha256(apk.read_bytes()).hexdigest())

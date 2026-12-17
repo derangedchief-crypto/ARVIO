@@ -3,6 +3,10 @@ import struct
 
 OLD = "ar.tvplayer.tv"
 PACKAGE = "com.arvio.tv.integration"
+# Native APK discovery expects a 14-character process name contained in its path.
+# Keep install identity independent from this legacy native-loader constraint.
+NATIVE_PROCESS = "com.arvio.tv.i"
+assert len(NATIVE_PROCESS) == 14 and PACKAGE.startswith(NATIVE_PROCESS)
 IDENTITIES = {
     OLD: PACKAGE,
     **{OLD + suffix: PACKAGE + suffix for suffix in (
