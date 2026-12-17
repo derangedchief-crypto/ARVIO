@@ -66,6 +66,12 @@ public final class PlayerSmoke extends Instrumentation {
                 } catch (Exception e) { throw new RuntimeException(e); }
             });
             SystemClock.sleep(2000);
+            // Return from the guide to the visible main sidebar before checking
+            // its visuals; direct requestFocus alone can target an obscured row.
+            sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+            SystemClock.sleep(1000);
+            runOnMainSync(() -> host.findViewById(0x7f0b0213).requestFocus());
+            SystemClock.sleep(1000);
             screenshot("player-menu-expanded");
             sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             SystemClock.sleep(2000);
