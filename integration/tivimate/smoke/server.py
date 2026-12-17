@@ -2,6 +2,7 @@
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
 import json
+from datetime import datetime, timedelta, timezone
 
 
 class Fixture(BaseHTTPRequestHandler):
@@ -9,6 +10,20 @@ class Fixture(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if urlparse(self.path).path == "/xmltv.php":
+            now = datetime.now(timezone.utc)
+            start = (now - timedelta(hours=1)).strftime("%Y%m%d%H%M%S +0000")
+            stop = (now + timedelta(hours=2)).strftime("%Y%m%d%H%M%S +0000")
+            data = (f'<?xml version="1.0" encoding="UTF-8"?><tv>'
+                    f'<channel id="fixture"><display-name>Fixture channel</display-name></channel>'
+                    f'<programme start="{start}" stop="{stop}" channel="fixture">'
+                    f'<title>Hub guide fixture</title><desc>Native EPG verification</desc></programme></tv>').encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/xml")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         query = parse_qs(urlparse(self.path).query)
         action = query.get("action", [""])[0]
         if action == "":

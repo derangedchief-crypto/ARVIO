@@ -31,6 +31,8 @@ public final class PlayerLineProvisioner {
             String server = uri.buildUpon().path("").clearQuery().fragment(null).build().toString();
             String url = "xc:" + new JSONObject().put("h", server).put("u", username)
                 .put("p", password).put("o", "ts").toString();
+            String epg = Uri.parse(server).buildUpon().appendPath("xmltv.php")
+                .appendQueryParameter("username", username).appendQueryParameter("password", password).build().toString();
             if (active != null) {
                 if (sameLine(active.url, url)) {
                     active.ready.add(ready);
@@ -42,7 +44,7 @@ public final class PlayerLineProvisioner {
                 }
                 return;
             }
-            active = new Operation(host, url, ready, failed);
+            active = new Operation(host, url, epg, ready, failed);
             active.start();
         } catch (Exception error) {
             // Do not log exception messages: network/parser errors can include credentials.
@@ -62,13 +64,14 @@ public final class PlayerLineProvisioner {
     private static final class Operation {
         final Activity host;
         final String url;
+        final String epg;
         final ClassLoader loader;
         final ArrayList<Runnable> ready = new ArrayList<>(), failed = new ArrayList<>();
         final ArrayList<Object[]> observers = new ArrayList<>();
         long ownedId;
         boolean done;
-        Operation(Activity host, String url, Runnable ready, Runnable failed) {
-            this.host = host; this.url = url; this.loader = host.getClassLoader();
+        Operation(Activity host, String url, String epg, Runnable ready, Runnable failed) {
+            this.host = host; this.url = url; this.epg = epg; this.loader = host.getClassLoader();
             this.ready.add(ready); this.failed.add(failed);
         }
         Class<?> type(String name) throws Exception { return Class.forName(name, true, loader); }
@@ -76,6 +79,7 @@ public final class PlayerLineProvisioner {
             new Thread(() -> {
                 try {
                     long match = findPlaylist();
+                    if (match > 0) new PlayerEpgProvisioner(host, match, epg).ensure();
                     MAIN.post(() -> {
                         if (match > 0) finish(true);
                         else {
@@ -120,7 +124,7 @@ public final class PlayerLineProvisioner {
             if (ownedId == 0) {
                 vm = type("ᵙʡ").getConstructor().newInstance();
                 block = type("ˌˇᵔᵲ").getConstructor(Object.class, Object.class, Object.class, Object.class,
-                    type("ᵙˊ"), int.class).newInstance("Hub activation", "", parsed, vm, null, 6);
+                    type("ᵙˊ"), int.class).newInstance("Hub activation", epg, parsed, vm, null, 6);
             } else {
                 vm = type("ᵭᵕᵘʽ").getConstructor().newInstance();
                 block = type("ᵹᵝᵶ").getConstructor(long.class, String.class, boolean.class, boolean.class,
@@ -135,6 +139,7 @@ public final class PlayerLineProvisioner {
                 new Thread(() -> {
                     try {
                         long id = findPlaylist();
+                        if (id > 0) new PlayerEpgProvisioner(host, id, epg).ensure();
                         if (id > 0) host.getSharedPreferences("hub-player-line", 0).edit().putLong("owned_id", id).commit();
                         MAIN.post(() -> finish(id > 0));
                     } catch (Exception error) { MAIN.post(() -> finish(false)); }

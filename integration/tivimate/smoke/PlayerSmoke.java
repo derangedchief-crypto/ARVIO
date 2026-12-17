@@ -35,17 +35,20 @@ public final class PlayerSmoke extends Instrumentation {
             SystemClock.sleep(3000);
             screenshot("activation");
             provision("fixture");
+            awaitGuide();
+            // Reproduce 457's missing guide without touching playlist/channels.
+            removeGuideAssignments();
             provision("fixture"); // must not create a second playlist
+            awaitGuide();
             provision("changed"); // must update the owned row, not add another
+            awaitGuide();
             require(countPlaylists() == 1, "Duplicate activation playlists");
+            runOnMainSync(() -> host.finish());
+            host = startActivitySync(new Intent().setClassName("com.arvio.tv.integration",
+                "ar.tvplayer.tv.ui.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(() -> {
                 try {
-                    ViewGroup decor = (ViewGroup) host.getWindow().getDecorView();
-                    for (int i = decor.getChildCount() - 1; i >= 0; i--) {
-                        View view = decor.getChildAt(i);
-                        if (view.getClass().getName().equals("androidx.compose.ui.platform.ComposeView"))
-                            decor.removeView(view);
-                    }
+                    host.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
                     Class<?> bridge = host.getClassLoader().loadClass("com.arvio.mergeproof.NativeArvioLoader");
                     Method install = bridge.getDeclaredMethod("installHomeButton", Activity.class);
                     install.setAccessible(true);
@@ -53,15 +56,30 @@ public final class PlayerSmoke extends Instrumentation {
                     View home = host.findViewById(0x7f0b07fe);
                     require(home != null && home.getParent() == host.findViewById(0x7f0b0213).getParent(), "Home not in native menu");
                     require("Home".contentEquals(((TextView)home.findViewById(0x7f0b0422)).getText()), "Home label missing");
-                    home.requestFocus();
+                    host.findViewById(0x7f0b0213).requestFocus();
                 } catch (Exception e) { throw new RuntimeException(e); }
             });
             SystemClock.sleep(2000);
-            screenshot("player-menu");
+            screenshot("player-menu-expanded");
+            sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
+            SystemClock.sleep(2000);
+            screenshot("player-menu-collapsed");
+            runOnMainSync(() -> {
+                TextView nativeLabel = host.findViewById(0x7f0b0213).findViewById(0x7f0b0422);
+                TextView homeLabel = host.findViewById(0x7f0b07fe).findViewById(0x7f0b0422);
+                require(nativeLabel.getVisibility() == homeLabel.getVisibility() &&
+                    nativeLabel.getAlpha() == homeLabel.getAlpha(), "Home does not follow native collapse");
+                ViewGroup logo = host.findViewById(0x7f0b026a);
+                for (int i = 0; i < logo.getChildCount(); i++) {
+                    View child = logo.getChildAt(i);
+                    if (child.getTag() == null && child instanceof ImageView)
+                        require(((ImageView) child).getDrawable() == null, "TiviMate lettering remains");
+                }
+            });
             runOnMainSync(() -> host.findViewById(0x7f0b07fe).performClick());
             SystemClock.sleep(5000);
             screenshot("home-return");
-            result.putString("stream", "PASS: activation, native import, duplicate prevention, changed-line update, Home menu\n");
+            result.putString("stream", "PASS: activation, native import, duplicate prevention, changed-line update, Home menu, EPG programmes and missing-guide repair\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
             result.putString("stream", "FAIL: " + error + "\n");
@@ -94,6 +112,39 @@ public final class PlayerSmoke extends Instrumentation {
             }
         }
         return 0;
+    }
+    void awaitGuide() throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + 90000;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            for (String name : host.databaseList()) {
+                if (name.endsWith("-wal") || name.endsWith("-shm") || name.endsWith("-journal")) continue;
+                try (android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase.openDatabase(
+                        host.getDatabasePath(name).getPath(), null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                     android.database.Cursor table = db.rawQuery("SELECT name FROM sqlite_master WHERE name='tvg_programs'", null)) {
+                    if (!table.moveToFirst()) continue;
+                    try (android.database.Cursor rows = db.rawQuery(
+                        "SELECT count(*) FROM tvg_programs p JOIN tvg_channels c ON c.id=p.tvg_channel_id " +
+                        "JOIN playlist_tvg_source_assignments a ON a.tvg_source_id=c.tvg_source_id " +
+                        "JOIN channels ch ON ch.playlist_id=a.playlist_id AND ch.tvg_id=c.xmltv_channel_id " +
+                        "WHERE p.title='Hub guide fixture'", null)) {
+                        rows.moveToFirst();
+                        if (rows.getInt(0) > 0) return;
+                    }
+                }
+            }
+            SystemClock.sleep(500);
+        }
+        throw new IllegalStateException("EPG programmes missing or unassigned");
+    }
+    void removeGuideAssignments() {
+        for (String name : host.databaseList()) {
+            if (name.endsWith("-wal") || name.endsWith("-shm") || name.endsWith("-journal")) continue;
+            try (android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase.openDatabase(
+                    host.getDatabasePath(name).getPath(), null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE);
+                 android.database.Cursor table = db.rawQuery("SELECT name FROM sqlite_master WHERE name='playlist_tvg_source_assignments'", null)) {
+                if (table.moveToFirst()) db.execSQL("DELETE FROM playlist_tvg_source_assignments");
+            }
+        }
     }
     void screenshot(String name) throws Exception {
         File dir = new File(host.getFilesDir(), "smoke");

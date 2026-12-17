@@ -22,6 +22,7 @@ trap 'kill "$server" 2>/dev/null || true' EXIT
 adb root
 adb wait-for-device
 adb reverse tcp:8765 tcp:8765
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb install build/tivimate/Extreme-Hub-TiviMate.apk
 adb install "$WORK/test.apk"
 adb logcat -c

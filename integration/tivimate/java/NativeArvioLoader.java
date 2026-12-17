@@ -141,7 +141,15 @@ public final class NativeArvioLoader {
         TextView title = home.findViewById(0x7f0b0422);
         android.widget.ImageView icon = home.findViewById(0x7f0b021f);
         title.setText("Home");
-        icon.setImageResource(android.R.drawable.ic_menu_revert);
+        android.graphics.Path house = new android.graphics.Path();
+        house.moveTo(2, 11); house.lineTo(12, 2); house.lineTo(22, 11);
+        house.lineTo(19, 11); house.lineTo(19, 22); house.lineTo(14, 22);
+        house.lineTo(14, 15); house.lineTo(10, 15); house.lineTo(10, 22);
+        house.lineTo(5, 22); house.lineTo(5, 11); house.close();
+        android.graphics.drawable.ShapeDrawable homeIcon = new android.graphics.drawable.ShapeDrawable(
+            new android.graphics.drawable.shapes.PathShape(house, 24, 24));
+        homeIcon.getPaint().setColor(Color.WHITE);
+        icon.setImageDrawable(homeIcon);
         home.setContentDescription("Return to Hub");
         home.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
@@ -152,6 +160,30 @@ public final class NativeArvioLoader {
         View search = decor.findViewById(0x7f0b0213);
         if (search != null) search.setNextFocusUpId(home.getId());
         installHubLogo(host);
+        if (home.getTag() == null) {
+            home.setTag(TAG + "_SIDEBAR");
+            // Native menu animations update Search's label, not our added row.
+            // Mirror that state at draw time, including intermediate alpha.
+            decor.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                public boolean onPreDraw() {
+                    TextView searchTitle = search == null ? null : search.findViewById(0x7f0b0422);
+                    if (searchTitle != null) {
+                        title.setVisibility(searchTitle.getVisibility());
+                        title.setAlpha(searchTitle.getAlpha());
+                        title.setTranslationX(searchTitle.getTranslationX());
+                        ViewGroup logo = host.findViewById(0x7f0b026a);
+                        if (logo != null) {
+                            View full = logo.findViewWithTag(TAG + "_LOGO");
+                            View compact = logo.findViewWithTag(TAG + "_ICON");
+                            boolean expanded = searchTitle.getVisibility() == View.VISIBLE && searchTitle.getAlpha() > 0.5f;
+                            if (full != null) full.setVisibility(expanded ? View.VISIBLE : View.GONE);
+                            if (compact != null) compact.setVisibility(expanded ? View.GONE : View.VISIBLE);
+                        }
+                    }
+                    return true;
+                }
+            });
+        }
         playerFullscreen(host);
         android.util.Log.i(TAG, "Home return control added to native menu");
     }
@@ -171,8 +203,24 @@ public final class NativeArvioLoader {
             float density = host.getResources().getDisplayMetrics().density;
             params.width = Math.round(64 * density);
             params.height = Math.round(48 * density);
-            for (int i = 0; i < logo.getChildCount(); i++) logo.getChildAt(i).setVisibility(View.GONE);
+            for (int i = 0; i < logo.getChildCount(); i++) {
+                View letter = logo.getChildAt(i);
+                // Native expand/collapse restores letter visibility, so remove
+                // the drawable as well. Preserve the original binding views.
+                if (letter instanceof android.widget.ImageView)
+                    ((android.widget.ImageView) letter).setImageDrawable(null);
+                letter.setVisibility(View.GONE);
+            }
             logo.addView(image, params);
+            android.widget.ImageView compact = new android.widget.ImageView(host);
+            compact.setTag(TAG + "_ICON");
+            compact.setContentDescription("Extreme Hub");
+            // The upper part of the existing Hub asset is its X symbol.
+            compact.setImageBitmap(android.graphics.Bitmap.createBitmap(bitmap, 0, 0,
+                bitmap.getWidth(), Math.round(bitmap.getHeight() * 0.58f)));
+            compact.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            int size = Math.round(24 * density);
+            logo.addView(compact, new ViewGroup.LayoutParams(size, size));
         } catch (IOException error) {
             android.util.Log.e(TAG, "Hub logo unavailable", error);
         }
