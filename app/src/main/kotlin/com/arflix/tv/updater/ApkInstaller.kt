@@ -52,7 +52,8 @@ object ApkInstaller {
                 pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
             } else {
                 @Suppress("DEPRECATION")
-                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
+                pm.getPackageArchiveInfo(apkFile.absolutePath, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                    PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)
             }
 
             val apkPackage = apkInfo?.packageName ?: return null
@@ -65,33 +66,41 @@ object ApkInstaller {
                 )
             }
 
-            // Get the signing info of the currently installed app
+            // Inspect the installed base APK itself. The embedded native runtime
+            // can expose compatibility signing metadata through getPackageInfo.
+            // Android's installer remains authoritative for update acceptance.
             val installedInfo: PackageInfo? = try {
+                val installedPath = pm.getApplicationInfo(apkPackage, 0).sourceDir
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    pm.getPackageInfo(apkPackage, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
+                    pm.getPackageArchiveInfo(installedPath, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
                 } else {
                     @Suppress("DEPRECATION")
-                    pm.getPackageInfo(apkPackage, PackageManager.GET_SIGNATURES)
+                    pm.getPackageArchiveInfo(installedPath, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                        PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)
                 }
             } catch (_: PackageManager.NameNotFoundException) {
                 return null // Not installed, no conflict possible
             }
 
-            // Compare signatures
+            fun digest(bytes: ByteArray): String =
+                java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                    .joinToString("") { "%02x".format(it) }
+            // Compare complete certificate digests, independent of signer order.
             val installedSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                installedInfo?.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentHashCode() } ?: emptyList()
+                installedInfo?.signingInfo?.apkContentsSigners?.map { digest(it.toByteArray()) }?.sorted() ?: emptyList()
             } else {
                 @Suppress("DEPRECATION")
-                installedInfo?.signatures?.map { it.toByteArray().contentHashCode() } ?: emptyList()
+                installedInfo?.signatures?.map { digest(it.toByteArray()) }?.sorted() ?: emptyList()
             }
 
             val apkSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                apkInfo.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentHashCode() } ?: emptyList()
+                apkInfo.signingInfo?.apkContentsSigners?.map { digest(it.toByteArray()) }?.sorted() ?: emptyList()
             } else {
                 @Suppress("DEPRECATION")
-                apkInfo.signatures?.map { it.toByteArray().contentHashCode() } ?: emptyList()
+                apkInfo.signatures?.map { digest(it.toByteArray()) }?.sorted() ?: emptyList()
             }
 
+            android.util.Log.i("HubUpdateSigner", "Installed APK=$installedSigs candidate APK=$apkSigs")
             if (installedSigs.isNotEmpty() && apkSigs.isNotEmpty() && installedSigs != apkSigs) {
                 return context.getString(
                     R.string.update_error_signature_conflict,

@@ -11,6 +11,10 @@ python3 integration/tivimate/update-smoke/next_apk.py \
 "$BT/apksigner" sign --ks app/release.keystore --ks-key-alias "$RELEASE_KEY_ALIAS" \
   --ks-pass env:RELEASE_KEYSTORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
   --out "$UPDATE_SMOKE_WORK/next.apk" "$UPDATE_SMOKE_WORK/next-aligned.apk"
+for apk in production candidate next; do
+  "$BT/apksigner" verify --verbose --print-certs "$UPDATE_SMOKE_WORK/$apk.apk" > "$UPDATE_SMOKE_WORK/$apk-signer.txt"
+  grep -q 'certificate SHA-256 digest: 3273d0b0294a689565ab4b0c8ef7e1887e2ca680240718f5521628b5c46328b7' "$UPDATE_SMOKE_WORK/$apk-signer.txt"
+done
 python3 -m venv build/update-proxy
 build/update-proxy/bin/pip -q install 'mitmproxy==11.0.2'
 build/update-proxy/bin/mitmdump --set confdir="$UPDATE_SMOKE_WORK/ca" \
