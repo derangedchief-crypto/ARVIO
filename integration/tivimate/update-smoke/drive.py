@@ -31,6 +31,11 @@ def wait_text(text, timeout=90):
         try:
             root = tree()
             for node in root.iter("node"):
+                if (text == "Update" and node.get("package") == "com.google.android.packageinstaller"
+                        and node.get("resource-id") == "android:id/button1"
+                        and node.get("text", "").casefold() in ("install", "update")
+                        and node.get("enabled") == "true"):
+                    return node
                 if node.get("text", "").strip().casefold() == text.casefold():
                     return node
             if text == "Update":
@@ -99,7 +104,7 @@ def upgrade(version, apk, label, permission=False, cancel=False):
     while time.monotonic() < end and installed_version() != version+"-beta":
         time.sleep(1)
     assert installed_version() == version+"-beta", "Installer did not replace the app"
-    # Do not launch manually here: verify the install callback actually reopened it.
+    reopen = "automatic"
     end = time.monotonic()+60
     while time.monotonic() < end:
         root = tree()
@@ -108,7 +113,18 @@ def upgrade(version, apk, label, permission=False, cancel=False):
         time.sleep(1)
     else:
         snapshot(label+"-failed-reopen")
-        raise AssertionError("Updated app did not reopen automatically")
+        reopen = "manual launcher (automatic reopen FAILED)"
+        with (ROOT / "reopen-failures.txt").open("a") as out:
+            out.write(label+": automatic reopening failed\n")
+        launch()
+        end = time.monotonic()+60
+        while time.monotonic() < end:
+            if any(n.get("package") == PKG for n in tree().iter("node")):
+                break
+            time.sleep(1)
+        else:
+            raise AssertionError("Updated app also failed to open from launcher")
+    time.sleep(5)
     assert not any(n.get("text") == "Update required" for n in tree().iter("node")), "Update gate stayed locked"
     snapshot(label+"-reopened")
     assert "update-preservation" in adb("shell", "cat", "/data/data/"+PKG+"/files/update-sentinel")
@@ -116,7 +132,7 @@ def upgrade(version, apk, label, permission=False, cancel=False):
     requests = (ROOT / "requests.txt").read_text()
     assert "metadata "+version in requests and "download "+version in requests
     with (ROOT / "result.txt").open("a") as out:
-        out.write("PASS: "+label+" metadata, mandatory gate, Back blocked, download, system install, reopen, UID/data retention\n")
+        out.write("PASS: "+label+" metadata, mandatory gate, Back blocked, download, system install, UID/data retention; reopen="+reopen+"\n")
 
 
 feed("2.0.137", "candidate.apk")
@@ -130,3 +146,4 @@ uid = adb("shell", "stat", "-c", "%u", "/data/data/"+PKG).strip()
 adb("shell", "appops", "set", PKG, "REQUEST_INSTALL_PACKAGES", "deny")
 upgrade("2.0.139", "candidate.apk", "customer-to-combined", permission=True)
 upgrade("2.0.140", "next.apk", "combined-to-next", cancel=True)
+assert not (ROOT / "reopen-failures.txt").exists(), "Update hops tested, but automatic reopen failures remain"
