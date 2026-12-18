@@ -66,6 +66,15 @@ object ApkInstaller {
                 )
             }
 
+            // The native host provides compatibility PackageManager signing
+            // metadata, including for archive queries. It is not reliable for
+            // this advisory comparison. Keep the package-name guard above and
+            // let PackageInstaller enforce the real installed signing identity.
+            // This does not relax Android's signature or downgrade checks.
+            if (runCatching {
+                    context.classLoader.loadClass("com.arvio.mergeproof.NativeArvioLoader")
+                }.isSuccess) return null
+
             // Inspect the installed base APK itself. The embedded native runtime
             // can expose compatibility signing metadata through getPackageInfo.
             // Android's installer remains authoritative for update acceptance.
