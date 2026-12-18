@@ -1,5 +1,37 @@
 # Extreme Hub + TiviMate candidate
 
+## Private customer updater verification — builds 473–477
+
+Active branch: `integration/private-inplace-upgrade`. Nothing merged or published.
+
+- Build 473 (`50176512503`) restored exact customer launcher/banner artwork;
+  packaging verifies the copied assets byte-for-byte.
+- The customer publisher and unpublished candidate now both call
+  `integration/tivimate/customer-package.sh`. The final artifact is the combined
+  host, production-signed `com.arvio.tv.beta`, with an updater-compatible numeric
+  release version and the installed `-beta` suffix.
+- Customer-generation rehearsal `50209434959` passed for build 476, artifact
+  `17188861984`. This verifies generation and packaging, not release readiness.
+- Its exact output was exercised in `50211559449`. Android 15 completed the
+  current-customer-to-combined update through the real mandatory gate, download
+  and system installer, retaining UID and a private sentinel file. Opening from
+  the launcher worked; automatic reopening failed. The next update stopped at
+  the app's signature-conflict preflight.
+- Independent `apksigner` checks in `50208207709` verified the candidate and
+  next-version fixture have the same production certificate. Build 476's
+  archive-based preflight still reported a conflict. Build 477 delegates that
+  advisory check to Android PackageInstaller in the embedded runtime, retaining
+  the package-name guard and Android's mandatory signer/downgrade enforcement.
+  Run `50212258568` is pending; do not mark this fix verified yet.
+- Earlier build 475 completed both hops on Android 11 with manual launcher
+  reopening (`50206686067`), including cancellation/retry. Build 476 added
+  signing checks for API 28–32 and also reproduced the preflight blocker there.
+
+The HTTPS fixture affects only disposable emulators. No release/feed is changed.
+Automatic reopen failures keep the test red even when manual recovery succeeds.
+These checks prove sentinel/UID retention, not complete real-account state parity.
+Android 15 second-hop completion and automatic reopening remain release blockers.
+
 Branch: `integration/tivimate-graphite-theme`.
 
 ## Graphite theme experiment — candidate 460
