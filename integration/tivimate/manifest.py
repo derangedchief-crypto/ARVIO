@@ -170,7 +170,7 @@ def rewrite_manifest(data, version_code, version_name, native_process=None, sour
     assert required <= changed
     # Keep the old updater callback component resolvable across replacement,
     # and expose a host-classloader activity for future embedded installations.
-    def element(tag, attributes):
+    def element(tag, attributes, children=b""):
         ns = pool.index("http://schemas.android.com/apk/res/android")
         attrs = []
         for name, value in attributes.items():
@@ -186,13 +186,17 @@ def rewrite_manifest(data, version_code, version_name, native_process=None, sour
         start = struct.pack("<HHIIIIIHHHHHH", 0x102, 16, 36+20*len(attrs),
             0, NONE, NONE, pool.index(tag), 20, 20, len(attrs), 0, 0, 0)
         end = struct.pack("<HHIIIII", 0x103, 16, 24, 0, NONE, NONE, pool.index(tag))
-        return start + b"".join(a[1] for a in attrs) + end
+        return start + b"".join(a[1] for a in attrs) + children + end
     components = element("activity", {
         "name": "com.arvio.mergeproof.UpdateInstallActivity", "exported": False,
     }) + element("activity-alias", {
         "name": "com.arflix.tv.updater.UpdateInstallActivity",
         "targetActivity": "com.arvio.mergeproof.UpdateInstallActivity", "exported": False,
-    })
+    }) + element("receiver", {
+        "name": "com.arvio.mergeproof.UpdateReplacedReceiver", "exported": False,
+    }, element("intent-filter", {}, element("action", {
+        "name": "android.intent.action.MY_PACKAGE_REPLACED",
+    })))
     for i, chunk in enumerate(chunks):
         if u16(chunk, 0) == 0x103 and pool.strings[u32(chunk, 20)] == "application":
             chunks.insert(i, components)

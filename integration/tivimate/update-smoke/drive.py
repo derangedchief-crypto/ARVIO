@@ -33,6 +33,15 @@ def wait_text(text, timeout=90):
             for node in root.iter("node"):
                 if node.get("text", "").strip().casefold() == text.casefold():
                     return node
+            if text == "Update":
+                # Android 11 may kill the old app when this permission changes;
+                # its persisted requirement correctly returns to Update now.
+                for node in root.iter("node"):
+                    if node.get("text") == "Update now":
+                        import re
+                        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.attrib["bounds"]))
+                        adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+                        break
         except (ET.ParseError, subprocess.CalledProcessError):
             pass
         time.sleep(1)
@@ -98,6 +107,7 @@ def upgrade(version, apk, label, permission=False, cancel=False):
             break
         time.sleep(1)
     else:
+        snapshot(label+"-failed-reopen")
         raise AssertionError("Updated app did not reopen automatically")
     assert not any(n.get("text") == "Update required" for n in tree().iter("node")), "Update gate stayed locked"
     snapshot(label+"-reopened")
