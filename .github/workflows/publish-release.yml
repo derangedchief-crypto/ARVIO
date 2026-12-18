@@ -208,13 +208,24 @@ jobs:
           --no-daemon
           --stacktrace
 
+      - name: Package and verify customer Hub with internal TV
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
+          mkdir -p build/tivimate/production
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern ExtremeTV.apk --dir build/tivimate/production
+          bash integration/tivimate/customer-package.sh
+
       - name: Rename APK for release asset
         id: apk
         run: |
           set -euo pipefail
-          mapfile -t candidates < <(find app/build/outputs/apk/sideload/staging -maxdepth 1 -name '*.apk')
-          test "${#candidates[@]}" -eq 1 || { echo '::error::Expected exactly one official APK; publication refused.'; exit 1; }
-          SRC="${candidates[0]}"
+          SRC="build/tivimate/Extreme-Hub-TiviMate.apk"
+          test -s "$SRC"
           if [ -z "$SRC" ]; then
             echo "::error::No APK found in app/build/outputs/apk/sideload/staging"
             exit 1

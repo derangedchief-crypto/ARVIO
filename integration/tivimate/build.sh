@@ -20,7 +20,7 @@ read -r VERSION NAME < <(python3 - <<'PY'
 import re
 from pathlib import Path
 s=Path("app/build.gradle.kts").read_text()
-print(re.search(r'versionCode = (\d+)',s)[1],re.search(r'versionName = "([^"]+)"',s)[1])
+print(re.search(r'versionCode = (\d+)',s)[1],re.search(r'versionName = "([^"]+)"',s)[1] + "-beta")
 PY
 )
 python3 "$ROOT/package.py" "$UI" "$WORK" "$VERSION" "$NAME"
