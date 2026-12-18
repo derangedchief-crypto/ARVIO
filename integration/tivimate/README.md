@@ -36,8 +36,13 @@ Active branch: `integration/private-inplace-upgrade`. Nothing merged or publishe
 The HTTPS fixture affects only disposable emulators. No release/feed is changed.
 Automatic reopen failures keep the test red even when manual recovery succeeds.
 These checks prove sentinel/UID retention, not complete real-account state parity.
-Automatic reopening remains unresolved. Build 477 must also be verified through
-the unpublished customer-generation workflow before release approval.
+Build 477 customer generation passed in `50216120691`, artifact `17192150382`.
+The exact generated APK passed both update hops on Android 11 and Android 15 in
+`50216700328`: metadata, forced gate, download, system installation, cancellation/
+retry, retained UID/sentinel, and usable app after reopening. Android 11 reopened
+automatically on the first hop only; its second hop and both Android 15 hops
+required manual launcher reopening. Automatic reopening is therefore unreliable,
+not verified fixed. The workflow remains red for this reason. No release approved.
 
 Branch: `integration/tivimate-graphite-theme`.
 
