@@ -9,6 +9,10 @@ on:
         description: "Private updater-only rerun against an already verified candidate artifact run"
         type: string
         default: ''
+      updater_candidate_artifact:
+        description: "Artifact name from the private candidate run"
+        type: string
+        default: 'private-inplace-upgrade-candidate'
       reuse_verified_457_payload:
         description: "Reuse pinned verified 457 embedded UI for Java-host-only changes"
         type: boolean
@@ -47,7 +51,7 @@ jobs:
           java-version: "17"
       - uses: actions/download-artifact@v4
         with:
-          name: private-inplace-upgrade-candidate
+          name: ${{ inputs.updater_candidate_artifact || 'private-inplace-upgrade-candidate' }}
           path: build/tivimate
           github-token: ${{ github.token }}
           run-id: ${{ inputs.updater_candidate_run || github.run_id }}
