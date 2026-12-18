@@ -22,7 +22,13 @@ Active branch: `integration/private-inplace-upgrade`. Nothing merged or publishe
   archive-based preflight still reported a conflict. Build 477 delegates that
   advisory check to Android PackageInstaller in the embedded runtime, retaining
   the package-name guard and Android's mandatory signer/downgrade enforcement.
-  Run `50212258568` is pending; do not mark this fix verified yet.
+  Run `50212258568` verified both update hops on Android 11 and Android 15,
+  including cancellation/retry, mandatory-gate exit after installation, UID and
+  sentinel retention, and successful manual launcher recovery. The signature
+  preflight blocker is resolved. Automatic reopening failed on both platforms,
+  so the workflow correctly remains red. Android 15 logs explicitly show
+  background-activity launch rejection for the installer callback and the
+  package-replaced fallback, despite their launch opt-ins.
 - Earlier build 475 completed both hops on Android 11 with manual launcher
   reopening (`50206686067`), including cancellation/retry. Build 476 added
   signing checks for API 28–32 and also reproduced the preflight blocker there.
@@ -30,7 +36,8 @@ Active branch: `integration/private-inplace-upgrade`. Nothing merged or publishe
 The HTTPS fixture affects only disposable emulators. No release/feed is changed.
 Automatic reopen failures keep the test red even when manual recovery succeeds.
 These checks prove sentinel/UID retention, not complete real-account state parity.
-Android 15 second-hop completion and automatic reopening remain release blockers.
+Automatic reopening remains unresolved. Build 477 must also be verified through
+the unpublished customer-generation workflow before release approval.
 
 Branch: `integration/tivimate-graphite-theme`.
 
