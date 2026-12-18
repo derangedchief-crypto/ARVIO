@@ -5,6 +5,10 @@ name: Build Private In-place Upgrade APK
 on:
   workflow_dispatch:
     inputs:
+      updater_candidate_run:
+        description: "Private updater-only rerun against an already verified candidate artifact run"
+        type: string
+        default: ''
       reuse_verified_457_payload:
         description: "Reuse pinned verified 457 embedded UI for Java-host-only changes"
         type: boolean
@@ -26,6 +30,7 @@ jobs:
   updater-verification:
     name: Private updater end-to-end (API ${{ matrix.api }})
     needs: build-staging-apk
+    if: always() && github.ref == 'refs/heads/integration/private-inplace-upgrade' && (needs.build-staging-apk.result == 'success' || inputs.updater_candidate_run != '')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -44,6 +49,8 @@ jobs:
         with:
           name: private-inplace-upgrade-candidate
           path: build/tivimate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.updater_candidate_run || github.run_id }}
       - name: Prepare private updater test
         env:
           GH_TOKEN: ${{ github.token }}
@@ -93,7 +100,7 @@ jobs:
     secrets: inherit
   build-staging-apk:
     name: Build signed Hub and TiviMate candidate
-    if: github.ref == 'refs/heads/integration/private-inplace-upgrade' && inputs.reuse_verified_457_payload != true && inputs.diagnostic != true && inputs.recovery != true
+    if: github.ref == 'refs/heads/integration/private-inplace-upgrade' && inputs.updater_candidate_run == '' && inputs.reuse_verified_457_payload != true && inputs.diagnostic != true && inputs.recovery != true
     runs-on: ubuntu-latest
     env:
       TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}

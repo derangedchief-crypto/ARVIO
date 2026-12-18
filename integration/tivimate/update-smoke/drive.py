@@ -79,13 +79,13 @@ def upgrade(version, apk, label, permission=False, cancel=False):
         adb("shell", "appops", "set", PKG, "REQUEST_INSTALL_PACKAGES", "allow")
         adb("shell", "input", "keyevent", "4")
     if cancel:
-        wait_text("Install", 180)
+        wait_text("Update", 180)
         snapshot(label+"-confirmation")
         tap("Cancel")
         wait_text("Update required")
         snapshot(label+"-cancelled-still-required")
         tap("Retry update")
-    tap("Install", 180)
+    tap("Update", 180)
     end = time.monotonic()+120
     while time.monotonic() < end and installed_version() != version+"-beta":
         time.sleep(1)
