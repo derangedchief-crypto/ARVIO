@@ -5,6 +5,10 @@ name: Build Private In-place Upgrade APK
 on:
   workflow_dispatch:
     inputs:
+      hub_playback_run:
+        description: "Run Hub playback regression against an existing candidate run"
+        type: string
+        default: ''
       updater_candidate_run:
         description: "Private updater-only rerun against an already verified candidate artifact run"
         type: string
@@ -31,6 +35,13 @@ permissions:
   actions: read
 
 jobs:
+  hub-playback:
+    if: inputs.hub_playback_run != ''
+    uses: ./.github/workflows/verify-hub-playback.yml
+    with:
+      candidate_run: ${{ inputs.hub_playback_run }}
+      candidate_artifact: ${{ inputs.updater_candidate_artifact }}
+    secrets: inherit
   updater-verification:
     name: Private updater end-to-end (API ${{ matrix.api }})
     needs: build-staging-apk
@@ -104,7 +115,7 @@ jobs:
     secrets: inherit
   build-staging-apk:
     name: Build signed Hub and TiviMate candidate
-    if: github.ref == 'refs/heads/integration/private-inplace-upgrade' && inputs.updater_candidate_run == '' && inputs.reuse_verified_457_payload != true && inputs.diagnostic != true && inputs.recovery != true
+    if: github.ref == 'refs/heads/integration/private-inplace-upgrade' && inputs.hub_playback_run == '' && inputs.updater_candidate_run == '' && inputs.reuse_verified_457_payload != true && inputs.diagnostic != true && inputs.recovery != true
     runs-on: ubuntu-latest
     env:
       TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}

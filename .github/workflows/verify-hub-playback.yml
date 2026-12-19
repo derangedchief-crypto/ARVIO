@@ -1,5 +1,13 @@
 name: Private Hub Playback Verification
 on:
+  workflow_call:
+    inputs:
+      candidate_run:
+        type: string
+        required: true
+      candidate_artifact:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       candidate_run:
