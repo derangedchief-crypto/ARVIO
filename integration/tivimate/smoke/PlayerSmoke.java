@@ -15,6 +15,10 @@ public final class PlayerSmoke extends Instrumentation {
     public void onCreate(Bundle args) { super.onCreate(args); start(); }
     private void verifyHubPlayerView() throws Exception {
         final Throwable[] failure = {null};
+        final Object[] engine = {null};
+        final View[] surface = {null};
+        final Class<?>[] playerApi = {null};
+        final CountDownLatch frame = new CountDownLatch(1);
         runOnMainSync(() -> {
             try {
                 ViewGroup decor = (ViewGroup) host.getWindow().getDecorView();
@@ -30,15 +34,55 @@ public final class PlayerSmoke extends Instrumentation {
                 Constructor<?> constructor = type.getDeclaredConstructor(Context.class);
                 constructor.setAccessible(true);
                 View player = (View) constructor.newInstance(context);
+                surface[0] = player;
                 decor.addView(player, new ViewGroup.LayoutParams(-1, -1));
-                decor.removeView(player);
+                ClassLoader loader = context.getClassLoader();
+                Class<?> rendererType = loader.loadClass("androidx.media3.exoplayer.RenderersFactory");
+                Class<?> factoryType = loader.loadClass("androidx.media3.exoplayer.DefaultRenderersFactory");
+                Object renderers = factoryType.getConstructor(Context.class).newInstance(context);
+                factoryType.getMethod("setExtensionRendererMode", int.class).invoke(renderers, 1);
+                factoryType.getMethod("setEnableDecoderFallback", boolean.class).invoke(renderers, true);
+                Class<?> builderType = loader.loadClass("androidx.media3.exoplayer.ExoPlayer$Builder");
+                Object builder = builderType.getConstructor(Context.class).newInstance(context);
+                builderType.getMethod("setRenderersFactory", rendererType).invoke(builder, renderers);
+                engine[0] = builderType.getMethod("build").invoke(builder);
+                playerApi[0] = loader.loadClass("androidx.media3.common.Player");
+                Class<?> listenerType = loader.loadClass("androidx.media3.common.Player$Listener");
+                Object listener = Proxy.newProxyInstance(loader, new Class<?>[]{listenerType}, (proxy, method, args) -> {
+                    if (method.getName().equals("onRenderedFirstFrame")) frame.countDown();
+                    if (method.getName().equals("onPlayerError")) {
+                        failure[0] = (Throwable)args[0]; frame.countDown();
+                    }
+                    if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);
+                    if (method.getName().equals("equals")) return proxy == args[0];
+                    if (method.getName().equals("toString")) return "HubPlaybackSmokeListener";
+                    return null;
+                });
+                playerApi[0].getMethod("addListener", listenerType).invoke(engine[0], listener);
+                type.getMethod("setPlayer", playerApi[0]).invoke(player, engine[0]);
+                Class<?> itemType = loader.loadClass("androidx.media3.common.MediaItem");
+                Object item = itemType.getMethod("fromUri", String.class)
+                    .invoke(null, "http://127.0.0.1:8765/live/fixture/fixture/1.ts");
+                playerApi[0].getMethod("setMediaItem", itemType).invoke(engine[0], item);
+                playerApi[0].getMethod("prepare").invoke(engine[0]);
+                playerApi[0].getMethod("play").invoke(engine[0]);
                 android.util.Log.i("HUB_SMOKE", "PASS: embedded Hub PlayerView construction");
             } catch (Throwable error) { failure[0] = error; }
+        });
+        boolean rendered = failure[0] == null && frame.await(45, TimeUnit.SECONDS);
+        runOnMainSync(() -> {
+            try {
+                if (engine[0] != null) playerApi[0].getMethod("release").invoke(engine[0]);
+                if (surface[0] != null && surface[0].getParent() != null)
+                    ((ViewGroup)surface[0].getParent()).removeView(surface[0]);
+            } catch (Throwable error) { if (failure[0] == null) failure[0] = error; }
         });
         if (failure[0] != null) {
             android.util.Log.e("HUB_SMOKE", "Embedded Hub PlayerView failed", failure[0]);
             throw new Exception("Embedded Hub PlayerView failed", failure[0]);
         }
+        require(rendered, "Hub playback did not render a video frame");
+        android.util.Log.i("HUB_SMOKE", "PASS: embedded Hub playback rendered first frame");
     }
     public void onStart() {
         Bundle result = new Bundle();
