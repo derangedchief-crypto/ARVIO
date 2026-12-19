@@ -1,5 +1,20 @@
 # Extreme Hub + TiviMate candidate
 
+## Build 479 — repeated TV entry on remotes
+
+The onn 4K report narrowed the loop to TV → Home → TV. Hub navigation starts on
+key-down; after a quick cached playlist check, native Home focus is restored
+before key-up. The old native Home handler accepted that orphan key-up and
+immediately reopened the Hub. It now requires a matching native Home press
+(key, device and down-time); Hub TV requests are also single-flight.
+
+Run `50531403310` reproduces the orphan-release failure on build 478.
+Build 479 run `50533451983` passes orphan-release rejection, a physical-style
+paired Home press, Hub video first-frame playback and existing native smoke
+checks. Both updater hops passed on API 30/35; automatic reopening remains the
+user-accepted failure. APK artifact: `17329320078`. The onn box round trip still
+needs user confirmation. No merge or publication.
+
 ## Build 478 — Hub playback classloader fix
 
 The December 19 device report shows `AspectRatioFrameLayout cannot be cast to
