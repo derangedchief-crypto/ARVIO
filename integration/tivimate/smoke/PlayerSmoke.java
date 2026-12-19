@@ -29,6 +29,14 @@ public final class PlayerSmoke extends Instrumentation {
                         context = child.getContext();
                 }
                 require(context != null, "Missing embedded playback context");
+                // Android's inflater cache accepts constructors from parent
+                // loaders. Reproduce native TV populating that cache first.
+                Class<?> nativeAspect = host.getClassLoader().loadClass("androidx.media3.ui.AspectRatioFrameLayout");
+                Class<?> hubAspect = context.getClassLoader().loadClass("androidx.media3.ui.AspectRatioFrameLayout");
+                require(nativeAspect != hubAspect, "Expected isolated native and Hub Media3 classes");
+                View nativeView = LayoutInflater.from(host).createView(
+                    "androidx.media3.ui.AspectRatioFrameLayout", null, null);
+                require(nativeView.getClass() == nativeAspect, "Native inflater was not primed");
                 Class<?> type = context.getClassLoader().loadClass(
                     "com.arflix.tv.ui.screens.player.FullViewportSubtitlePlayerView");
                 Constructor<?> constructor = type.getDeclaredConstructor(Context.class);

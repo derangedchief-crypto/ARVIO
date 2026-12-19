@@ -383,9 +383,10 @@ private class EmbeddedContext(
     }
     override fun getTheme(): Resources.Theme = uiTheme
     override fun setTheme(resid: Int) { uiTheme.applyStyle(resid, true) }
+    private val uiInflater by lazy { EmbeddedLayoutInflater(this) }
     override fun getSystemService(name: String): Any? =
         if (name == Context.LAYOUT_INFLATER_SERVICE)
-            android.view.LayoutInflater.from(baseContext).cloneInContext(this)
+            uiInflater
         else super.getSystemService(name)
     override fun getResources() = uiResources
     override fun getAssets() = uiResources.assets
