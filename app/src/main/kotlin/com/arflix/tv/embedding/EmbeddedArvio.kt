@@ -184,12 +184,16 @@ object EmbeddedArvio {
                 onFailure()
             }
         }
-        val enterTv: () -> Unit = {
+        var enteringTv = false
+        val enterTv: () -> Unit = enterTv@{
+            if (closed || enteringTv) return@enterTv
             if (updater.state.value.blocksApp) {
                 android.widget.Toast.makeText(host, "Complete the required update first.", android.widget.Toast.LENGTH_SHORT).show()
             } else if (primaryAccess.primaryAllowed()) {
+                enteringTv = true
                 android.widget.Toast.makeText(host, "Preparing your TV channels…", android.widget.Toast.LENGTH_SHORT).show()
                 preparePlayer(close) {
+                    enteringTv = false
                     android.widget.Toast.makeText(host, "TV channels could not load. Check your connection and try again.",
                         android.widget.Toast.LENGTH_LONG).show()
                 }

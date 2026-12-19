@@ -230,6 +230,19 @@ public final class PlayerSmoke extends Instrumentation {
             sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
             runOnMainSync(() -> require(host.findViewById(0x7f0b0213).hasFocus(), "Remote Down cannot return to Search"));
             sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+            // The Hub TV action starts on DOWN and may close before UP. Once
+            // native Home focus is restored, that orphan UP must not reopen Hub.
+            long hubDownTime = SystemClock.uptimeMillis();
+            sendKeySync(new KeyEvent(hubDownTime, hubDownTime + 1, KeyEvent.ACTION_UP,
+                KeyEvent.KEYCODE_ENTER, 0));
+            SystemClock.sleep(1500);
+            runOnMainSync(() -> {
+                ViewGroup decor = (ViewGroup) host.getWindow().getDecorView();
+                for (int i = 0; i < decor.getChildCount(); i++)
+                    require(!decor.getChildAt(i).getClass().getName().equals("androidx.compose.ui.platform.ComposeView"),
+                        "Hub TV key release reopened Home without a native Home key press");
+            });
+            android.util.Log.i("HUB_SMOKE", "PASS: orphan Hub TV key release did not reopen Home");
             sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER);
             SystemClock.sleep(5000);
             runOnMainSync(() -> {

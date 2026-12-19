@@ -250,6 +250,9 @@ public final class NativeArvioLoader {
     private static final class SidebarKeys implements java.lang.reflect.InvocationHandler {
         private final Activity host;
         private final android.view.Window.Callback delegate;
+        private int homeKey = -1;
+        private int homeDevice;
+        private long homeDownTime;
         SidebarKeys(Activity host, android.view.Window.Callback delegate) {
             this.host = host; this.delegate = delegate;
         }
@@ -279,7 +282,22 @@ public final class NativeArvioLoader {
                                 key == android.view.KeyEvent.KEYCODE_ENTER ||
                                 key == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ||
                                 key == android.view.KeyEvent.KEYCODE_SPACE) {
-                            if (!down && !event.isCanceled()) home.performClick();
+                            if (down) {
+                                if (event.getRepeatCount() == 0) {
+                                    homeKey = key;
+                                    homeDevice = event.getDeviceId();
+                                    homeDownTime = event.getDownTime();
+                                }
+                            } else {
+                                // Hub navigation runs on key-down. Its asynchronous
+                                // close can restore Home focus before key-up arrives.
+                                // Only a press that began here may reopen the Hub.
+                                boolean matched = homeKey == key &&
+                                    homeDevice == event.getDeviceId() &&
+                                    homeDownTime == event.getDownTime();
+                                homeKey = -1;
+                                if (matched && !event.isCanceled()) home.performClick();
+                            }
                             return true;
                         }
                         if (key == android.view.KeyEvent.KEYCODE_DPAD_RIGHT && down) search.requestFocus();
