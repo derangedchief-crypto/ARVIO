@@ -1,5 +1,24 @@
 # Extreme Hub + TiviMate candidate
 
+## Build 478 — Hub playback classloader fix
+
+The December 19 device report shows `AspectRatioFrameLayout cannot be cast to
+AspectRatioFrameLayout` while constructing `FullViewportSubtitlePlayerView`.
+The cloned native inflater reused a parent-loader Media3 constructor from
+Android's global cache. `EmbeddedLayoutInflater` now builds qualified custom
+views with the embedded loader and does not inherit the native activity factory.
+
+The regression primes the native constructor cache before constructing the Hub
+player and requires a rendered video frame. It reproduces the exact exception
+on build 477 (`50525216895`) and passes on build 478 (`50525244881`).
+Native import, EPG repair, category/Home and upgrade-preservation smoke checks
+also passed. Both updater hops passed on API 30/35 with manual reopening; the
+overall workflow stays red for the accepted automatic-reopen limitation.
+
+APK artifact: `17326040068`. Phone/TV confirmation with real Hub VOD, debrid and
+CloudStream sources is still required; the regression uses a local video fixture.
+No merge or publication.
+
 ## Private customer updater verification — builds 473–477
 
 Active branch: `integration/private-inplace-upgrade`. Nothing merged or published.
