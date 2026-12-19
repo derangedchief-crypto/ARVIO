@@ -243,7 +243,13 @@ public final class PlayerSmoke extends Instrumentation {
                         "Hub TV key release reopened Home without a native Home key press");
             });
             android.util.Log.i("HUB_SMOKE", "PASS: orphan Hub TV key release did not reopen Home");
-            sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER);
+            // Instrumentation.sendKeyDownUpSync constructs unrelated downTime
+            // values; a physical remote preserves the initial press timestamp.
+            long homePress = SystemClock.uptimeMillis();
+            sendKeySync(new KeyEvent(homePress, homePress, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_ENTER, 0));
+            sendKeySync(new KeyEvent(homePress, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP,
+                KeyEvent.KEYCODE_ENTER, 0));
             SystemClock.sleep(5000);
             runOnMainSync(() -> {
                 ViewGroup decor = (ViewGroup) host.getWindow().getDecorView();
