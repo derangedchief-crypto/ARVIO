@@ -13,6 +13,33 @@ import java.util.concurrent.*;
 public final class PlayerSmoke extends Instrumentation {
     Activity host;
     public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    private void verifyHubPlayerView() throws Exception {
+        final Throwable[] failure = {null};
+        runOnMainSync(() -> {
+            try {
+                ViewGroup decor = (ViewGroup) host.getWindow().getDecorView();
+                Context context = null;
+                for (int i = 0; i < decor.getChildCount(); i++) {
+                    View child = decor.getChildAt(i);
+                    if (child.getClass().getName().equals("androidx.compose.ui.platform.ComposeView"))
+                        context = child.getContext();
+                }
+                require(context != null, "Missing embedded playback context");
+                Class<?> type = context.getClassLoader().loadClass(
+                    "com.arflix.tv.ui.screens.player.FullViewportSubtitlePlayerView");
+                Constructor<?> constructor = type.getDeclaredConstructor(Context.class);
+                constructor.setAccessible(true);
+                View player = (View) constructor.newInstance(context);
+                decor.addView(player, new ViewGroup.LayoutParams(-1, -1));
+                decor.removeView(player);
+                android.util.Log.i("HUB_SMOKE", "PASS: embedded Hub PlayerView construction");
+            } catch (Throwable error) { failure[0] = error; }
+        });
+        if (failure[0] != null) {
+            android.util.Log.e("HUB_SMOKE", "Embedded Hub PlayerView failed", failure[0]);
+            throw new Exception("Embedded Hub PlayerView failed", failure[0]);
+        }
+    }
     public void onStart() {
         Bundle result = new Bundle();
         try {
@@ -35,6 +62,7 @@ public final class PlayerSmoke extends Instrumentation {
             SystemClock.sleep(3000);
             assertTransitionFinished();
             screenshot("activation");
+            verifyHubPlayerView();
             Exception guideFailure = null;
             try {
                 provision("fixture");
