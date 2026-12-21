@@ -28,6 +28,9 @@ Version: `2.0.140` / versionCode `481`.
 
 Private Actions run: https://github.com/derangedchief-crypto/ARVIO/actions/runs/50718024107
 
+Passed: source verification, all 31 targeted tests, StreamGuide lint,
+production certificate validation and optimized customer APK build/upload.
+
 Uses the existing unpublished-customer workflow, including the production
 certificate check, customer `.beta` application ID and release-grade build.
 No merge, release publication, customer feed update or reseller deployment.
