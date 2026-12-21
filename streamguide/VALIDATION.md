@@ -5,7 +5,10 @@
 Version `2.0.144-beta` / code `485`.
 Local verification passed: 40 StreamGuide tests and lint, including normal
 image-baseline comparisons after the single-logo correction. Signed packaging
-is pending.
+passed on attempt 2 (attempt 1 could not resolve the Kotlin plugin):
+https://github.com/derangedchief-crypto/ARVIO/actions/runs/50845447581
+The downloaded APK verifies as `com.arvio.tv.beta`, code 485,
+`2.0.144-beta`, with the existing production signing certificate.
 
 - Hub supplies its existing Extreme Hub logo drawable and device-mode decision
   to the integrated guide. Only the far-left rail contains the logo; the
