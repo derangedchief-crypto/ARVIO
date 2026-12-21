@@ -68,6 +68,17 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
+- Home channel backgrounds come from a small remote URL catalogue and publisher
+  CDNs, not APK image assets. HTTP caching is disabled; decoded images share the
+  existing bounded 24 MiB RAM cache and are released when the TV controller closes.
+  The initial verified catalogue covers CP24 with an archival studio photograph.
+  Other channels still need curated background URLs; no logo or unrelated show
+  is substituted for missing channel artwork.
+
+- Long guide channel names scroll within the focused row without tuning.
+  Touch-and-hold opens the same favorites action as holding OK; dragging or
+  canceling a touch cancels the hold and releasing after a hold does not play.
+
 - Sports channel matching runs on a dedicated worker, prefetches highlighted
   events, and reuses matches while the lineup/guide is unchanged. Matching
   normalizes each channel name once and reuses a compiled separator pattern,

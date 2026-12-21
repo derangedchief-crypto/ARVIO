@@ -25,7 +25,24 @@ class TvArtwork(private val metadata: ((String) -> String)? = null) {
     }
     private val failed = mutableSetOf<String>()
     private var closed = false
+    private var channelBackgrounds = ChannelBackgrounds.bundled
+    private var channelCatalogueLoaded = false
     @Volatile private var metadataUnavailable = false
+
+    fun channelBackdrop(channel: Channel, changed: () -> Unit): String {
+        if (!channelCatalogueLoaded && !closed) {
+            enqueue("channel-backgrounds", changed) {
+                val catalogue = runCatching {
+                    ChannelBackgrounds.parse(readUrl(ChannelBackgrounds.manifestUrl, 512 * 1024).decodeToString())
+                }.getOrNull()
+                return@enqueue {
+                    channelCatalogueLoaded = true
+                    if (catalogue != null) channelBackgrounds = catalogue
+                }
+            }
+        }
+        return channelBackgrounds[ChannelBackgrounds.key(channel.name)].orEmpty()
+    }
 
     fun programme(programme: Programme?, channel: Channel? = null, changed: () -> Unit): ProgrammeArt {
         if (programme == null) return ProgrammeArt()
@@ -80,7 +97,10 @@ class TvArtwork(private val metadata: ((String) -> String)? = null) {
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                 require(bounds.outWidth > 0 && bounds.outHeight > 0)
                 val opts = BitmapFactory.Options().apply {
-                    inSampleSize = maxOf(bounds.outWidth / 1600, bounds.outHeight / 1000, 1)
+                    inSampleSize = 1
+                    while (bounds.outWidth / inSampleSize > 1280 || bounds.outHeight / inSampleSize > 720) {
+                        inSampleSize *= 2
+                    }
                 }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
             }.getOrNull()
@@ -143,6 +163,7 @@ class TvArtwork(private val metadata: ((String) -> String)? = null) {
             repeat(5) {
                 require(uri.scheme in listOf("http", "https"))
                 val c = uri.toURL().openConnection() as HttpURLConnection
+                c.useCaches = false
                 c.connectTimeout = 8000
                 c.readTimeout = 12000
                 c.instanceFollowRedirects = false

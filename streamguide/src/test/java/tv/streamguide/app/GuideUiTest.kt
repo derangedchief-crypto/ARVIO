@@ -29,6 +29,85 @@ import java.time.Instant
 class GuideUiTest {
     private val now = Instant.parse("2026-12-20T20:15:00Z").toEpochMilli()
 
+    @Test fun focusedLongChannelNameScrollsWithoutTuningAndOtherRowsStayStill() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        activity.windowFocusChanged(true)
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val grid = EpgGridView(activity.get())
+        activity.get().setContentView(grid)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        grid.clock = { now }
+        grid.submit(listOf(
+            Channel("A very long selected channel name with regional information", "https://example.test/1"),
+            Channel("Another very long unselected channel name", "https://example.test/2"),
+        ), Guide(emptyList()), emptySet(), null)
+        size(grid, 1920, 1080)
+        grid.requestFocus()
+        assertTrue("Grid focus", grid.hasFocus())
+        assertTrue("Window focus", grid.hasWindowFocus())
+        var plays = 0
+        grid.onActivate = { _, _ -> plays++ }
+        fun capture(): Bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).also { grid.draw(Canvas(it)) }
+        val before = capture()
+        SystemClock.sleep(2000)
+        val after = capture()
+        val scale = activity.get().resources.displayMetrics.density
+        fun row(bitmap: Bitmap, index: Int): Bitmap = Bitmap.createBitmap(bitmap,
+            (107 * scale).toInt(), ((33 + 39 * index) * scale).toInt(),
+            (80 * scale).toInt(), (32 * scale).toInt())
+        assertFalse("Focused channel name should move", row(before, 0).sameAs(row(after, 0)))
+        assertTrue("Other channel names must stay still", row(before, 1).sameAs(row(after, 1)))
+        assertEquals(0, plays)
+        press(grid, KeyEvent.KEYCODE_DPAD_DOWN)
+        val changed = capture()
+        SystemClock.sleep(2000)
+        val changedAfter = capture()
+        assertTrue(row(changed, 0).sameAs(row(changedAfter, 0)))
+        assertFalse(row(changed, 1).sameAs(row(changedAfter, 1)))
+        activity.pause().stop().destroy()
+    }
+
+    @Test fun touchHoldOffersChannelActionsOnceAndDraggingOrCancelingDoesNot() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val grid = EpgGridView(activity.get())
+        activity.get().setContentView(grid)
+        val channels = (1..30).map { Channel("Channel $it", "https://example.test/$it") }
+        grid.submit(channels, Guide(emptyList()), emptySet(), null)
+        size(grid, 720, 1280)
+        var holds = 0
+        var plays = 0
+        grid.onLongPress = { assertEquals(channels.first(), it); holds++ }
+        grid.onActivate = { _, _ -> plays++ }
+        fun touch(action: Int, x: Float = 40f, y: Float = 100f) {
+            val time = SystemClock.uptimeMillis()
+            val event = MotionEvent.obtain(time, time, action, x, y, 0)
+            grid.onTouchEvent(event)
+            event.recycle()
+        }
+        fun waitForHold() = Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(
+            java.time.Duration.ofMillis(android.view.ViewConfiguration.getLongPressTimeout().toLong() + 1))
+        touch(MotionEvent.ACTION_DOWN)
+        waitForHold()
+        waitForHold()
+        touch(MotionEvent.ACTION_UP)
+        assertEquals(1, holds)
+        assertEquals(0, plays)
+        touch(MotionEvent.ACTION_DOWN)
+        touch(MotionEvent.ACTION_UP)
+        assertEquals(1, plays)
+        touch(MotionEvent.ACTION_DOWN)
+        touch(MotionEvent.ACTION_MOVE, y = 180f)
+        waitForHold()
+        touch(MotionEvent.ACTION_UP, y = 180f)
+        assertEquals(1, holds)
+        assertEquals(1, plays)
+        touch(MotionEvent.ACTION_DOWN)
+        touch(MotionEvent.ACTION_CANCEL)
+        waitForHold()
+        assertEquals(1, holds)
+        activity.pause().stop().destroy()
+    }
+
     @Test fun holdingOkFavoritesOnceWithoutPlayingAndShortOkStillPlays() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val grid = EpgGridView(controller.get())

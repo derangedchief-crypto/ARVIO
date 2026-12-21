@@ -66,6 +66,32 @@ class EpgGridView(context: Context) : View(context) {
     private var velocity: VelocityTracker? = null
     private val scroller = OverScroller(context)
     private val touchConfig = ViewConfiguration.get(context)
+    private var touchChannel: Channel? = null
+    private var touchHoldHandled = false
+    private val holdTouch = Runnable {
+        val channel = touchChannel
+        if (channel != null && dragAxis == 0 && !stoppedFling) {
+            touchHoldHandled = true
+            touchChannel = null
+            selectedRow = channels.indexOfFirst { it.id == channel.id }.coerceAtLeast(0)
+            selectedTime = if (touchStartX < labelWidth) clock() else
+                windowStart + ((touchStartX - labelWidth) / programmeWidth * windowDuration).toLong()
+            requestFocus()
+            notifyHighlight()
+            invalidate()
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            onLongPress(channel)
+        }
+    }
+    private var marqueeChannel: String? = null
+    private var marqueeStarted = android.os.SystemClock.uptimeMillis()
+    private fun resetMarquee() {
+        marqueeStarted = android.os.SystemClock.uptimeMillis()
+    }
+    private fun cancelTouchHold() {
+        removeCallbacks(holdTouch)
+        touchChannel = null
+    }
     private val scrollPosition get() = firstRow * rowHeight + rowOffset
     private val maxScroll get() = (channels.size * rowHeight - (height - headerHeight)).coerceAtLeast(0f)
 
@@ -92,6 +118,8 @@ class EpgGridView(context: Context) : View(context) {
     }
 
     fun submit(items: List<Channel>, data: Guide, saved: Set<String>, playing: String?) {
+        if (touchChannel != null) touchHoldHandled = true
+        cancelTouchHold()
         val previous = channels.getOrNull(selectedRow)?.id
         channels = items
         guide = data
@@ -138,6 +166,10 @@ class EpgGridView(context: Context) : View(context) {
 
     private fun notifyHighlight() {
         channels.getOrNull(selectedRow)?.let { channel ->
+            if (marqueeChannel != channel.id) {
+                marqueeChannel = channel.id
+                resetMarquee()
+            }
             val programme = activeCell(channel).programme
             contentDescription = "${channel.name}, ${programme?.title ?: "No programme information"}"
             onHighlight(channel, programme)
@@ -152,11 +184,13 @@ class EpgGridView(context: Context) : View(context) {
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        resetMarquee()
         ensureVisible()
     }
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
-        if (!gainFocus) cancelHold()
+        if (!gainFocus) { cancelHold(); cancelTouchHold() }
+        resetMarquee()
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         if (gainFocus) notifyHighlight()
         invalidate()
@@ -212,8 +246,10 @@ class EpgGridView(context: Context) : View(context) {
                 text(canvas, initials, logoBounds.left + context.dp(8), top + rowHeight * .58f, 13f, color, logoBounds.width() - context.dp(12))
             }
             }
-            text(canvas, (if (channel.id in favorites) "★ " else "") + channel.name,
-                context.dp(if (narrow) 6 else 107).toFloat(), top + rowHeight * .58f, if (narrow) 12f else 14f, color, labelWidth - context.dp(if (narrow) 12 else 115))
+            channelName(canvas, (if (channel.id in favorites) "★ " else "") + channel.name,
+                context.dp(if (narrow) 6 else 107).toFloat(), top + rowHeight * .58f,
+                if (narrow) 12f else 14f, color, labelWidth - context.dp(if (narrow) 12 else 115),
+                index == selectedRow && hasFocus() && isShown && hasWindowFocus())
             canvas.save()
             canvas.clipRect(labelWidth, headerHeight, width.toFloat(), height.toFloat())
             for (cell in cells(channel)) {
@@ -253,6 +289,27 @@ class EpgGridView(context: Context) : View(context) {
     }
 
     private fun xFor(time: Long): Float = labelWidth + (time - windowStart).toFloat() / windowDuration * programmeWidth
+
+    private fun channelName(canvas: Canvas, value: String, x: Float, y: Float,
+        size: Float, color: Int, max: Float, selected: Boolean) {
+        if (max <= 0) return
+        paint.textSize = context.dp(size).toFloat()
+        paint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        val overflow = paint.measureText(value) - max
+        if (!selected || overflow <= 0) {
+            text(canvas, value, x, y, size, color, max)
+            return
+        }
+        val travel = overflow / context.dp(30).toFloat() * 1000
+        val elapsed = (android.os.SystemClock.uptimeMillis() - marqueeStarted) % (travel.toLong() + 1800)
+        val offset = ((elapsed - 900).coerceAtLeast(0) / travel).coerceAtMost(1f) * overflow
+        paint.color = color
+        canvas.save()
+        canvas.clipRect(x, y + paint.fontMetrics.top, x + max, y + paint.fontMetrics.bottom)
+        canvas.drawText(value, x - offset, y, paint)
+        canvas.restore()
+        postInvalidateDelayed(32)
+    }
 
     private fun text(canvas: Canvas, value: String, x: Float, y: Float, size: Float, color: Int, max: Float) {
         if (max <= 0) return
@@ -338,6 +395,8 @@ class EpgGridView(context: Context) : View(context) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                cancelTouchHold()
+                touchHoldHandled = false
                 stoppedFling = !scroller.isFinished
                 scroller.abortAnimation()
                 velocity?.recycle()
@@ -347,6 +406,11 @@ class EpgGridView(context: Context) : View(context) {
                 touchStartX = event.x
                 lastTouchY = event.y
                 lastTouchX = event.x
+                val index = firstRow + ((event.y - headerHeight + rowOffset) / rowHeight).toInt()
+                if (!stoppedFling && event.y >= headerHeight && index in channels.indices) {
+                    touchChannel = channels[index]
+                    postDelayed(holdTouch, ViewConfiguration.getLongPressTimeout().toLong())
+                }
                 parent?.requestDisallowInterceptTouchEvent(true)
                 return true
             }
@@ -355,6 +419,7 @@ class EpgGridView(context: Context) : View(context) {
                 val dx = event.x - touchStartX
                 val dy = event.y - touchStartY
                 if (dragAxis == 0 && maxOf(abs(dx), abs(dy)) > touchConfig.scaledTouchSlop) {
+                    cancelTouchHold()
                     dragAxis = if (abs(dy) >= abs(dx)) 1 else 2
                 }
                 if (dragAxis == 1) scrollToPosition(scrollPosition + lastTouchY - event.y)
@@ -369,6 +434,7 @@ class EpgGridView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                cancelTouchHold()
                 velocity?.addMovement(event)
                 if (dragAxis == 1) {
                     velocity?.computeCurrentVelocity(1000, touchConfig.scaledMaximumFlingVelocity.toFloat())
@@ -377,7 +443,7 @@ class EpgGridView(context: Context) : View(context) {
                         scroller.fling(0, scrollPosition.toInt(), 0, speed.toInt(), 0, 0, 0, maxScroll.toInt())
                         postInvalidateOnAnimation()
                     }
-                } else if (dragAxis == 0 && !stoppedFling) {
+                } else if (dragAxis == 0 && !stoppedFling && !touchHoldHandled) {
                     val index = firstRow + ((event.y - headerHeight + rowOffset) / rowHeight).toInt()
                     if (event.y >= headerHeight && index in channels.indices) {
                         selectedRow = index
@@ -396,10 +462,17 @@ class EpgGridView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                cancelTouchHold()
+                touchHoldHandled = true
                 velocity?.recycle()
                 velocity = null
                 dragAxis = 0
                 parent?.requestDisallowInterceptTouchEvent(false)
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                cancelTouchHold()
+                touchHoldHandled = true
                 return true
             }
         }
@@ -410,6 +483,7 @@ class EpgGridView(context: Context) : View(context) {
 
     override fun onDetachedFromWindow() {
         cancelHold()
+        cancelTouchHold()
         scroller.abortAnimation()
         velocity?.recycle()
         velocity = null

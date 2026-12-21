@@ -188,7 +188,7 @@ class TvHomeScreen(
     private fun highlight(channel: Channel) {
         selected = channel
         val programme = guide.now(channel, System.currentTimeMillis())
-        banner?.image = { artwork?.programme(programme, channel) { banner.invalidate() }?.backdrop.orEmpty() }
+        banner?.image = { artwork?.channelBackdrop(channel) { banner.invalidate() }.orEmpty() }
         channelName.text = "Watch on  ${channel.name}"
         title.text = programme?.title ?: channel.name
         description.text = programme?.description?.takeIf { it.isNotBlank() }
@@ -247,8 +247,7 @@ class TvHomeScreen(
                 image = {
                     artwork.programme(programme, channel) {
                         invalidate()
-                        if (!userSelected && artwork.programme(programme, channel) {}.backdrop.isNotBlank() &&
-                            artwork.programme(selected?.let { guide.now(it, System.currentTimeMillis()) }, selected) {}.backdrop.isBlank()) {
+                        if (!userSelected && selected == null) {
                             highlight(channel)
                         }
                     }.let { it.backdrop.ifBlank { it.poster } }

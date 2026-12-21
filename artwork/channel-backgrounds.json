@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "channels": [
+    {
+      "names": ["CP24"],
+      "background": "https://bellmedia-images.imgix.net/lede/wp-content/uploads/2018/06/CP24-Election.jpg?w=1280&auto=format&q=75",
+      "source": "https://www.bellmedia.ca/the-lede/press/cp24-delivers-live-ontario-provincial-election-special/",
+      "description": "Archival 2018 CP24 studio publicity photograph, hosted by Bell Media. Not current programme artwork."
+    }
+  ]
+}
