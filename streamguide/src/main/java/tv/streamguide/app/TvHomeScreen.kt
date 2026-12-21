@@ -27,6 +27,8 @@ class TvHomeScreen(
     }
     fun setLastFrame(bitmap: Bitmap?) {
         if (bitmap == null) lastFrame.setImageDrawable(null) else lastFrame.setImageBitmap(bitmap)
+        defaultLogo.visibility = if (bitmap == null) VISIBLE else GONE
+        requestLayout()
     }
     var onSports: () -> Unit = {}
     var onGuide: () -> Unit = {}
@@ -44,6 +46,28 @@ class TvHomeScreen(
     private val content = LinearLayout(context)
     private val header = LinearLayout(context)
     private val details = LinearLayout(context)
+    private val defaultLogo = ImageView(context).apply {
+        setImageResource(R.drawable.xtremfinity_home)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        contentDescription = "Xtremfinity — Entertainment Without Limits"
+    }
+    private val hero = object : FrameLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = MeasureSpec.getSize(widthMeasureSpec)
+            val h = MeasureSpec.getSize(heightMeasureSpec)
+            val narrow = w < context.dp(568)
+            val branded = defaultLogo.visibility == VISIBLE
+            val logoHeight = if (narrow && branded) (h * .44f).toInt() else h
+            defaultLogo.layoutParams = LayoutParams(if (narrow) w else w / 2, logoHeight,
+                if (narrow) Gravity.TOP else Gravity.RIGHT or Gravity.CENTER_VERTICAL)
+            details.layoutParams = LayoutParams(if (branded && !narrow) w / 2 else w,
+                if (branded && narrow) h - logoHeight else h).apply {
+                topMargin = if (branded && narrow) logoHeight else 0
+            }
+            description.layoutParams.width = -1
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }
     private lateinit var shelfScroll: ScrollView
     private var channels = emptyList<Channel>()
     private var guide = Guide(emptyList())
@@ -55,8 +79,7 @@ class TvHomeScreen(
     private var section = "Home"
 
     init {
-        background = GradientDrawable(GradientDrawable.Orientation.BL_TR,
-            intArrayOf(Color.BLACK, Color.rgb(20, 41, 54), Color.rgb(39, 77, 98)))
+        setBackgroundColor(Color.BLACK)
         addView(backdrop, LayoutParams(-1, -1))
         addView(lastFrame, LayoutParams(-1, -1))
         addView(View(context).apply {
@@ -125,7 +148,9 @@ class TvHomeScreen(
         details.addView(description, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(4) })
         details.addView(time)
         details.addView(Space(context), LinearLayout.LayoutParams(1, 0, 1f))
-        content.addView(details, LinearLayout.LayoutParams(-1, 0, 1f))
+        hero.addView(details)
+        hero.addView(defaultLogo)
+        content.addView(hero, LinearLayout.LayoutParams(-1, 0, 1f))
         shelfScroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             addView(shelves)

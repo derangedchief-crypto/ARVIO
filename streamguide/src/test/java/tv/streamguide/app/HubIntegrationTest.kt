@@ -240,11 +240,17 @@ class HubIntegrationTest {
         val home = descendants(controller.view).filterIsInstance<TvHomeScreen>().single()
         val image = descendants(home).filterIsInstance<android.widget.ImageView>()
             .single { it.contentDescription == "Last watched channel" }
+        val logo = descendants(home).filterIsInstance<android.widget.ImageView>()
+            .single { it.contentDescription == "Xtremfinity — Entertainment Without Limits" }
+        assertEquals(View.VISIBLE, logo.visibility)
+        assertEquals(android.widget.ImageView.ScaleType.FIT_CENTER, logo.scaleType)
         val bitmap = android.graphics.Bitmap.createBitmap(960, 540, android.graphics.Bitmap.Config.ARGB_8888)
         home.setLastFrame(bitmap)
+        assertEquals(View.GONE, logo.visibility)
         assertSame(bitmap, (image.drawable as android.graphics.drawable.BitmapDrawable).bitmap)
         home.onGuide()
         assertNull(image.drawable)
+        assertEquals(View.VISIBLE, logo.visibility)
         home.setLastFrame(bitmap)
         val guide = descendants(controller.view).filterIsInstance<GuideScreen>().single()
         guide.grid.goToNow()

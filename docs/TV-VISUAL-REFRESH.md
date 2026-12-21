@@ -68,6 +68,11 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
+- Before a video frame is available, Home uses solid black with the full
+  Xtremfinity logo and tagline, fit without cropping beside TV details or above
+  phone details. The single 114 KB image is bundled; captured frames remain
+  RAM-only. A captured frame hides the logo, and clearing it restores the logo.
+
 - Home uses a temporary last-watched video frame, replacing the proposed remote
   channel-art catalogue. The player's TextureView captures up to 960×540 into RAM
   (about 2 MiB), with no file writes. A SurfaceView uses PixelCopy as a fallback,
