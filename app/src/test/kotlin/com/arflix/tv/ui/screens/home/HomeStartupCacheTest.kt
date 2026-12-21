@@ -8,6 +8,23 @@ import org.junit.Test
 
 class HomeStartupCacheTest {
     @Test
+    fun `disk restore replaces skeletons even when continue watching arrived first`() {
+        val cw = Category("continue_watching", "Continue Watching", listOf(MediaItem(1, "Watching")))
+        val loading = Category("trending_movies", "Trending", listOf(MediaItem(-1, "", isPlaceholder = true)))
+        val cached = loading.copy(items = listOf(MediaItem(2, "Cached movie")))
+        assertEquals(listOf(cw, cached), restoreHomeCategories(listOf(cw, loading), listOf(cached)))
+    }
+
+    @Test
+    fun `late disk restore preserves fresh rows and fills missing rows`() {
+        val fresh = Category("trending_movies", "Trending", listOf(MediaItem(2, "Fresh movie")))
+        val old = fresh.copy(items = listOf(MediaItem(1, "Old movie")))
+        val shows = Category("trending_shows", "Shows", listOf(MediaItem(3, "Cached show")))
+        assertEquals(listOf(fresh, shows), restoreHomeCategories(listOf(fresh), listOf(old, shows)))
+        assertEquals(listOf(old, shows), restoreHomeCategories(emptyList(), listOf(old, shows)))
+    }
+
+    @Test
     fun `cache keeps a compact first page for every populated category`() {
         val categories = listOf(
             Category(

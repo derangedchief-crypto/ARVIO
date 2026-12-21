@@ -68,6 +68,11 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
+- Hub Home startup restores cached categories even when Continue Watching or
+  placeholder rows arrive first. Fresh rows remain intact, and delayed skeleton
+  setup no longer overwrites a restored feed. Regression coverage exercises both
+  startup arrival orders.
+
 - Mobile guide review: categories move to a horizontal strip above full-width
   listings, with Search/Settings in its heading and no duplicate Categories row.
   Phone programme cells use a 30-minute window, two-line titles, and larger touch
