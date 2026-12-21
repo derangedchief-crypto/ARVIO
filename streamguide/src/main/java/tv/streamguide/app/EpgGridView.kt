@@ -280,6 +280,10 @@ class EpgGridView(context: Context) : View(context) {
             KeyEvent.KEYCODE_DPAD_DOWN -> selectedRow = (selectedRow + 1).coerceAtMost(channels.lastIndex)
             KeyEvent.KEYCODE_DPAD_LEFT -> {
                 val active = activeCell(channel)
+                if (active.start <= clock() && active.end > clock()) {
+                    onExitLeft()
+                    return true
+                }
                 if (active.start <= windowStart) {
                     if (windowStart <= Timeline.floor(clock())) { onExitLeft(); return true }
                     windowStart -= windowDuration

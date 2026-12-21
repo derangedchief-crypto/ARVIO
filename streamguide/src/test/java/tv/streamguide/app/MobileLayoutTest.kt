@@ -75,6 +75,13 @@ class MobileLayoutTest {
             assertTrue(category.isShown)
             category.performClick()
             assertEquals("CA: SPORTS", selected)
+            assertTrue(category.isShown)
+            val now = android.os.SystemClock.uptimeMillis()
+            listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP).forEach { action ->
+                val event = android.view.MotionEvent.obtain(now, now, action, 350f, 400f, 0)
+                screen.dispatchTouchEvent(event)
+                event.recycle()
+            }
             assertFalse(category.isShown)
             assertEquals(if (preview) View.VISIBLE else View.INVISIBLE, screen.previewSlot.visibility)
         }

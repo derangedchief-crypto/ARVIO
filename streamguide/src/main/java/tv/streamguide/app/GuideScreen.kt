@@ -63,7 +63,7 @@ class GuideScreen(
         content.setPadding(context.dp(30),context.dp(14),context.dp(30),context.dp(12))
         addView(content,LayoutParams(-1,-1))
         header.addView(heading,LinearLayout.LayoutParams(context.dp(230),-1))
-        header.addView(TvStyle.text(context,"Select Categories to filter channels",11f,TvStyle.muted).apply {
+        header.addView(TvStyle.text(context,"Left: Categories  •  Right: TV Guide",11f,TvStyle.muted).apply {
             gravity=Gravity.CENTER
         },LinearLayout.LayoutParams(0,-1,1f))
         header.addView(clock,LinearLayout.LayoutParams(-2,-1))
@@ -135,7 +135,8 @@ class GuideScreen(
     fun setGroups(names:List<String>) {
         groups.removeAllViews();groupButtons.clear()
         fun item(key:String,label:String,action:()->Unit) {
-            val button=TvStyle.button(context,label) { action(); closePanels() }.apply {
+            val button=TvStyle.button(context,label,action).apply {
+                setOnClickListener { action(); requestFocus() }
                 isFocusableInTouchMode = true
                 maxLines=1
                 ellipsize=android.text.TextUtils.TruncateAt.END
@@ -190,6 +191,13 @@ class GuideScreen(
     fun backFromPanels():Boolean {
         if(menu.visibility!=View.VISIBLE)return false
         closePanels();return true
+    }
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (menu.visibility == View.VISIBLE && event.x >= menu.right) {
+            if (event.action == android.view.MotionEvent.ACTION_UP) closePanels()
+            return true
+        }
+        return super.dispatchTouchEvent(event)
     }
     override fun dispatchKeyEvent(event:KeyEvent):Boolean {
         if(event.action==KeyEvent.ACTION_DOWN && menu.hasFocus()) {

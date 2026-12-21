@@ -226,7 +226,7 @@ class GuideUiTest {
         controller.pause().stop().destroy()
     }
 
-    @Test fun selectingCategoriesFiltersGuideAndReturnsFocusToListings() {
+    @Test fun selectingCategoriesKeepsSidebarOpenUntilRightReturnsToListings() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         val screen = GuideScreen(controller.get())
@@ -258,12 +258,14 @@ class GuideUiTest {
             category.requestFocus()
             category.performClick()
             size(screen, 1920, 1080)
-            assertFalse(category.isShown)
-            assertTrue(screen.grid.hasFocus())
+            assertTrue(category.isShown)
+            assertTrue(category.hasFocus())
             assertTrue(category.isSelected)
             assertTrue(screen.grid.width < 1920)
             assertEquals(channel to programmes[index], highlighted)
         }
+        screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+        screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT))
         size(screen, 1920, 1080)
         assertTrue(screen.grid.hasFocus())
         assertEquals(1920 - (60 * controller.get().resources.displayMetrics.density).toInt(), screen.grid.width)
