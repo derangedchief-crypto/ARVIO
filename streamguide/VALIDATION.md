@@ -1,5 +1,25 @@
 # StreamGuide integration
 
+## Build 483 — search and retained library
+
+Code commit: `cd6bb8b3`; version `2.0.142-beta` / code `483`.
+
+- Full-screen search based on the original TiviMate captures, with channel
+  cards, programme results, search history and host-provided voice search.
+  Exact on-device visual parity has not been established.
+- Account/profile-scoped channel and EPG metadata survives TV re-entry and
+  process restart. Fresh data is reused for 30 minutes; stale data is shown
+  before refresh. Channels are delivered before XMLTV completes.
+- Local verification passed: 36 StreamGuide tests, zero failures/errors,
+  `:streamguide:lintDebug` and `:app:compileSideloadDebugKotlin`.
+- Regression coverage includes cache persistence, credential rebinding,
+  account/profile isolation, offline stale data, search results/history,
+  Back from search, and two Left presses reaching the Home navigation rail.
+- Existing guide/control image assertions remain passing. Eight unchanged
+  implementation files remain covered by `UPSTREAM.sha256`.
+- Production-signed candidate workflow is pending. Physical-device playback,
+  voice recognition and real-provider re-entry timing remain unverified.
+
 ## Build 482 — Home and Back navigation
 
 Code commit: `d9507220`; version `2.0.141-beta` / code `482`.
