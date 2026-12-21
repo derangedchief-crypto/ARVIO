@@ -19,6 +19,7 @@ class TvHomeScreen(
     private val logos: LogoStore,
     brandLogo: android.graphics.drawable.Drawable? = null,
     private val artwork: TvArtwork? = null,
+    private val lineupExecutor: java.util.concurrent.Executor = java.util.concurrent.Executor { it.run() },
 ) : FrameLayout(context) {
     val backdrop = FrameLayout(context)
     private val lastFrame = ImageView(context).apply {
@@ -49,7 +50,7 @@ class TvHomeScreen(
     private val defaultLogo = ImageView(context).apply {
         setImageResource(R.drawable.xtremfinity_home)
         scaleType = ImageView.ScaleType.FIT_CENTER
-        contentDescription = "Xtremfinity — Entertainment Without Limits"
+        contentDescription = "ExFinity — Entertainment Without Limits"
     }
     private val hero = object : FrameLayout(context) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -76,6 +77,8 @@ class TvHomeScreen(
     private var selected: Channel? = null
     private var userSelected = false
     private val onNowChannels = OnNowChannels()
+    private var onNowItems = emptyList<Channel>()
+    private var lineupGeneration = 0
     private var section = "Home"
 
     init {
@@ -205,6 +208,20 @@ class TvHomeScreen(
         guide = listings
         favorites = saved.toSet()
         history = recent.toList()
+        val generation = ++lineupGeneration
+        val now = System.currentTimeMillis()
+        lineupExecutor.execute {
+            val selectedItems = onNowChannels.select(items, listings, now)
+            val apply = Runnable {
+                if (generation == lineupGeneration) {
+                    onNowItems = selectedItems
+                    renderShelves()
+                    if (!userSelected) selectedItems.firstOrNull()?.let(::highlight)
+                }
+            }
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) apply.run()
+            else post(apply)
+        }
         renderShelves()
         (selected?.let { old -> channels.firstOrNull { it.id == old.id && guide.now(it, System.currentTimeMillis()) != null } } ?: onNow().firstOrNull()
             ?: channels.firstOrNull())?.let(::highlight)
@@ -250,7 +267,7 @@ class TvHomeScreen(
     }
 
     private fun onNow(): List<Channel> =
-        onNowChannels.select(channels, guide, System.currentTimeMillis())
+        onNowItems
 
     private fun shelf(label: String, items: List<Channel>) {
         shelves.addView(TvStyle.text(context, label, 14f), LinearLayout.LayoutParams(-1, context.dp(26)))

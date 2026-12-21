@@ -68,6 +68,16 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
+- Mobile guide review: categories move to a horizontal strip above full-width
+  listings, with Search/Settings in its heading and no duplicate Categories row.
+  Phone programme cells use a 30-minute window, two-line titles, and larger touch
+  rows. Short landscape layouts prioritize the grid over the details panel.
+- Home's default artwork now uses the supplied ExFinity replacement (103 KB);
+  the logo-to-captured-frame behavior is unchanged.
+- The On Now scan runs on the controller worker rather than the UI thread,
+  with generation checks to discard outdated lineup results. This addresses the
+  startup ANR observed while capturing the mobile review.
+
 - Categories stays open by default while browsing. Right returns focus to listings
   without hiding the panel; touch input reaches both sections. The profile-scoped
   “Keep Categories sidebar open” setting restores collapsible behavior when off.

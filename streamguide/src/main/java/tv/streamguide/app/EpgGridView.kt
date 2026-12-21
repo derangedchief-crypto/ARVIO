@@ -50,10 +50,11 @@ class EpgGridView(context: Context) : View(context) {
     private val timeFormat = SimpleDateFormat("h:mm a", Locale.getDefault())
     private val dateFormat = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
     private val headerHeight get() = context.dp(30).toFloat()
-    private val narrow get() = width < context.dp(540)
-    private val rowHeight get() = context.dp(if (narrow) 52 else 39).toFloat()
+    var mobileLayout = false
+    private val narrow get() = mobileLayout || width < context.dp(540)
+    private val rowHeight get() = context.dp(if (narrow) { if (width > context.dp(540)) 52 else 64 } else 39).toFloat()
     private val labelWidth get() = if (narrow) width * .34f else minOf(context.dp(200).toFloat(), width * .25f)
-    private val windowDuration get() = if (narrow) Timeline.HALF_HOUR * 2 else Timeline.WINDOW
+    private val windowDuration get() = if (narrow) Timeline.HALF_HOUR else Timeline.WINDOW
     private val programmeWidth get() = (width - labelWidth).coerceAtLeast(1f)
     private val visibleRows get() = ((height - headerHeight) / rowHeight).toInt().coerceAtLeast(1)
     private var touchStartY = 0f
@@ -266,7 +267,23 @@ class EpgGridView(context: Context) : View(context) {
                 paint.color = TvStyle.line
                 canvas.drawLine(left, bottom, right, bottom, paint)
                 val titleColor = if (focused && hasFocus()) TvStyle.ink else if (cell.programme == null) TvStyle.muted else TvStyle.white
-                text(canvas, cell.programme?.title ?: "No information", left + context.dp(10), top + rowHeight * .58f, 13f,
+                val cellTitle = cell.programme?.title ?: "No information"
+                if (narrow) {
+                    val textLeft = maxOf(left, labelWidth) + context.dp(8)
+                    val textWidth = (minOf(right, width.toFloat()) - textLeft - context.dp(8)).toInt()
+                    if (textWidth > 0) {
+                        val titlePaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                            this.color = titleColor; textSize = context.dp(13).toFloat()
+                        }
+                        val layout = android.text.StaticLayout.Builder.obtain(cellTitle, 0, cellTitle.length, titlePaint, textWidth)
+                            .setMaxLines(2).setEllipsize(android.text.TextUtils.TruncateAt.END)
+                            .setIncludePad(false).build()
+                        canvas.save()
+                        canvas.translate(textLeft, top + (bottom - top - layout.height) / 2)
+                        layout.draw(canvas)
+                        canvas.restore()
+                    }
+                } else text(canvas, cellTitle, left + context.dp(10), top + rowHeight * .58f, 13f,
                     titleColor, right - left - context.dp(18))
             }
             canvas.restore()

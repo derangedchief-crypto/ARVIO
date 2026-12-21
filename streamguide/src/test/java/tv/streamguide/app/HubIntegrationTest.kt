@@ -241,7 +241,7 @@ class HubIntegrationTest {
         val image = descendants(home).filterIsInstance<android.widget.ImageView>()
             .single { it.contentDescription == "Last watched channel" }
         val logo = descendants(home).filterIsInstance<android.widget.ImageView>()
-            .single { it.contentDescription == "Xtremfinity — Entertainment Without Limits" }
+            .single { it.contentDescription == "ExFinity — Entertainment Without Limits" }
         assertEquals(View.VISIBLE, logo.visibility)
         assertEquals(android.widget.ImageView.ScaleType.FIT_CENTER, logo.scaleType)
         val bitmap = android.graphics.Bitmap.createBitmap(960, 540, android.graphics.Bitmap.Config.ARGB_8888)

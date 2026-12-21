@@ -28,7 +28,7 @@ class GuideScreen(
     var onHistory: () -> Unit = {}
     var onFullscreen: () -> Unit = {}
     val previewSlot = FrameLayout(context)
-    val grid = EpgGridView(context)
+    val grid = EpgGridView(context).apply { mobileLayout = mobileControls }
     val status = TvStyle.text(context, "", 11f, TvStyle.muted)
     private val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -125,16 +125,31 @@ class GuideScreen(
         menu.addView(TvStyle.text(context, "LIVE TV", 10f, TvStyle.accent, true).apply {
             letterSpacing = .18f
         }, LinearLayout.LayoutParams(-1, context.dp(24)))
-        menu.addView(menuTitle,LinearLayout.LayoutParams(-1,context.dp(48)))
+        if (mobileControls) {
+            menu.addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(menuTitle, LinearLayout.LayoutParams(0, -1, 1f))
+                addView(TvStyle.button(context, "⌕") { onSearch() }.apply {
+                    contentDescription = "Search categories and channels"
+                }, LinearLayout.LayoutParams(context.dp(48), -1))
+                addView(TvStyle.button(context, "⚙") { onSources() }.apply {
+                    contentDescription = "Guide settings"
+                }, LinearLayout.LayoutParams(context.dp(48), -1))
+            }, LinearLayout.LayoutParams(-1, context.dp(48)))
+        } else menu.addView(menuTitle,LinearLayout.LayoutParams(-1,context.dp(48)))
         menu.addView(menuRule(), LinearLayout.LayoutParams(-1, context.dp(1)).apply {
             bottomMargin = context.dp(12)
         })
         menuHome.background = menuRow()
         menu.addView(menuHome,LinearLayout.LayoutParams(-1,context.dp(38)))
-        menu.addView(ScrollView(context).apply {
+        val groupScroll: FrameLayout = if (mobileControls) HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(groups)
+        } else ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             addView(groups)
-        },LinearLayout.LayoutParams(-1,0,1f))
+        }
+        menu.addView(groupScroll,LinearLayout.LayoutParams(-1,0,1f))
         menu.addView(menuRule(), LinearLayout.LayoutParams(-1, context.dp(1)).apply {
             topMargin = context.dp(8); bottomMargin = context.dp(8)
         })
@@ -153,11 +168,13 @@ class GuideScreen(
     override fun onMeasure(widthMeasureSpec:Int,heightMeasureSpec:Int) {
         val width = View.MeasureSpec.getSize(widthMeasureSpec)
         val sidebarWidth = minOf(context.dp(280), (width * .4f).toInt())
-        val inset = if (menu.visibility == VISIBLE) sidebarWidth else 0
+        val mobilePanel = mobileControls && menu.visibility == VISIBLE
+        val inset = if (!mobileControls && menu.visibility == VISIBLE) sidebarWidth else 0
         (content.layoutParams as LayoutParams).leftMargin = inset
+        (content.layoutParams as LayoutParams).topMargin = if (mobilePanel) context.dp(124) else 0
         (previewSlot.layoutParams as LayoutParams).leftMargin = inset
         val availableWidth = width - inset
-        val narrow = availableWidth < context.dp(600)
+        val narrow = mobileControls || availableWidth < context.dp(600)
         val compact = availableWidth < context.dp(300)
         content.setPadding(context.dp(if (narrow) 8 else 30),context.dp(if (narrow) 8 else 14),context.dp(if (narrow) 8 else 30),context.dp(if (narrow) 8 else 12))
         heading.layoutParams = LinearLayout.LayoutParams(if (narrow) 0 else context.dp(230), -1, if (narrow) 1f else 0f)
@@ -169,12 +186,14 @@ class GuideScreen(
         searchButton.visibility = if (compact) GONE else VISIBLE
         settingsButton.visibility = if (compact) GONE else VISIBLE
         header.layoutParams.height = context.dp(if (narrow) 48 else 38)
+        header.visibility = if (mobilePanel) GONE else VISIBLE
         poster?.visibility = if (narrow) GONE else VISIBLE
         information.getChildAt(information.childCount - 2).visibility = if (narrow) GONE else VISIBLE
         information.getChildAt(information.childCount - 1).layoutParams.width = context.dp(if (narrow) 110 else 145)
         title.textSize = if (narrow) 16f else 20f
         description.textSize = if (narrow) 12f else 14f
-        menu.layoutParams.width = sidebarWidth - context.dp(6)
+        menu.layoutParams.width = if (mobileControls) width - context.dp(12) else sidebarWidth - context.dp(6)
+        menu.layoutParams.height = if (mobileControls) context.dp(112) else -1
         val menuPadding = context.dp(if (sidebarWidth < context.dp(200)) 8 else 18)
         menu.setPadding(menuPadding, context.dp(12), menuPadding, context.dp(12))
         menuTitle.textSize = if (sidebarWidth < context.dp(200)) 16f else 20f
@@ -183,11 +202,31 @@ class GuideScreen(
         groupButtons.values.forEach {
             it.textSize = if (mobileControls) 14f else 16f
             it.maxLines = if (mobileControls) 2 else 1
-            it.layoutParams.height = context.dp(if (mobileControls) 56 else 44)
+            it.layoutParams.height = context.dp(if (mobileControls) 48 else 44)
             it.setPadding(context.dp(12), 0, context.dp(8), 0)
+            it.layoutParams.width = if (mobileControls) context.dp(136) else -1
+            (it.layoutParams as LinearLayout.LayoutParams).rightMargin = if (mobileControls) context.dp(6) else 0
         }
-        information.visibility = if (compact) GONE else VISIBLE
-        information.layoutParams.height=(View.MeasureSpec.getSize(heightMeasureSpec)*.24f).toInt().coerceAtLeast(context.dp(92))
+        if (mobileControls) {
+            menu.setPadding(context.dp(12), context.dp(6), context.dp(12), context.dp(6))
+            menuTitle.text = "Categories  ›"
+            menuTitle.textSize = 13f
+            menuTitle.layoutParams.height = -1
+            menu.getChildAt(0).visibility = GONE
+            menuHome.visibility = GONE
+            menu.getChildAt(2).visibility = GONE
+            menu.getChildAt(menu.childCount - 2).visibility = GONE
+            menu.getChildAt(menu.childCount - 1).visibility = GONE
+            groups.orientation = LinearLayout.HORIZONTAL
+            groups.isBaselineAligned = false
+            for (i in 0 until groups.childCount) {
+                if (groups.getChildAt(i) !is Button) groups.getChildAt(i).visibility = GONE
+            }
+        }
+        information.visibility = if (compact || (mobileControls &&
+            View.MeasureSpec.getSize(heightMeasureSpec) < context.dp(440))) GONE else VISIBLE
+        information.layoutParams.height=if (mobileControls) context.dp(112) else
+            (View.MeasureSpec.getSize(heightMeasureSpec)*.24f).toInt().coerceAtLeast(context.dp(92))
         super.onMeasure(widthMeasureSpec,heightMeasureSpec)
     }
     private fun menuRule() = View(context).apply {
@@ -290,7 +329,8 @@ class GuideScreen(
         closePanels();return true
     }
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        if (!keepCategoriesOpen && menu.visibility == View.VISIBLE && event.x >= menu.right) {
+        if (!keepCategoriesOpen && menu.visibility == View.VISIBLE &&
+            (if (mobileControls) event.y >= menu.bottom else event.x >= menu.right)) {
             if (event.action == android.view.MotionEvent.ACTION_UP) closePanels()
             return true
         }

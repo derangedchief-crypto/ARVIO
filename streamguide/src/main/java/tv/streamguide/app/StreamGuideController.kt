@@ -190,7 +190,7 @@ class StreamGuideController(
         }
         screen.previewSlot.addView(video, 0, FrameLayout.LayoutParams(-1, -1))
         root.addView(screen, FrameLayout.LayoutParams(-1, -1))
-        tvHome = TvHomeScreen(this, logos, brandLogo, artwork).apply {
+        tvHome = TvHomeScreen(this, logos, brandLogo, artwork, executor).apply {
             onSports = ::showSports
             onHub = ::returnToHub
             onGuide = ::showTvGuide

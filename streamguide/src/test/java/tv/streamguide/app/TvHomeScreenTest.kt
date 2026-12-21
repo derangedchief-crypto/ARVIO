@@ -19,6 +19,33 @@ import java.io.File
 @Config(sdk = [35], qualifiers = "land-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TvHomeScreenTest {
+    @Test fun largeOnNowSelectionIsQueuedAndStaleResultsCannotReplaceNewLineup() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val logos = LogoStore()
+        val tasks = java.util.ArrayDeque<Runnable>()
+        val home = TvHomeScreen(activity.get(), logos,
+            lineupExecutor = java.util.concurrent.Executor { tasks.add(it) })
+        activity.get().setContentView(home)
+        val now = System.currentTimeMillis()
+        val channel = Channel("CA | CP24", "https://example.test/cp24", group = "CA NEWS", tvgId = "cp24")
+        val lineup = List(30000) { Channel("Other $it", "https://example.test/$it") } + channel
+        val guide = Guide(listOf(Programme("cp24", "Live news", now - 60000, now + 3600000)))
+        fun descendants(view: View): List<View> = listOf(view) +
+            if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
+        home.submit(lineup, guide, emptySet(), emptyList())
+        assertEquals(1, tasks.size)
+        assertFalse(descendants(home).any { it.contentDescription == "CA | CP24, Live news" })
+        tasks.remove().run()
+        assertTrue(descendants(home).any { it.contentDescription == "CA | CP24, Live news" })
+        home.submit(lineup, guide, emptySet(), emptyList())
+        home.submit(emptyList(), Guide(emptyList()), emptySet(), emptyList())
+        tasks.remove().run()
+        tasks.remove().run()
+        assertFalse(descendants(home).any { it.contentDescription == "CA | CP24, Live news" })
+        logos.close()
+        activity.pause().stop().destroy()
+    }
+
     @Test fun shelvesNavigateAndRenderAtTvAndPhoneSizes() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         val logos = LogoStore()

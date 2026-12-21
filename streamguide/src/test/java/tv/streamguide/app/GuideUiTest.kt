@@ -271,13 +271,13 @@ class GuideUiTest {
         assertTrue(menu.isShown)
         assertTrue(menu.performClick())
         size(screen, 1280, 720)
-        val settings = descendants(screen).first { it.contentDescription == "Settings and sources" }
+        val settings = descendants(screen).first { it.contentDescription == "Guide settings" }
         assertTrue(settings.isShown)
-        assertTrue(menu.isShown)
-        menu.performClick()
+        assertFalse(menu.isShown)
+        screen.backFromPanels()
         size(screen, 1280, 720)
-        assertTrue(settings.isShown)
-        assertEquals(1280 - (60 * activity.resources.displayMetrics.density).toInt(), screen.grid.width)
+        assertTrue(descendants(screen).first { it.contentDescription == "Settings and sources" }.isShown)
+        assertEquals(1280 - (16 * activity.resources.displayMetrics.density).toInt(), screen.grid.width)
         controller.pause().stop().destroy()
     }
 
