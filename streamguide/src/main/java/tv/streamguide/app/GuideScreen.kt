@@ -13,6 +13,7 @@ import java.util.Date
 import java.util.Locale
 
 class GuideScreen(context: Context) : LinearLayout(context) {
+    var onHome: () -> Unit = {}
     var onSources: () -> Unit = {}
     var onSearch: () -> Unit = {}
     var onGroup: (String?) -> Unit = {}
@@ -67,6 +68,7 @@ class GuideScreen(context: Context) : LinearLayout(context) {
             rail.addView(button, LayoutParams(-1, context.dp(46)).apply { bottomMargin = context.dp(5) })
             return button
         }
+        railButton("⌂", "Home — return to Hub") { onHome() }
         railButton("⌕", "Search channels") { onSearch() }
         railButton("▣", "TV guide") { grid.requestFocus(); grid.goToNow() }.isSelected = true
         railButton("☆", "Favorites") { onFavorites() }

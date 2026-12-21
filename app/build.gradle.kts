@@ -31,8 +31,8 @@ val brandProperties = brandDirectory?.let { directory ->
 }
 val brandId = brandProperties?.getProperty("brand_id") ?: ""
 val brandName = brandProperties?.getProperty("brand_name") ?: "Extreme TV"
-val platformVersionName = "2.0.140"
-val platformVersionCode = 481
+val platformVersionName = "2.0.141"
+val platformVersionCode = 482
 val brandRevision = brandProperties?.getProperty("brand_version")?.toIntOrNull() ?: 0
 if (brandDirectory != null) {
     require(brandId.matches(Regex("[a-f0-9]{32}"))) { "Invalid brand identity" }
@@ -62,8 +62,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // Keep literals for the existing centrally signed publication workflows.
-        versionCode = 481
-        versionName = "2.0.140"
+        versionCode = 482
+        versionName = "2.0.141"
         if (brandDirectory != null) {
             versionCode = (platformVersionCode.toLong()*100000L+brandRevision).toInt()
             versionName = platformVersionName + "." + brandRevision

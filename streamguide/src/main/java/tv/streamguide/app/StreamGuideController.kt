@@ -68,14 +68,7 @@ class StreamGuideController(
     private var filter = "all"
     private var searchQuery = ""
     private var fullscreen = false
-    private var guideBackHeld = false
-    private var returnedToPlayer = false
-    private val returnToPlayer = Runnable {
-        if (guideBackHeld && !fullscreen && playingChannel != null) {
-            returnedToPlayer = true
-            enterFullscreen()
-        }
-    }
+    private var backPressed = false
     private var busy = false
     private var resumePlayback = false
     private var playbackState = "Ready"
@@ -141,6 +134,7 @@ class StreamGuideController(
             keepScreenOn = true
         }
         screen = GuideScreen(this)
+        screen.onHome = ::returnToHub
         screen.onSources = ::showSources
         screen.onSearch = ::showSearch
         screen.onGroup = { name -> group = name; filter = "all"; searchQuery = ""; filterChannels() }
@@ -460,29 +454,26 @@ class StreamGuideController(
         if (destroyed) return
         if (fullscreen) { exitFullscreen(); return }
         if (screen.backFromPanels()) return
-        track(AlertDialog.Builder(this).setTitle("Leave StreamGuide?")
-            .setNegativeButton("Keep watching", null).setPositiveButton("Exit") { _, _ -> onExit() }.create()).show()
+        returnToHub()
+    }
+
+    private fun returnToHub() {
+        if (destroyed) return
+        close()
+        onExit()
     }
 
     private fun handleKeyEvent(event: KeyEvent): Boolean {
-        if (account == null) return false
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
-                !fullscreen && playingChannel != null) {
-                guideBackHeld = true
-                returnedToPlayer = false
-                handler.postDelayed(returnToPlayer, android.view.ViewConfiguration.getLongPressTimeout().toLong())
-                return true
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) backPressed = true
+            if (event.action == KeyEvent.ACTION_UP) {
+                val handledPress = backPressed
+                backPressed = false
+                if (handledPress && !event.isCanceled) onBackPressed()
             }
-            if (guideBackHeld) {
-                if (event.action == KeyEvent.ACTION_UP) {
-                    handler.removeCallbacks(returnToPlayer)
-                    guideBackHeld = false
-                    if (!returnedToPlayer && !event.isCanceled) onBackPressed()
-                }
-                return true
-            }
+            return true
         }
+        if (account == null) return false
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MENU -> { showChannelOptions(); return true }
@@ -512,8 +503,7 @@ class StreamGuideController(
 
     fun onStop() {
         if (destroyed) return
-        handler.removeCallbacks(returnToPlayer)
-        guideBackHeld = false
+        backPressed = false
         resumePlayback = player.playWhenReady
         player.pause()
     }

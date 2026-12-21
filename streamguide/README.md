@@ -26,8 +26,15 @@ StreamGuide code.
   or credential copy is stored. Revocation and account rebinding stop playback.
 - Preferences are scoped by Hub profile and account. The standalone migration
   that deleted generic cache filenames is removed.
-- Back/Exit returns to Hub Home. The original settings panel is preserved;
+- Home in the existing left navigation rail returns directly to Hub. On phones,
+  the existing Menu button opens the same rail.
+  Back closes fullscreen or open navigation panels first, then returns directly
+  from the guide to Hub, without an exit/keep-watching prompt. Holding Back no
+  longer sends the user into fullscreen. The original settings panel is preserved;
   Sign out clears Hub's primary activation and returns to its activation gate.
+- `GuideScreen.kt` has the requested Home controls added; the guide grid and
+  EPG implementation remain unchanged. `UPSTREAM.sha256` covers the nine
+  unchanged implementation files.
 - The TV viewport is immersive landscape on phones as in StreamGuide, without
   Hub's mobile bottom bar; leaving restores Hub's requested orientation.
 - Media3 is aligned with Hub's version so both VOD and live TV share one set of

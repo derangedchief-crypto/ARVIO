@@ -119,6 +119,83 @@ class HubIntegrationTest {
         activity.pause().stop().destroy()
     }
 
+    @Test fun homeInLeftMenuReturnsToHubAndReleasesPlayerWithoutConfirmation() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        shadowOf(activity.get().packageManager).setSystemFeature("android.hardware.touchscreen", true)
+        var exits = 0
+        val controller = StreamGuideController(
+            activity.get(), credentials, "home", { true }, { exits++ }, {},
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+        )
+        activity.get().setContentView(controller.view)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val menu = descendants(controller.view).single {
+            it.contentDescription == "Open or close navigation menu"
+        }
+        val home = descendants(controller.view).single {
+            it.contentDescription == "Home — return to Hub"
+        }
+        assertFalse(home.isShown)
+        menu.performClick()
+        assertTrue(home.isShown)
+        val playerView = descendants(controller.view).filterIsInstance<PlayerView>().single()
+        home.performClick()
+        assertEquals(1, exits)
+        assertNull(playerView.player)
+        assertNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())
+        controller.onBackPressed()
+        assertEquals(1, exits)
+        activity.pause().stop().destroy()
+    }
+
+    @Test fun backClosesPanelsThenReturnsDirectlyToHubWithoutDialog() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        var exits = 0
+        val controller = StreamGuideController(
+            activity.get(), credentials, "back", { true }, { exits++ }, {},
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+        )
+        activity.get().setContentView(controller.view)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val screen = descendants(controller.view).filterIsInstance<GuideScreen>().single()
+        screen.showGroups()
+        controller.onBackPressed()
+        assertEquals(0, exits)
+        // An orphan release must not navigate away.
+        controller.view.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK))
+        assertEquals(0, exits)
+        controller.view.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_BACK))
+        controller.view.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK))
+        assertEquals(1, exits)
+        assertNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())
+        activity.pause().stop().destroy()
+    }
+
+    @Test fun backFromFullscreenReturnsToGuideBeforeHub() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        var exits = 0
+        val controller = StreamGuideController(
+            activity.get(), credentials, "fullscreen-back", { true }, { exits++ }, {},
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+        )
+        activity.get().setContentView(controller.view)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val screen = descendants(controller.view).filterIsInstance<GuideScreen>().single()
+        val playerView = descendants(controller.view).filterIsInstance<PlayerView>().single()
+        // A queued item is enough to exercise presentation; no network playback.
+        playerView.player!!.setMediaItem(androidx.media3.common.MediaItem.fromUri("https://example.test/fixture.ts"))
+        screen.onFullscreen()
+        assertEquals(View.GONE, screen.visibility)
+        controller.onBackPressed()
+        assertEquals(View.VISIBLE, screen.visibility)
+        assertEquals(0, exits)
+        controller.onBackPressed()
+        assertEquals(1, exits)
+        assertNull(playerView.player)
+        assertNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())
+        activity.pause().stop().destroy()
+    }
+
     private fun descendants(view: View): Sequence<View> = sequence {
         yield(view)
         if (view is ViewGroup) for (i in 0 until view.childCount) yieldAll(descendants(view.getChildAt(i)))
