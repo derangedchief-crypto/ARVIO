@@ -127,7 +127,7 @@ class HubIntegrationTest {
         assertEquals(View.VISIBLE, screen.previewSlot.visibility)
         assertEquals(media, player.currentMediaItem)
         assertTrue(player.playWhenReady)
-        descendants(screen).single { it.contentDescription == "Open channel categories" }.performClick()
+        screen.grid.onExitLeft()
         descendants(screen).filterIsInstance<android.widget.Button>().single { it.text == "News" }.performClick()
         assertEquals(media, player.currentMediaItem)
         assertTrue(player.playWhenReady)

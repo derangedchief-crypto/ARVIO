@@ -37,6 +37,12 @@ class TvHomeScreenTest {
             if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
         descendants(home).filterIsInstance<Button>().first { it.text == "TV Guide" }.performClick()
         assertTrue(openedGuide)
+        var returnedToHub = false
+        home.onHub = { returnedToHub = true }
+        val tabs = descendants(home).filterIsInstance<Button>()
+        assertTrue(tabs.indexOfFirst { it.text == "Hub" } < tabs.indexOfFirst { it.text == "Home" })
+        tabs.first { it.text == "Hub" }.performClick()
+        assertTrue(returnedToHub)
         descendants(home).first { it.contentDescription?.startsWith("${channels.first().name},") == true }.performClick()
         assertEquals(channels.first(), watched)
         descendants(home).filterIsInstance<Button>().first { it.text == "Library" }.performClick()

@@ -15,7 +15,7 @@ import java.util.Locale
 /** X1 TV Listings layout: full-width grid over video, programme information below. */
 class GuideScreen(
     context: Context,
-    @Suppress("UNUSED_PARAMETER") mobileControls: Boolean = false,
+    private val mobileControls: Boolean = false,
     brandLogo: android.graphics.drawable.Drawable? = null,
     private val artwork: TvArtwork? = null,
 ) : FrameLayout(context) {
@@ -32,9 +32,18 @@ class GuideScreen(
     private val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private val heading = TvStyle.button(context, "☰ Categories · All Channels") { showGroups() }.apply {
-        contentDescription = "Open channel categories"
-        background = TvStyle.focusBackground(context, TvStyle.playing)
-        setOnClickListener { if (menu.visibility == View.VISIBLE) closePanels() else showGroups() }
+        if (mobileControls) {
+            contentDescription = "Open channel categories"
+            background = TvStyle.focusBackground(context, TvStyle.playing)
+            setOnClickListener { if (menu.visibility == View.VISIBLE) closePanels() else showGroups() }
+        } else {
+            text = "Guide / All Channels"
+            contentDescription = "TV guide"
+            setOnClickListener(null)
+            isClickable = false
+            isFocusable = false
+            background = null
+        }
     }
     private val clock = TvStyle.text(context, "", 12f)
     private val information = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -108,7 +117,7 @@ class GuideScreen(
         menu.addView(TvStyle.button(context,"Done") { closePanels() },LinearLayout.LayoutParams(-1,context.dp(38)))
         addView(menu,LayoutParams(context.dp(300),-1,Gravity.START))
         grid.onExitLeft={showGroups()}
-        grid.onExitUp={heading.requestFocus()}
+        grid.onExitUp={if (mobileControls) heading.requestFocus() else showGroups()}
         setGroups(emptyList())
         refreshClock()
     }
@@ -158,8 +167,8 @@ class GuideScreen(
     }
     fun setFilter(key:String,label:String,count:Int) {
         activeGroup=key
-        heading.text="☰ Categories · ${if(key=="all")"All Channels" else label}"
-        heading.contentDescription="Open channel categories"
+        heading.text="${if (mobileControls) "☰ Categories · " else "Guide / "}${if(key=="all")"All Channels" else label}"
+        heading.contentDescription=if (mobileControls) "Open channel categories" else "TV guide"
         groupButtons.forEach { (id,view)->view.isSelected=id==key }
     }
     fun showProgramme(channel:Channel,programme:Programme?,saved:Boolean,now:Long=System.currentTimeMillis()) {

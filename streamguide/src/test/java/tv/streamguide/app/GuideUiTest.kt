@@ -100,7 +100,8 @@ class GuideUiTest {
         fun descendants(view: View): List<View> = listOf(view) +
             if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
         val views = descendants(screen)
-        assertEquals(1, views.count { it.contentDescription == "Open channel categories" })
+        assertEquals(0, views.count { it.contentDescription == "Open channel categories" })
+        assertFalse(views.single { it.contentDescription == "TV guide" }.isFocusable)
         assertEquals(1, views.count { it.contentDescription == "Search channels" })
         assertFalse(views.filterIsInstance<android.widget.TextView>().any { it.text == "StreamGuide" || it.text == "Search" })
         val branding = views.filterIsInstance<android.widget.ImageView>().filter { it.contentDescription == "Extreme Hub" }
@@ -181,7 +182,7 @@ class GuideUiTest {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val activity = controller.get()
         Shadows.shadowOf(activity.packageManager).setSystemFeature("android.hardware.touchscreen", true)
-        val screen = GuideScreen(activity)
+        val screen = GuideScreen(activity, mobileControls = true)
         activity.setContentView(screen)
         size(screen, 1280, 720)
         fun descendants(view: View): List<View> = listOf(view) +

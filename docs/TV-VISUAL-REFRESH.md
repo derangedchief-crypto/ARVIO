@@ -68,11 +68,15 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
-- The guide header now exposes a persistent, highlighted **Categories** button
+- TV Home navigation begins with **Hub**, which returns to the main Hub and
+  releases TV playback. Initial remote focus stays on Home; Left reaches Hub.
+
+- On mobile, the guide header exposes a persistent, highlighted **Categories** button
   instead of hiding category access behind the guide title. It works with touch
   or remote selection, with or without video behind the guide. Selecting a
   category updates the filtered list while keeping the sidebar open and focused.
   Right returns to the guide; on phones, tap the guide area or Done to close it.
+  TVs show a plain guide title and open the sidebar with Left instead.
 
 - `Build Test APK` now builds the signed `sideloadInternalTest` variant with
   repository secrets (TMDB, Cloud Stream, cloud account configuration, signing).

@@ -89,6 +89,7 @@ class TvHomeScreen(
                 isSelected = label == "Home"
             }, LinearLayout.LayoutParams(-2, context.dp(36)))
         }
+        tab("Hub", "Return to Hub") { onHub() }
         tab("Home") { section = "Home"; renderShelves(); selectTab("Home") }
         tab("TV Guide") { onGuide() }
         tab("Library") { section = "Library"; renderShelves(); selectTab("Library") }
@@ -177,7 +178,7 @@ class TvHomeScreen(
             ?: channels.firstOrNull())?.let(::highlight)
     }
 
-    fun focusNavigation() { nav.getChildAt(0).requestFocus() }
+    fun focusNavigation() { nav.getChildAt(1).requestFocus() }
 
     fun refreshClock() {
         clock.text = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
