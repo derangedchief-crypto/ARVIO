@@ -17,7 +17,10 @@ Code commit: `cd6bb8b3`; version `2.0.142-beta` / code `483`.
   Back from search, and two Left presses reaching the Home navigation rail.
 - Existing guide/control image assertions remain passing. Eight unchanged
   implementation files remain covered by `UPSTREAM.sha256`.
-- Production-signed candidate workflow is pending. Physical-device playback,
+- Production-signed candidate workflow passed, including the four activation
+  tests and optimized APK packaging:
+  https://github.com/derangedchief-crypto/ARVIO/actions/runs/50812221422
+  No release or customer feed was published. Physical-device playback,
   voice recognition and real-provider re-entry timing remain unverified.
 
 ## Build 482 — Home and Back navigation
