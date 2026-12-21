@@ -27,4 +27,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "ARVIO"
 include(":app")
+include(":streamguide")
 include(":benchmark")

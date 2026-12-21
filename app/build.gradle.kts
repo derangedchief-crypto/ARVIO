@@ -31,8 +31,8 @@ val brandProperties = brandDirectory?.let { directory ->
 }
 val brandId = brandProperties?.getProperty("brand_id") ?: ""
 val brandName = brandProperties?.getProperty("brand_name") ?: "Extreme TV"
-val platformVersionName = "2.0.137"
-val platformVersionCode = 453
+val platformVersionName = "2.0.140"
+val platformVersionCode = 481
 val brandRevision = brandProperties?.getProperty("brand_version")?.toIntOrNull() ?: 0
 if (brandDirectory != null) {
     require(brandId.matches(Regex("[a-f0-9]{32}"))) { "Invalid brand identity" }
@@ -62,8 +62,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // Keep literals for the existing centrally signed publication workflows.
-        versionCode = 453
-        versionName = "2.0.137"
+        versionCode = 481
+        versionName = "2.0.140"
         if (brandDirectory != null) {
             versionCode = (platformVersionCode.toLong()*100000L+brandRevision).toInt()
             versionName = platformVersionName + "." + brandRevision
@@ -210,6 +210,7 @@ android {
         // can be tested alongside the Play Store installation.
         create("staging") {
             initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
             applicationIdSuffix = ".beta"
             versionNameSuffix = "-beta"
             val releaseSigningConfig = signingConfigs.findByName("release")
@@ -236,6 +237,7 @@ android {
         // instead of overwriting it. See publish-testing-apk.yml.
         create("internalTest") {
             initWith(getByName("staging"))
+            matchingFallbacks += listOf("release")
             applicationIdSuffix = ".test"
             versionNameSuffix = "-test"
             // Staging-test APKs use their own rolling prerelease. The customer
@@ -378,6 +380,7 @@ configurations.all {
 }
 
 dependencies {
+    implementation(project(":streamguide"))
     // Discord Partner SDK is licensed separately and intentionally not committed.
     if (hasDiscordSdk) {
         implementation(files(discordSdkAar))
@@ -393,7 +396,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-cast-framework:22.2.0")
 
     // Core library desugaring for Java 8+ APIs
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
     // Nullness annotations used by the vendored media3 Matroska extractor (src/main/dvmkv-java).
     compileOnly("org.checkerframework:checker-qual:3.43.0")

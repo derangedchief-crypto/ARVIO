@@ -126,12 +126,23 @@ class PrimaryAccessRepository @Inject constructor(@ApplicationContext context:Co
         }catch(e:Throwable){activationPending=false;publish();throw e}
     }
     fun finishActivation(){activationPending=false;if(!primaryAllowed())primaryMessage="The primary verification expired during sign-in. Retry or renew the activation line.";publish()}
+    /** Explicit account sign-out must not be undone by legacy playlist recovery. */
+    suspend fun signOut()=mutex.withLock {
+        vault.signOut()
+        anchor=null;primary=null;extras=null;extrasGraceEligible=false
+        primaryUrls.clear();bindingRevision++
+        initialized=true;initialValidationPending=false;activationPending=false
+        accountInactive=false;recoveryRequired=true
+        primaryMessage="Signed out. Enter your activation code to continue."
+        publish()
+    }
     suspend fun refresh()=mutex.withLock {
         if(activationPending)return@withLock
         if(!initialized){
             try {
                 val existing=vault.load()
-                if(existing!=null){anchor=existing;recoveryRequired=false;initialized=true}
+                if(vault.isSignedOut()){recoveryRequired=true;initialized=true}
+                else if(existing!=null){anchor=existing;recoveryRequired=false;initialized=true}
                 else when(val recovered=legacyRecovery.recover()){
                     LegacyRecovery.Fresh->{recoveryRequired=false;initialized=true}
                     LegacyRecovery.Unresolved->{recoveryRequired=true}

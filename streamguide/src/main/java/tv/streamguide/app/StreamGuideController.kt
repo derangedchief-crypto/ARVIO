@@ -1,0 +1,558 @@
+package tv.streamguide.app
+
+import android.content.Context
+import android.view.ContextThemeWrapper
+import android.app.AlertDialog
+import android.app.Dialog
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.*
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.PlayerView
+import tv.streamguide.app.TvStyle.dp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+/**
+ * StreamGuide's screen, owned by Hub's TV route. No Activity, Application,
+ * classloader or second login: the host supplies its verified activation.
+ */
+class StreamGuideController(
+    context: Context,
+    private val credentials: ProviderCredentials,
+    preferenceScope: String,
+    private val authorized: (String?) -> Boolean,
+    private val onExit: () -> Unit,
+    private val onSignOut: () -> Unit,
+    private val onFullscreenChanged: (Boolean) -> Unit = {},
+    private val initialStreamUrl: String? = null,
+    private val providerClient: XtreamClient = XtreamClient(),
+    private val executor: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor(),
+) : ContextThemeWrapper(context, R.style.AppTheme) {
+    private val handler = Handler(Looper.getMainLooper())
+    private val logos = LogoStore()
+    private lateinit var repository: Repository
+    private lateinit var root: FrameLayout
+    private lateinit var screen: GuideScreen
+    private lateinit var video: PlayerView
+    private lateinit var overlay: PlaybackOverlay
+    private lateinit var player: ExoPlayer
+    private var destroyed = false
+    private val dialogs = mutableSetOf<Dialog>()
+    val view: View get() = root
+    private var account: ProviderAccount? = null
+    private var channels = emptyList<Channel>()
+    private var visibleChannels = emptyList<Channel>()
+    private var guide = Guide(emptyList())
+    private var favorites = mutableSetOf<String>()
+    private var playingChannel: Channel? = null
+    private var highlightedChannel: Channel? = null
+    private var highlightedProgramme: Programme? = null
+    private var group: String? = null
+    private var filter = "all"
+    private var searchQuery = ""
+    private var fullscreen = false
+    private var guideBackHeld = false
+    private var returnedToPlayer = false
+    private val returnToPlayer = Runnable {
+        if (guideBackHeld && !fullscreen && playingChannel != null) {
+            returnedToPlayer = true
+            enterFullscreen()
+        }
+    }
+    private var busy = false
+    private var resumePlayback = false
+    private var playbackState = "Ready"
+    private val hideControls = Runnable {
+        if (fullscreen) { overlay.visibility = View.GONE; video.requestFocus() }
+    }
+    private val tick = object : Runnable {
+        override fun run() {
+            screen.refreshClock()
+            refreshDetails()
+            updateOverlay()
+            handler.postDelayed(this, 30000)
+        }
+    }
+
+    init {
+        repository = Repository(this, preferenceScope, providerClient)
+        favorites = repository.favorites()
+        val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+        // Goldfish's host decoder mis-scales resolution changes. Real TVs retain their hardware decoder.
+        if (android.os.Build.HARDWARE in listOf("ranchu", "goldfish")) {
+            renderers.setMediaCodecSelector { mime, secure, tunneled ->
+                MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneled).sortedBy {
+                    if (it.name.startsWith("c2.android.") || it.name.startsWith("OMX.google.")) 0 else 1
+                }
+            }
+        }
+        player = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(
+            DefaultMediaSourceFactory(this).setDataSourceFactory(
+                DefaultHttpDataSource.Factory().setUserAgent("StreamGuide/0.2")
+                    .setConnectTimeoutMs(15000).setReadTimeoutMs(20000).setAllowCrossProtocolRedirects(true),
+            ),
+        ).build()
+        createUi()
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                playbackState = when (state) {
+                    Player.STATE_BUFFERING -> "Connecting…"
+                    Player.STATE_READY -> if (player.playWhenReady) "Live playback" else "Paused"
+                    Player.STATE_ENDED -> "Stream ended. Select the channel to reconnect."
+                    else -> "Ready"
+                }
+                if (!busy && playingChannel != null) screen.status.text = playbackState
+                updateOverlay()
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { updateOverlay() }
+            override fun onPlayerError(error: PlaybackException) {
+                playbackState = "Playback failed (${error.errorCodeName}). Select the channel to retry."
+                screen.status.text = playbackState
+                if (fullscreen) showControls()
+            }
+        })
+        handler.post(tick)
+        signIn(credentials)
+    }
+
+    private fun createUi() {
+        root = object : FrameLayout(this) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+                handleKeyEvent(event) || super.dispatchKeyEvent(event)
+        }.apply {
+            setBackgroundColor(Color.BLACK)
+            keepScreenOn = true
+        }
+        screen = GuideScreen(this)
+        screen.onSources = ::showSources
+        screen.onSearch = ::showSearch
+        screen.onGroup = { name -> group = name; filter = "all"; searchQuery = ""; filterChannels() }
+        screen.onFavorites = { group = null; filter = "favorites"; searchQuery = ""; filterChannels() }
+        screen.onHistory = { group = null; filter = "history"; searchQuery = ""; filterChannels() }
+        screen.onFullscreen = ::enterFullscreen
+        screen.grid.logos = logos
+        screen.grid.onHighlight = { channel, programme ->
+            highlightedChannel = channel
+            highlightedProgramme = programme
+            screen.showProgramme(channel, programme, channel.id in favorites)
+        }
+        screen.grid.onActivate = { channel, programme ->
+            when {
+                programme != null && programme.start > System.currentTimeMillis() -> showProgramme(channel, programme)
+                playingChannel?.id == channel.id && player.playbackState != Player.STATE_IDLE &&
+                    player.playbackState != Player.STATE_ENDED -> enterFullscreen()
+                else -> tune(channel)
+            }
+        }
+        screen.grid.onFavorite = ::toggleFavorite
+        video = (android.view.LayoutInflater.from(this).inflate(R.layout.player_surface, screen.previewSlot, false) as PlayerView).apply {
+            player = this@StreamGuideController.player
+            useController = false
+            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+            isFocusable = true
+            if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
+            visibility = View.GONE
+            setOnClickListener { if (fullscreen) showControls() else enterFullscreen() }
+        }
+        screen.previewSlot.addView(video, 0, FrameLayout.LayoutParams(-1, -1))
+        root.addView(screen, FrameLayout.LayoutParams(-1, -1))
+        overlay = PlaybackOverlay(this).apply {
+            onGuide = ::exitFullscreen
+            onPause = {
+                if (player.playWhenReady) player.pause() else player.play()
+                updateOverlay()
+            }
+            onFavorite = { playingChannel?.let(::toggleFavorite) }
+            onSettings = ::showSources
+            onChannel = { tune(it); showControls() }
+        }
+    }
+
+    private fun rebuildLibrary() {
+        screen.setGroups(channels.map { it.group }.distinct())
+        filterChannels()
+    }
+
+    private fun filterChannels() {
+        val recent = repository.history()
+        visibleChannels = channels.filter {
+            (group == null || group == it.group) &&
+                (filter != "favorites" || it.id in favorites) &&
+                (filter != "history" || it.id in recent) &&
+                (searchQuery.isBlank() || it.name.contains(searchQuery, true))
+        }.let { list -> if (filter == "history") list.sortedBy { recent.indexOf(it.id) } else list }
+        val key = group?.let { "group:$it" } ?: filter
+        val label = if (searchQuery.isNotBlank()) "Search: $searchQuery" else group ?: when (filter) {
+            "favorites" -> "Favorites"
+            "history" -> "History"
+            else -> "All channels"
+        }
+        screen.setFilter(key, label, visibleChannels.size)
+        screen.grid.submit(visibleChannels, guide, favorites, playingChannel?.id)
+        updateRecent()
+    }
+
+    private fun tune(channel: Channel) {
+        if (destroyed || account == null || !XtreamProvider.permitsStream(channel.url) || !authorized(channel.url)) return
+        playingChannel = channel
+        repository.lastChannel = channel.id
+        repository.recordHistory(channel.id)
+        player.setMediaItem(MediaItem.fromUri(channel.url))
+        player.prepare()
+        player.play()
+        video.visibility = View.VISIBLE
+        screen.setPreviewActive(true)
+        screen.grid.submit(visibleChannels, guide, favorites, channel.id)
+        screen.grid.selectChannel(channel.id)
+        playbackState = "Connecting to ${channel.name}…"
+        screen.status.text = playbackState
+        updateRecent()
+        updateOverlay()
+    }
+
+    private fun toggleFavorite(channel: Channel) {
+        if (!favorites.add(channel.id)) favorites.remove(channel.id)
+        repository.saveFavorites(favorites)
+        filterChannels()
+        refreshDetails()
+        updateOverlay()
+    }
+
+    private fun refreshDetails() {
+        val item = highlightedChannel ?: return
+        val programme = highlightedProgramme
+        screen.showProgramme(item, programme, item.id in favorites)
+    }
+
+    private fun updateRecent() {
+        val ids = repository.history()
+        overlay.setRecent(ids.mapNotNull { id -> channels.firstOrNull { it.id == id } }.filter { it.id != playingChannel?.id })
+    }
+
+    private fun updateOverlay() {
+        val item = playingChannel ?: return
+        overlay.update(item, guide.now(item, System.currentTimeMillis()), item.id in favorites, player.playWhenReady, playbackState)
+    }
+
+    private fun libraryMessage(): String = when {
+        channels.isEmpty() -> "No live channels returned by ${XtreamProvider.HOST}"
+        else -> "OK: watch / full screen    •    ← →: programmes    •    Menu: channel options"
+    }
+
+    private fun showSearch() {
+        val edit = EditText(this).apply {
+            setSingleLine(true)
+            hint = "Search channels"
+            setText(searchQuery)
+        }
+        track(AlertDialog.Builder(this).setTitle("Search").setView(padded(edit))
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Clear") { _, _ -> searchQuery = ""; filterChannels() }
+            .setPositiveButton("Search") { _, _ ->
+                searchQuery = edit.text.toString().trim()
+                group = null
+                filter = "all"
+                filterChannels()
+                screen.grid.requestFocus()
+            }.create()).show()
+    }
+
+    private fun sidePanel(title: String, items: List<Pair<String, () -> Unit>>, description: String? = null) {
+        handler.removeCallbacks(hideControls)
+        val dialog = Dialog(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(TvStyle.rail)
+            setPadding(dp(18), dp(28), dp(18), dp(22))
+        }
+        content.addView(TvStyle.text(this, title, 24f), LinearLayout.LayoutParams(-1, dp(54)))
+        description?.let {
+            content.addView(TvStyle.text(this, it, 14f, TvStyle.muted), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
+        }
+        val choices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        items.forEach { (label, action) ->
+            choices.addView(TvStyle.button(this, label) { dialog.dismiss(); action() },
+                LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(4) })
+        }
+        content.addView(ScrollView(this).apply { addView(choices) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        content.addView(TvStyle.button(this, "Back") { dialog.dismiss() }, LinearLayout.LayoutParams(-1, dp(44)))
+        dialog.setContentView(content)
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setGravity(Gravity.END)
+            setLayout(dp(330), -1)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(.45f)
+        }
+        dialogs.add(dialog)
+        dialog.setOnDismissListener { dialogs.remove(dialog); if (fullscreen && !destroyed) showControls() }
+        dialog.show()
+        dialog.window?.setLayout(dp(330), -1)
+        choices.getChildAt(0)?.requestFocus()
+    }
+
+    private fun showSources() {
+        if (busy) { toast("An import is already running"); return }
+        sidePanel("Settings", listOf(
+            "Refresh channels and guide" to { refresh() },
+            "Sign out" to {
+                resetPlayback()
+                repository.signOut()
+                onSignOut()
+            },
+        ), "${XtreamProvider.HOST}\n${account?.username.orEmpty()}\n${account?.status.orEmpty()}")
+    }
+
+    private fun showChannelOptions() {
+        val channel = if (fullscreen) playingChannel else highlightedChannel
+        if (channel == null) { showSources(); return }
+        sidePanel(channel.name, listOf(
+            "Watch channel" to { tune(channel); enterFullscreen() },
+            (if (channel.id in favorites) "Remove from favorites" else "Add to favorites") to { toggleFavorite(channel) },
+            "Programme schedule" to { showSchedule(channel) },
+            "Jump to now" to { screen.grid.goToNow(); if (fullscreen) exitFullscreen() },
+            "Settings" to { showSources() },
+        ))
+    }
+
+    private fun showProgramme(channel: Channel, programme: Programme) {
+        val format = SimpleDateFormat("EEE, d MMM  HH:mm", Locale.getDefault())
+        sidePanel(programme.title, listOf(
+            "Watch ${channel.name}" to { tune(channel) },
+            "Channel schedule" to { showSchedule(channel) },
+        ), "${format.format(Date(programme.start))}\n\n${programme.description.ifBlank { "No description available." }}")
+    }
+
+    private fun showSchedule(channel: Channel) {
+        val programmes = guide.schedule(channel, System.currentTimeMillis())
+        val format = SimpleDateFormat("EEE HH:mm", Locale.getDefault())
+        sidePanel(channel.name, programmes.map { p ->
+            "${format.format(Date(p.start))}  ${p.title}" to { showProgramme(channel, p) }
+        }, if (programmes.isEmpty()) "No provider listings. Try Refresh in Settings." else "Programme schedule")
+    }
+
+    private fun refresh() {
+        runTask("Refreshing provider…", { repository.refresh() }) { session ->
+            applySession(session)
+        }
+    }
+
+    private fun applySession(session: ProviderSession) {
+        account = session.account
+        channels = session.channels
+        guide = session.guide
+        favorites = repository.favorites()
+        rebuildLibrary()
+        screen.status.text = session.guideWarning ?: libraryMessage()
+    }
+
+    private fun signIn(credentials: ProviderCredentials) {
+        if (busy || destroyed || !authorized(null)) return
+        busy = true
+        screen.status.visibility = View.VISIBLE
+        screen.status.text = "Loading channels and guide…"
+        executor.execute {
+            val result = runCatching { repository.signIn(credentials) }
+            handler.post {
+                if (destroyed || !authorized(null)) return@post
+                busy = false
+                result.onSuccess {
+                    applySession(it)
+                    screen.status.visibility = if (it.guideWarning == null) View.GONE else View.VISIBLE
+                    screen.grid.selectChannel(repository.lastChannel)
+                    screen.grid.requestFocus()
+                    initialStreamUrl?.let { url -> channels.firstOrNull { channel -> channel.url == url }?.let(::tune) }
+                }.onFailure {
+                    screen.status.text = providerError(it)
+                    track(AlertDialog.Builder(this).setTitle("Provider unavailable")
+                        .setMessage(providerError(it))
+                        .setNegativeButton("Home") { _, _ -> onExit() }
+                        .setPositiveButton("Retry") { _, _ -> signIn(credentials) }.create()).show()
+                }
+            }
+        }
+    }
+
+    private fun providerError(error: Throwable): String = when (error) {
+        is ProviderFailure -> error.userMessage
+        is java.net.SocketTimeoutException -> "The provider timed out. Please try again."
+        is java.net.UnknownHostException -> "The provider host could not be reached."
+        else -> "Unable to connect securely to the provider. Please try again."
+    }
+    private fun resetPlayback() {
+        player.stop()
+        player.clearMediaItems()
+        playingChannel = null
+        highlightedChannel = null
+        highlightedProgramme = null
+        video.visibility = View.GONE
+        screen.setPreviewActive(false)
+    }
+
+    private fun <T> runTask(message: String, work: () -> T, done: (T) -> Unit) {
+        if (busy) { toast("Please wait for the current import"); return }
+        busy = true
+        screen.status.text = message
+        executor.execute {
+            val result = runCatching(work)
+            handler.post {
+                if (destroyed || !authorized(null)) return@post
+                busy = false
+                result.onSuccess(done).onFailure { error ->
+                    screen.status.text = providerError(error)
+                    track(AlertDialog.Builder(this).setTitle("Provider unavailable").setMessage(providerError(error)).setPositiveButton("OK", null).create()).show()
+                }
+            }
+        }
+    }
+
+    private fun enterFullscreen() {
+        if (fullscreen) return
+        if (player.mediaItemCount == 0) { highlightedChannel?.let(::tune) ?: toast("Select a channel first"); if (player.mediaItemCount == 0) return }
+        fullscreen = true
+        onFullscreenChanged(true)
+        screen.previewSlot.removeView(video)
+        screen.visibility = View.GONE
+        root.addView(video, FrameLayout.LayoutParams(-1, -1))
+        root.addView(overlay, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        showControls()
+    }
+
+    private fun showControls() {
+        if (destroyed || !fullscreen) return
+        updateOverlay()
+        overlay.visibility = View.VISIBLE
+        overlay.guideButton.requestFocus()
+        handler.removeCallbacks(hideControls)
+        handler.postDelayed(hideControls, 7000)
+    }
+
+    private fun exitFullscreen() {
+        if (!fullscreen) return
+        fullscreen = false
+        onFullscreenChanged(false)
+        handler.removeCallbacks(hideControls)
+        root.removeView(overlay)
+        root.removeView(video)
+        screen.previewSlot.addView(video, 0, FrameLayout.LayoutParams(-1, -1))
+        screen.visibility = View.VISIBLE
+        screen.closePanels()
+    }
+
+    fun onBackPressed() {
+        if (destroyed) return
+        if (fullscreen) { exitFullscreen(); return }
+        if (screen.backFromPanels()) return
+        track(AlertDialog.Builder(this).setTitle("Leave StreamGuide?")
+            .setNegativeButton("Keep watching", null).setPositiveButton("Exit") { _, _ -> onExit() }.create()).show()
+    }
+
+    private fun handleKeyEvent(event: KeyEvent): Boolean {
+        if (account == null) return false
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+                !fullscreen && playingChannel != null) {
+                guideBackHeld = true
+                returnedToPlayer = false
+                handler.postDelayed(returnToPlayer, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                return true
+            }
+            if (guideBackHeld) {
+                if (event.action == KeyEvent.ACTION_UP) {
+                    handler.removeCallbacks(returnToPlayer)
+                    guideBackHeld = false
+                    if (!returnedToPlayer && !event.isCanceled) onBackPressed()
+                }
+                return true
+            }
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_MENU -> { showChannelOptions(); return true }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (player.playWhenReady) player.pause() else player.play(); updateOverlay(); return true }
+                KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                    changeChannel(if (event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP) 1 else -1)
+                    return true
+                }
+            }
+            if (fullscreen) {
+                val direction = event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
+                if (direction && overlay.visibility != View.VISIBLE) { showControls(); return true }
+                handler.removeCallbacks(hideControls)
+                handler.postDelayed(hideControls, 7000)
+            }
+        }
+        return false
+    }
+
+    private fun changeChannel(delta: Int) {
+        if (visibleChannels.isEmpty()) return
+        val index = visibleChannels.indexOfFirst { it.id == playingChannel?.id }
+        tune(visibleChannels[Math.floorMod(index + delta, visibleChannels.size)])
+        if (fullscreen) showControls()
+    }
+
+    fun onStop() {
+        if (destroyed) return
+        handler.removeCallbacks(returnToPlayer)
+        guideBackHeld = false
+        resumePlayback = player.playWhenReady
+        player.pause()
+    }
+
+    fun onStart() {
+        if (!destroyed && ::player.isInitialized && resumePlayback && authorized(playingChannel?.url)) player.play()
+    }
+
+    fun close() {
+        if (destroyed) return
+        destroyed = true
+        handler.removeCallbacksAndMessages(null)
+        dialogs.toList().forEach { it.dismiss() }
+        dialogs.clear()
+        video.player = null
+        player.release()
+        logos.close()
+        executor.shutdownNow()
+        onFullscreenChanged(false)
+    }
+
+    /** Host revocation is immediate, including while a request is in flight. */
+    fun revoke() {
+        if (destroyed) return
+        resumePlayback = false
+        resetPlayback()
+        close()
+        onExit()
+    }
+
+    private fun track(dialog: Dialog): Dialog {
+        dialogs.add(dialog)
+        dialog.setOnDismissListener { dialogs.remove(dialog) }
+        return dialog
+    }
+
+    private fun padded(view: View) = LinearLayout(this).apply {
+        setPadding(dp(24), dp(8), dp(24), 0)
+        addView(view, LinearLayout.LayoutParams(-1, -2))
+    }
+    private fun toast(message: String) { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
+}

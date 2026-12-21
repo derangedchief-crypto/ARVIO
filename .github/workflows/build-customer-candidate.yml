@@ -62,6 +62,10 @@ jobs:
           EOF
           certificate_sha=$(keytool -exportcert -keystore app/release.keystore -alias "$RELEASE_KEY_ALIAS" -storepass:env RELEASE_KEYSTORE_PASSWORD 2>/dev/null | sha256sum | cut -d ' ' -f 1)
           test "$certificate_sha" = 3273d0b0294a689565ab4b0c8ef7e1887e2ca680240718f5521628b5c46328b7
+      - name: Verify StreamGuide source and integration
+        run: |
+          (cd streamguide && sha256sum -c UPSTREAM.sha256)
+          ./gradlew :streamguide:testDebugUnitTest :streamguide:lintDebug :app:testSideloadDebugUnitTest --tests com.arflix.tv.access.ActivationVaultTest --no-daemon --max-workers=2
       - name: Build artifact only
         run: ./gradlew :app:assembleSideloadStaging --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4

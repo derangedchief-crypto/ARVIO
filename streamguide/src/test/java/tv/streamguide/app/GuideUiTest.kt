@@ -1,0 +1,241 @@
+package tv.streamguide.app
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.MotionEvent
+import android.view.ViewGroup
+import android.widget.Button
+import android.os.SystemClock
+import org.robolectric.Shadows
+import android.widget.FrameLayout
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.Instant
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "land-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class GuideUiTest {
+    private val now = Instant.parse("2026-12-20T20:15:00Z").toEpochMilli()
+
+    @Test fun touchDragMovesRowsBeforeReleaseAndDoesNotTune() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val grid = EpgGridView(controller.get())
+        controller.get().setContentView(grid)
+        val channels = (0..49).map { Channel("Channel $it", "https://example.test/$it") }
+        var activated: Channel? = null
+        grid.onActivate = { channel, _ -> activated = channel }
+        grid.submit(channels, Guide(emptyList()), emptySet(), null)
+        size(grid, 1920, 700)
+        fun touch(action: Int, y: Float, time: Long) {
+            val event = MotionEvent.obtain(0, time, action, 300f, y, 0)
+            grid.onTouchEvent(event)
+            event.recycle()
+        }
+        touch(MotionEvent.ACTION_DOWN, 500f, 0)
+        touch(MotionEvent.ACTION_MOVE, 344f, 100)
+        assertNull(activated)
+        touch(MotionEvent.ACTION_CANCEL, 344f, 110)
+        touch(MotionEvent.ACTION_DOWN, 90f, 200)
+        touch(MotionEvent.ACTION_UP, 90f, 210)
+        assertEquals(channels[2], activated)
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun flingContinuesAndTouchStopsItWithoutSelectingChannel() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val grid = EpgGridView(controller.get())
+        controller.get().setContentView(grid)
+        val channels = (0..99).map { Channel("Channel $it", "https://example.test/$it") }
+        var activated: Channel? = null
+        grid.onActivate = { channel, _ -> activated = channel }
+        grid.submit(channels, Guide(emptyList()), emptySet(), null)
+        size(grid, 1920, 700)
+        val start = SystemClock.uptimeMillis()
+        fun touch(action: Int, y: Float, time: Long) {
+            val event = MotionEvent.obtain(start, start + time, action, 300f, y, 0)
+            grid.onTouchEvent(event)
+            event.recycle()
+        }
+        touch(MotionEvent.ACTION_DOWN, 500f, 0)
+        touch(MotionEvent.ACTION_MOVE, 420f, 20)
+        touch(MotionEvent.ACTION_MOVE, 344f, 40)
+        touch(MotionEvent.ACTION_UP, 344f, 45)
+        SystemClock.sleep(150)
+        grid.computeScroll()
+        touch(MotionEvent.ACTION_DOWN, 90f, 200)
+        touch(MotionEvent.ACTION_UP, 90f, 210)
+        assertNull(activated)
+        touch(MotionEvent.ACTION_DOWN, 90f, 250)
+        touch(MotionEvent.ACTION_UP, 90f, 260)
+        assertNotNull(activated)
+        assertTrue(channels.indexOf(activated) > 2)
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun phoneMenuIsReachableWithoutRemoteAndCanClose() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val activity = controller.get()
+        Shadows.shadowOf(activity.packageManager).setSystemFeature("android.hardware.touchscreen", true)
+        val screen = GuideScreen(activity)
+        activity.setContentView(screen)
+        size(screen, 1280, 720)
+        fun descendants(view: View): List<View> = listOf(view) +
+            if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
+        val menu = descendants(screen).filterIsInstance<Button>()
+            .first { it.contentDescription == "Open or close navigation menu" }
+        assertTrue(menu.isShown)
+        assertTrue(menu.performClick())
+        size(screen, 1280, 720)
+        val settings = descendants(screen).first { it.contentDescription == "Settings and sources" }
+        assertTrue(settings.isShown)
+        assertTrue(menu.isShown)
+        menu.performClick()
+        size(screen, 1280, 720)
+        assertFalse(settings.isShown)
+        assertEquals(1280, screen.grid.width)
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun groupsOpenFromLeftAndBackRestoresFullWidthGuide() {
+        val controller = Robolectric.buildActivity(Activity::class.java)
+        val activity = controller.get().apply { setTheme(R.style.AppTheme) }
+        controller.setup()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val screen = GuideScreen(activity)
+        activity.setContentView(screen)
+        screen.grid.submit(DemoLibrary.channels(), Guide(emptyList()), emptySet(), null)
+        screen.grid.goToNow()
+        size(screen, 1920, 1080)
+        screen.grid.requestFocus()
+        assertEquals(1920, screen.grid.width)
+        press(screen.grid, KeyEvent.KEYCODE_DPAD_LEFT)
+        size(screen, 1920, 1080)
+        assertTrue(screen.grid.width < 1920)
+        assertFalse(screen.grid.hasFocus())
+        assertTrue(screen.backFromPanels())
+        size(screen, 1920, 1080)
+        assertEquals(1920, screen.grid.width)
+        assertTrue(screen.grid.hasFocus())
+        assertFalse(screen.backFromPanels())
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun remoteNavigationHighlightsWithoutTuningAndRendersGuide() {
+        val controller = Robolectric.buildActivity(Activity::class.java)
+        val activity = controller.get().apply { setTheme(R.style.AppTheme) }
+        controller.setup()
+        val screen = GuideScreen(activity)
+        activity.setContentView(screen)
+        val channels = DemoLibrary.channels()
+        val guide = DemoLibrary.guide(channels, now)
+        var highlighted: Channel? = null
+        var activated: Channel? = null
+        var exitLeft = false
+        screen.grid.clock = { now }
+        screen.grid.onHighlight = { channel, programme ->
+            highlighted = channel
+            screen.showProgramme(channel, programme, channel == channels[1], now)
+        }
+        screen.grid.onActivate = { channel, _ -> activated = channel }
+        screen.grid.onExitLeft = { exitLeft = true }
+        screen.setGroups(channels.map { it.group }.distinct().sorted())
+        screen.setFilter("all", "All channels", channels.size)
+        screen.grid.goToNow()
+        screen.grid.submit(channels, guide, setOf(channels[1].id), channels[1].id)
+        screen.refreshClock(now)
+        screen.status.text = "DEMO GUIDE • Sample listings; all demo channels play the same public test video."
+        size(screen, 1920, 1080)
+        screen.grid.requestFocus()
+        press(screen.grid, KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals(channels[1], highlighted)
+        assertNull(activated)
+        press(screen.grid, KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(channels[1], activated)
+        capture(screen, "guide-1920x1080.png", 1920, 1080)
+        val start = screen.grid.windowStart
+        repeat(8) { press(screen.grid, KeyEvent.KEYCODE_DPAD_RIGHT) }
+        assertTrue(screen.grid.windowStart > start)
+        screen.grid.goToNow()
+        repeat(3) { press(screen.grid, KeyEvent.KEYCODE_DPAD_LEFT) }
+        assertTrue(exitLeft)
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun smallerTvLayoutAndEmptyStateRender() {
+        val controller = Robolectric.buildActivity(Activity::class.java)
+        val activity = controller.get().apply { setTheme(R.style.AppTheme) }
+        controller.setup()
+        val screen = GuideScreen(activity)
+        activity.setContentView(screen)
+        screen.grid.clock = { now }
+        screen.grid.goToNow()
+        screen.refreshClock(now)
+        screen.grid.submit(emptyList(), Guide(emptyList()), emptySet(), null)
+        size(screen, 1280, 720)
+        assertTrue(screen.grid.height > 200)
+        assertTrue(screen.previewSlot.height <= 288)
+        assertTrue(screen.previewSlot.width > 100)
+        capture(screen, "empty-1280x720.png", 1280, 720)
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun playbackOverlayActionsAndRender() {
+        val controller = Robolectric.buildActivity(Activity::class.java)
+        val activity = controller.get().apply { setTheme(R.style.AppTheme) }
+        controller.setup()
+        val frame = FrameLayout(activity).apply { setBackgroundColor(Color.rgb(19, 27, 35)) }
+        val overlay = PlaybackOverlay(activity)
+        frame.addView(overlay, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        activity.setContentView(frame)
+        val channels = DemoLibrary.channels()
+        overlay.setRecent(channels.drop(1))
+        var openedGuide = false
+        overlay.onGuide = { openedGuide = true }
+        overlay.update(channels[0], DemoLibrary.guide(channels, now).now(channels[0], now), false, true, "Host-rendered UI • video playback not exercised")
+        size(frame, 1920, 1080)
+        overlay.guideButton.requestFocus()
+        capture(frame, "playback-overlay-1920x1080.png", 1920, 1080)
+        overlay.guideButton.performClick()
+        assertTrue(openedGuide)
+        controller.pause().stop().destroy()
+    }
+
+    private fun press(view: View, key: Int) {
+        view.onKeyDown(key, KeyEvent(KeyEvent.ACTION_DOWN, key))
+    }
+
+    private fun size(view: View, width: Int, height: Int) {
+        repeat(2) {
+            view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            view.layout(0, 0, width, height)
+        }
+    }
+
+    private fun capture(view: View, name: String, width: Int, height: Int) {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        val directory = File("build/visual-checks").apply { mkdirs() }
+        File(directory, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // Reference captures were generated by the unmodified StreamGuide 0.3.4
+        // app with this same fixture, size and Robolectric SDK.
+        val reference = requireNotNull(javaClass.getResourceAsStream("/streamguide-0.3.4/$name")).use {
+            android.graphics.BitmapFactory.decodeStream(it)
+        }
+        assertTrue("StreamGuide visual parity changed: $name", bitmap.sameAs(reference))
+        reference.recycle()
+        bitmap.recycle()
+    }
+}
