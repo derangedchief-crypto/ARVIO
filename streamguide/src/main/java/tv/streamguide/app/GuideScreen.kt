@@ -63,6 +63,11 @@ class GuideScreen(
     private val settingsButton = TvStyle.button(context, "⚙") { onSources() }.apply { contentDescription = "Settings and sources" }
     private var selectedChannel: Channel? = null
     private var selectedProgramme: Programme? = null
+    var keepCategoriesOpen = false
+        set(value) {
+            field = value
+            closePanels()
+        }
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -266,13 +271,14 @@ class GuideScreen(
     }
     fun setPreviewActive(active:Boolean) { previewSlot.visibility=if(active)View.VISIBLE else View.INVISIBLE }
     fun closePanels() {
-        menu.visibility = View.GONE
+        menu.visibility = if (keepCategoriesOpen) View.VISIBLE else View.GONE
         requestLayout()
         content.descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
         grid.requestFocus()
     }
     fun showGroups() {
-        content.descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        content.descendantFocusability = if (keepCategoriesOpen) android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
+            else android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
         content.clearFocus()
         menu.visibility=View.VISIBLE
         requestLayout()
@@ -280,10 +286,11 @@ class GuideScreen(
     }
     fun backFromPanels():Boolean {
         if(menu.visibility!=View.VISIBLE)return false
+        if(keepCategoriesOpen && !menu.hasFocus())return false
         closePanels();return true
     }
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        if (menu.visibility == View.VISIBLE && event.x >= menu.right) {
+        if (!keepCategoriesOpen && menu.visibility == View.VISIBLE && event.x >= menu.right) {
             if (event.action == android.view.MotionEvent.ACTION_UP) closePanels()
             return true
         }

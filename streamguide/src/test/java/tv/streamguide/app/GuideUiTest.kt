@@ -306,6 +306,34 @@ class GuideUiTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun pinnedCategoriesStayVisibleWhileBrowsingAndSettingRestoresCollapse() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val screen = GuideScreen(activity.get())
+        activity.get().setContentView(screen)
+        val repository = Repository(activity.get(), "pinned-sidebar")
+        assertTrue(repository.keepCategoriesOpen)
+        screen.keepCategoriesOpen = repository.keepCategoriesOpen
+        screen.grid.submit(DemoLibrary.channels(), Guide(emptyList()), emptySet(), null)
+        size(screen, 1920, 1080)
+        val pinnedWidth = screen.grid.width
+        screen.showGroups()
+        screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+        size(screen, 1920, 1080)
+        assertTrue(screen.grid.hasFocus())
+        assertEquals(pinnedWidth, screen.grid.width)
+        assertFalse("Back from listings must not be trapped by the pinned sidebar", screen.backFromPanels())
+        repository.keepCategoriesOpen = false
+        assertFalse(Repository(activity.get(), "pinned-sidebar").keepCategoriesOpen)
+        screen.keepCategoriesOpen = repository.keepCategoriesOpen
+        size(screen, 1920, 1080)
+        assertTrue(screen.grid.width > pinnedWidth)
+        screen.showGroups()
+        assertTrue(screen.backFromPanels())
+        assertFalse(screen.backFromPanels())
+        activity.pause().stop().destroy()
+    }
+
     @Test fun selectingCategoriesKeepsSidebarOpenUntilRightReturnsToListings() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)

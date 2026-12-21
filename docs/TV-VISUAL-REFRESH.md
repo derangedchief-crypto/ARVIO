@@ -68,6 +68,11 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
+- Categories stays open by default while browsing. Right returns focus to listings
+  without hiding the panel; touch input reaches both sections. The profile-scoped
+  “Keep Categories sidebar open” setting restores collapsible behavior when off.
+  Back from listings can leave the guide without being trapped by the pinned panel.
+
 - Approved Categories panel refresh: inset rounded outline, opaque dark gradient,
   cyan section rules, and distinct focused/selected rows with an accent marker.
   The guide continues to resize alongside the panel. Verified in the installed

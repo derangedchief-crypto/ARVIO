@@ -151,6 +151,7 @@ class StreamGuideController(
             keepScreenOn = true
         }
         screen = GuideScreen(this, mobileControls ?: false, brandLogo, artwork)
+        screen.keepCategoriesOpen = repository.keepCategoriesOpen
         screen.onHome = ::showTvHome
         screen.onSources = ::showSources
         screen.onSearch = ::showSearch
@@ -443,6 +444,11 @@ class StreamGuideController(
     private fun showSources() {
         if (busy) { toast("An import is already running"); return }
         sidePanel("Settings", listOf(
+            "Keep Categories sidebar open: ${if (repository.keepCategoriesOpen) "On" else "Off"}" to {
+                repository.keepCategoriesOpen = !repository.keepCategoriesOpen
+                screen.keepCategoriesOpen = repository.keepCategoriesOpen
+                showSources()
+            },
             "Refresh channels and guide" to { refresh() },
             "Sign out" to {
                 resetPlayback()

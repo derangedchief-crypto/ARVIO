@@ -12,6 +12,9 @@ data class ProviderSession(
 class Repository(context: Context, scope: String, private val client: XtreamClient = XtreamClient()) {
     private val cache = LibraryCache(context, scope)
     private val preferences = context.getSharedPreferences("streamguide-$scope", Context.MODE_PRIVATE)
+    var keepCategoriesOpen: Boolean
+        get() = preferences.getBoolean("keepCategoriesOpen", true)
+        set(value) { preferences.edit().putBoolean("keepCategoriesOpen", value).apply() }
     private var currentCredentials: ProviderCredentials? = null
     private var cachedGuide = Guide(emptyList())
 
