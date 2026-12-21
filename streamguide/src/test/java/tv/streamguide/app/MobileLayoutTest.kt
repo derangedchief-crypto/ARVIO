@@ -86,4 +86,37 @@ class MobileLayoutTest {
             assertEquals(if (preview) View.VISIBLE else View.INVISIBLE, screen.previewSlot.visibility)
         }
     }
+
+    @Test fun sidebarResizesGuideWithoutOverlapAcrossPhoneTabletAndTv() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        for ((width, height) in listOf(360 to 800, 800 to 360, 900 to 1000, 1920 to 1080)) {
+            val screen = GuideScreen(activity.get(), mobileControls = width < 1920)
+            activity.get().setContentView(screen)
+            screen.setGroups(listOf("CA: SPORTS"))
+            fun layout() {
+                screen.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                screen.layout(0, 0, width, height)
+            }
+            layout()
+            val fullWidth = screen.grid.width
+            screen.showGroups()
+            layout()
+            val category = descendants(screen).filterIsInstance<Button>().single { it.text == "All Channels" }
+            val categoryRect = android.graphics.Rect()
+            val gridRect = android.graphics.Rect()
+            assertTrue("Visible sidebar at $width x $height", category.getGlobalVisibleRect(categoryRect))
+            assertTrue(screen.grid.getGlobalVisibleRect(gridRect))
+            assertTrue("Sidebar must not cover listings at $width", categoryRect.right <= gridRect.left)
+            assertTrue(gridRect.right <= width)
+            assertTrue(screen.grid.width < fullWidth)
+            assertTrue(screen.grid.width >= width / 2)
+            assertEquals((width * .4f).toInt().coerceAtMost(280), screen.previewSlot.left)
+            screen.closePanels()
+            layout()
+            assertEquals(fullWidth, screen.grid.width)
+            assertEquals(0, screen.previewSlot.left)
+        }
+        activity.pause().stop().destroy()
+    }
 }

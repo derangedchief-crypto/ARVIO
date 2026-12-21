@@ -68,6 +68,10 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
+- Categories occupies a dedicated side column, resizing the guide and video
+  instead of covering listings. Mobile uses wrapped category labels and larger
+  touch targets; compact split views prioritize listings over programme details.
+
 - TV Home navigation begins with **Hub**, which returns to the main Hub and
   releases TV playback. Initial remote focus stays on Home; Left reaches Hub.
 
