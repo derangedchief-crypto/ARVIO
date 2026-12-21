@@ -31,8 +31,9 @@ class GuideScreen(
     val status = TvStyle.text(context, "", 11f, TvStyle.muted)
     private val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-    private val heading = TvStyle.button(context, "Guide / TV Listings") { showGroups() }.apply {
-        contentDescription = "Open or close navigation menu"
+    private val heading = TvStyle.button(context, "☰ Categories · All Channels") { showGroups() }.apply {
+        contentDescription = "Open channel categories"
+        background = TvStyle.focusBackground(context, TvStyle.playing)
         setOnClickListener { if (menu.visibility == View.VISIBLE) closePanels() else showGroups() }
     }
     private val clock = TvStyle.text(context, "", 12f)
@@ -62,7 +63,7 @@ class GuideScreen(
         content.setPadding(context.dp(30),context.dp(14),context.dp(30),context.dp(12))
         addView(content,LayoutParams(-1,-1))
         header.addView(heading,LinearLayout.LayoutParams(context.dp(230),-1))
-        header.addView(TvStyle.text(context,"Select the guide title to change view",11f,TvStyle.muted).apply {
+        header.addView(TvStyle.text(context,"Select Categories to filter channels",11f,TvStyle.muted).apply {
             gravity=Gravity.CENTER
         },LinearLayout.LayoutParams(0,-1,1f))
         header.addView(clock,LinearLayout.LayoutParams(-2,-1))
@@ -134,7 +135,7 @@ class GuideScreen(
     fun setGroups(names:List<String>) {
         groups.removeAllViews();groupButtons.clear()
         fun item(key:String,label:String,action:()->Unit) {
-            val button=TvStyle.button(context,label,action).apply {
+            val button=TvStyle.button(context,label) { action(); closePanels() }.apply {
                 isFocusableInTouchMode = true
                 maxLines=1
                 ellipsize=android.text.TextUtils.TruncateAt.END
@@ -156,8 +157,8 @@ class GuideScreen(
     }
     fun setFilter(key:String,label:String,count:Int) {
         activeGroup=key
-        heading.text="Guide / ${if(key=="all")"TV Listings" else label}"
-        heading.contentDescription="Open or close navigation menu"
+        heading.text="☰ Categories · ${if(key=="all")"All Channels" else label}"
+        heading.contentDescription="Open channel categories"
         groupButtons.forEach { (id,view)->view.isSelected=id==key }
     }
     fun showProgramme(channel:Channel,programme:Programme?,saved:Boolean,now:Long=System.currentTimeMillis()) {

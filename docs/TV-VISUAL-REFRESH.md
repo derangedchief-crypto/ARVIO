@@ -68,6 +68,11 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
+- The guide header now exposes a persistent, highlighted **Categories** button
+  instead of hiding category access behind the guide title. It works with touch
+  or remote selection, with or without video behind the guide. Selecting a
+  category closes the drawer and returns focus to its filtered channel list.
+
 - `Build Test APK` now builds the signed `sideloadInternalTest` variant with
   repository secrets (TMDB, Cloud Stream, cloud account configuration, signing).
   It uploads an Actions artifact only, with read-only repository permissions.

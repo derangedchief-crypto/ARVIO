@@ -52,4 +52,31 @@ class MobileLayoutTest {
         assertTrue(descendants(screen).any { it is android.widget.HorizontalScrollView && it.width <= 360 })
         logos.close()
     }
+
+    @Test fun categoriesFilterPortraitGuideWithAndWithoutVideoPreview() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val screen = GuideScreen(activity, mobileControls = true)
+        activity.setContentView(screen)
+        screen.setGroups(listOf("CA: SPORTS", "USA: ENTERTAINMENT"))
+        var selected: String? = null
+        screen.onGroup = { selected = it }
+        for (preview in listOf(false, true)) {
+            screen.setPreviewActive(preview)
+            size(screen)
+            val button = descendants(screen).filterIsInstance<Button>()
+                .single { it.contentDescription == "Open channel categories" }
+            val bounds = android.graphics.Rect()
+            assertTrue(button.getGlobalVisibleRect(bounds))
+            assertTrue(bounds.left >= 0 && bounds.right <= 360)
+            assertTrue(button.text.startsWith("☰ Categories"))
+            button.performClick()
+            size(screen)
+            val category = descendants(screen).filterIsInstance<Button>().single { it.text == "CA: SPORTS" }
+            assertTrue(category.isShown)
+            category.performClick()
+            assertEquals("CA: SPORTS", selected)
+            assertFalse(category.isShown)
+            assertEquals(if (preview) View.VISIBLE else View.INVISIBLE, screen.previewSlot.visibility)
+        }
+    }
 }

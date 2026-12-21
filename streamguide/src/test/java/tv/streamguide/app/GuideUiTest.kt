@@ -100,7 +100,7 @@ class GuideUiTest {
         fun descendants(view: View): List<View> = listOf(view) +
             if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
         val views = descendants(screen)
-        assertEquals(1, views.count { it.contentDescription == "Open or close navigation menu" })
+        assertEquals(1, views.count { it.contentDescription == "Open channel categories" })
         assertEquals(1, views.count { it.contentDescription == "Search channels" })
         assertFalse(views.filterIsInstance<android.widget.TextView>().any { it.text == "StreamGuide" || it.text == "Search" })
         val branding = views.filterIsInstance<android.widget.ImageView>().filter { it.contentDescription == "Extreme Hub" }
@@ -187,7 +187,7 @@ class GuideUiTest {
         fun descendants(view: View): List<View> = listOf(view) +
             if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
         val menu = descendants(screen).filterIsInstance<Button>()
-            .first { it.contentDescription == "Open or close navigation menu" }
+            .first { it.contentDescription == "Open channel categories" }
         assertTrue(menu.isShown)
         assertTrue(menu.performClick())
         size(screen, 1280, 720)
@@ -226,7 +226,7 @@ class GuideUiTest {
         controller.pause().stop().destroy()
     }
 
-    @Test fun selectingCategoriesUpdatesGuideButOnlyRightClosesTheMenu() {
+    @Test fun selectingCategoriesFiltersGuideAndReturnsFocusToListings() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         val screen = GuideScreen(controller.get())
@@ -252,18 +252,18 @@ class GuideUiTest {
         fun descendants(view: View): List<View> = listOf(view) +
             if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
         channels.forEachIndexed { index, channel ->
+            screen.showGroups()
+            size(screen, 1920, 1080)
             val category = descendants(screen).filterIsInstance<Button>().single { it.text == channel.group }
             category.requestFocus()
             category.performClick()
             size(screen, 1920, 1080)
-            assertTrue(category.isShown)
-            assertTrue("Selected ${channel.group}; focused=${screen.findFocus()}; category=$category", category.hasFocus())
+            assertFalse(category.isShown)
+            assertTrue(screen.grid.hasFocus())
             assertTrue(category.isSelected)
             assertTrue(screen.grid.width < 1920)
             assertEquals(channel to programmes[index], highlighted)
         }
-        screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
-        screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT))
         size(screen, 1920, 1080)
         assertTrue(screen.grid.hasFocus())
         assertEquals(1920 - (60 * controller.get().resources.displayMetrics.density).toInt(), screen.grid.width)
