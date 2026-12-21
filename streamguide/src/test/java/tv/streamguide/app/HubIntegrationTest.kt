@@ -102,6 +102,49 @@ class HubIntegrationTest {
         activity.pause().stop().destroy()
     }
 
+    @Test fun backStopsPlaybackButGuideKeepsTheSameMediaItemPlaying() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val controller = StreamGuideController(
+            activity.get(), credentials, "back-playback", { true }, {}, {},
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+        )
+        activity.get().setContentView(controller.view)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val screen = descendants(controller.view).filterIsInstance<GuideScreen>().single()
+        val home = descendants(controller.view).filterIsInstance<TvHomeScreen>().single()
+        val video = descendants(controller.view).filterIsInstance<PlayerView>().single()
+        val player = requireNotNull(video.player)
+        screen.grid.goToNow()
+        screen.onFullscreen()
+        assertEquals(1, player.mediaItemCount)
+        assertTrue(player.playWhenReady)
+        val media = player.currentMediaItem
+        descendants(controller.view).filterIsInstance<PlaybackOverlay>().single().guideButton.performClick()
+        assertEquals(View.VISIBLE, screen.visibility)
+        assertEquals(View.GONE, home.visibility)
+        assertSame(screen.previewSlot, video.parent)
+        assertEquals(View.VISIBLE, video.visibility)
+        assertEquals(View.VISIBLE, screen.previewSlot.visibility)
+        assertEquals(media, player.currentMediaItem)
+        assertTrue(player.playWhenReady)
+        controller.onBackPressed()
+        assertEquals(0, player.mediaItemCount)
+        assertFalse(player.playWhenReady)
+        assertEquals(View.GONE, video.visibility)
+        controller.onStop()
+        controller.onStart()
+        assertFalse(player.playWhenReady)
+        screen.grid.goToNow()
+        screen.onFullscreen()
+        assertEquals(1, player.mediaItemCount)
+        controller.onBackPressed()
+        assertEquals(0, player.mediaItemCount)
+        assertFalse(player.playWhenReady)
+        assertFalse(descendants(controller.view).any { it is PlaybackOverlay })
+        controller.close()
+        activity.pause().stop().destroy()
+    }
+
     @Test fun preferencesAreScopedAndHostFilesAreNotDeleted() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         val context = activity.get()
@@ -119,7 +162,7 @@ class HubIntegrationTest {
         activity.pause().stop().destroy()
     }
 
-    @Test fun homeInLeftMenuReturnsToHubAndReleasesPlayerWithoutConfirmation() {
+    @Test fun homeLogoReturnsToHubAndReleasesPlayerWithoutConfirmation() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         shadowOf(activity.get().packageManager).setSystemFeature("android.hardware.touchscreen", true)
         var exits = 0
@@ -129,14 +172,10 @@ class HubIntegrationTest {
         )
         activity.get().setContentView(controller.view)
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        val menu = descendants(controller.view).single {
-            it.contentDescription == "Open or close navigation menu"
+        val landing = descendants(controller.view).filterIsInstance<TvHomeScreen>().single()
+        val home = descendants(landing).single {
+            it.contentDescription == "Extreme Hub"
         }
-        val home = descendants(controller.view).single {
-            it.contentDescription == "Home — return to Hub"
-        }
-        assertTrue(home.isShown)
-        menu.performClick()
         assertTrue(home.isShown)
         val playerView = descendants(controller.view).filterIsInstance<PlayerView>().single()
         home.performClick()
@@ -158,6 +197,7 @@ class HubIntegrationTest {
         activity.get().setContentView(controller.view)
         shadowOf(android.os.Looper.getMainLooper()).idle()
         val screen = descendants(controller.view).filterIsInstance<GuideScreen>().single()
+        descendants(controller.view).filterIsInstance<TvHomeScreen>().single().onGuide()
         screen.showGroups()
         controller.onBackPressed()
         assertEquals(0, exits)
@@ -166,6 +206,9 @@ class HubIntegrationTest {
         assertEquals(0, exits)
         controller.view.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_BACK))
         controller.view.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK))
+        assertEquals(0, exits)
+        assertTrue(descendants(controller.view).filterIsInstance<TvHomeScreen>().single().isShown)
+        controller.onBackPressed()
         assertEquals(1, exits)
         assertNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())
         activity.pause().stop().destroy()
@@ -181,6 +224,7 @@ class HubIntegrationTest {
         activity.get().setContentView(controller.view)
         shadowOf(android.os.Looper.getMainLooper()).idle()
         val screen = descendants(controller.view).filterIsInstance<GuideScreen>().single()
+        descendants(controller.view).filterIsInstance<TvHomeScreen>().single().onGuide()
         val playerView = descendants(controller.view).filterIsInstance<PlayerView>().single()
         // A queued item is enough to exercise presentation; no network playback.
         playerView.player!!.setMediaItem(androidx.media3.common.MediaItem.fromUri("https://example.test/fixture.ts"))
@@ -189,6 +233,9 @@ class HubIntegrationTest {
         controller.onBackPressed()
         assertEquals(View.VISIBLE, screen.visibility)
         assertEquals(0, exits)
+        controller.onBackPressed()
+        assertEquals(0, exits)
+        assertTrue(descendants(controller.view).filterIsInstance<TvHomeScreen>().single().isShown)
         controller.onBackPressed()
         assertEquals(1, exits)
         assertNull(playerView.player)

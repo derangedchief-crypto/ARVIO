@@ -83,6 +83,29 @@ fun HubStreamGuideScreen(
             onSignOut = { coroutineScope.launch { access.signOut() } },
             onFullscreenChanged = { fullscreen(it) },
             initialStreamUrl = initialStreamUrl,
+            artworkMetadata = { title ->
+                // Reuse Hub's configured DNS, cache and optional TMDB proxy.
+                val key = com.arflix.tv.util.Constants.TMDB_API_KEY
+                val builder = if (key.isBlank()) {
+                    com.arflix.tv.util.Constants.TMDB_PROXY_URL.toHttpUrl().newBuilder()
+                        .addQueryParameter("path", "/search/multi")
+                } else {
+                    (com.arflix.tv.util.Constants.TMDB_BASE_URL + "search/multi").toHttpUrl().newBuilder()
+                        .addQueryParameter("api_key", key)
+                }
+                val url = builder.addQueryParameter("query", title)
+                    .addQueryParameter("include_adult", "false").build()
+                val request = okhttp3.Request.Builder().url(url).apply {
+                    if (key.isBlank()) {
+                        header("apikey", com.arflix.tv.util.Constants.APP_ANON_KEY)
+                        header("Authorization", "Bearer ${com.arflix.tv.util.Constants.APP_ANON_KEY}")
+                    }
+                }.build()
+                com.arflix.tv.network.OkHttpProvider.client.newCall(request).execute().use { response ->
+                    check(response.isSuccessful)
+                    response.body?.string().orEmpty()
+                }
+            },
             mobileControls = com.arflix.tv.util.detectDeviceType(context) != com.arflix.tv.util.DeviceType.TV,
             brandLogo = androidx.core.content.ContextCompat.getDrawable(context, com.arflix.tv.R.drawable.arvio_loading_logo),
             onVoiceSearch = { callback ->
@@ -117,7 +140,10 @@ fun HubStreamGuideScreen(
     DisposableEffect(context) {
         val activity = context.findActivity()
         val orientation = activity?.requestedOrientation
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        activity?.requestedOrientation =
+            if (com.arflix.tv.util.detectDeviceType(context) == com.arflix.tv.util.DeviceType.TV)
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         activity?.window?.let { window ->
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

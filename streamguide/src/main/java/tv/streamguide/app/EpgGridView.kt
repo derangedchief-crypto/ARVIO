@@ -46,11 +46,13 @@ class EpgGridView(context: Context) : View(context) {
     var windowStart = Timeline.floor(clock())
         private set
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val dateFormat = SimpleDateFormat("EEE, MMM d, h:mm a", Locale.getDefault())
+    private val timeFormat = SimpleDateFormat("h:mm a", Locale.getDefault())
+    private val dateFormat = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
     private val headerHeight get() = context.dp(30).toFloat()
-    private val rowHeight get() = context.dp(39).toFloat()
-    private val labelWidth get() = minOf(context.dp(270).toFloat(), width * .34f)
+    private val narrow get() = width < context.dp(540)
+    private val rowHeight get() = context.dp(if (narrow) 52 else 39).toFloat()
+    private val labelWidth get() = if (narrow) width * .34f else minOf(context.dp(200).toFloat(), width * .25f)
+    private val windowDuration get() = if (narrow) Timeline.HALF_HOUR * 2 else Timeline.WINDOW
     private val programmeWidth get() = (width - labelWidth).coerceAtLeast(1f)
     private val visibleRows get() = ((height - headerHeight) / rowHeight).toInt().coerceAtLeast(1)
     private var touchStartY = 0f
@@ -84,7 +86,7 @@ class EpgGridView(context: Context) : View(context) {
         isFocusable = true
         isFocusableInTouchMode = true
         if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
-        setBackgroundColor(TvStyle.background)
+        setBackgroundColor(Color.TRANSPARENT)
         contentDescription = "Programme guide. Use arrows to browse and OK to play."
     }
 
@@ -94,7 +96,7 @@ class EpgGridView(context: Context) : View(context) {
         guide = data
         favorites = saved
         playingId = playing
-        selectedRow = items.indexOfFirst { it.id == previous }.takeIf { it >= 0 } ?: 0
+        selectedRow = if (previous == null) 0 else items.indexOfFirst { it.id == previous }.coerceAtLeast(0)
         firstRow = firstRow.coerceAtMost((channels.size - visibleRows).coerceAtLeast(0))
         ensureVisible()
         notifyHighlight()
@@ -102,7 +104,7 @@ class EpgGridView(context: Context) : View(context) {
     }
 
     fun refresh() {
-        if (selectedTime < clock() && windowStart + Timeline.WINDOW < clock()) goToNow()
+        if (selectedTime < clock() && windowStart + windowDuration < clock()) goToNow()
         invalidate()
     }
 
@@ -126,7 +128,7 @@ class EpgGridView(context: Context) : View(context) {
     }
 
     private fun cells(channel: Channel) = Timeline.cells(
-        guide.schedule(channel, windowStart), windowStart, windowStart + Timeline.WINDOW,
+        guide.schedule(channel, windowStart), windowStart, windowStart + windowDuration,
     )
 
     private fun activeCell(channel: Channel): GuideCell =
@@ -165,10 +167,10 @@ class EpgGridView(context: Context) : View(context) {
         text(canvas, dateFormat.format(Date(now)), context.dp(16).toFloat(), headerHeight * .68f, 14f, TvStyle.white, labelWidth - context.dp(24))
         canvas.save()
         canvas.clipRect(labelWidth, 0f, width.toFloat(), height.toFloat())
-        for (slot in 0..6) {
+        for (slot in 0..(if (narrow) 2 else 6)) {
             val time = windowStart + slot * Timeline.HALF_HOUR
             val x = xFor(time)
-            text(canvas, timeFormat.format(Date(time)), x + context.dp(5), headerHeight * .63f, 12f, TvStyle.muted, programmeWidth / 6)
+            text(canvas, timeFormat.format(Date(time)), x + context.dp(5), headerHeight * .63f, 12f, TvStyle.muted, programmeWidth / (if (narrow) 2 else 6))
         }
         canvas.restore()
         paint.color = Color.rgb(48, 53, 58)
@@ -192,6 +194,7 @@ class EpgGridView(context: Context) : View(context) {
             val bottom = top + rowHeight - context.dp(3)
             val isPlaying = channel.id == playingId
             val color = if (isPlaying) TvStyle.accent else TvStyle.white
+            if (!narrow) {
             text(canvas, "${index + 1}", context.dp(16).toFloat(), top + rowHeight * .58f, 14f, color, context.dp(34).toFloat())
             val logoBounds = RectF(context.dp(59).toFloat(), top + context.dp(2), context.dp(89).toFloat(), bottom - context.dp(2))
             paint.color = TvStyle.rail
@@ -207,8 +210,9 @@ class EpgGridView(context: Context) : View(context) {
                 val initials = channel.name.split(' ').filter { it.isNotBlank() }.take(3).map { it.first() }.joinToString("").uppercase()
                 text(canvas, initials, logoBounds.left + context.dp(8), top + rowHeight * .58f, 13f, color, logoBounds.width() - context.dp(12))
             }
+            }
             text(canvas, (if (channel.id in favorites) "★ " else "") + channel.name,
-                context.dp(107).toFloat(), top + rowHeight * .58f, 14f, color, labelWidth - context.dp(115))
+                context.dp(if (narrow) 6 else 107).toFloat(), top + rowHeight * .58f, if (narrow) 12f else 14f, color, labelWidth - context.dp(if (narrow) 12 else 115))
             canvas.save()
             canvas.clipRect(labelWidth, headerHeight, width.toFloat(), height.toFloat())
             for (cell in cells(channel)) {
@@ -217,11 +221,13 @@ class EpgGridView(context: Context) : View(context) {
                 if (right <= left) continue
                 val focused = index == selectedRow && selectedTime >= cell.start && selectedTime < cell.end
                 paint.color = when {
-                    focused && hasFocus() -> TvStyle.white
+                    focused && hasFocus() -> TvStyle.accent
                     focused || isPlaying -> TvStyle.playing
                     else -> TvStyle.cell
                 }
-                canvas.drawRoundRect(RectF(left, top, right, bottom), context.dp(3).toFloat(), context.dp(3).toFloat(), paint)
+                canvas.drawRect(left, top, right, bottom, paint)
+                paint.color = TvStyle.line
+                canvas.drawLine(left, bottom, right, bottom, paint)
                 val titleColor = if (focused && hasFocus()) TvStyle.ink else if (cell.programme == null) TvStyle.muted else TvStyle.white
                 text(canvas, cell.programme?.title ?: "No information", left + context.dp(10), top + rowHeight * .58f, 13f,
                     titleColor, right - left - context.dp(18))
@@ -229,7 +235,7 @@ class EpgGridView(context: Context) : View(context) {
             canvas.restore()
         }
         canvas.restore()
-        if (now >= windowStart && now < windowStart + Timeline.WINDOW) {
+        if (now >= windowStart && now < windowStart + windowDuration) {
             paint.color = TvStyle.accent
             paint.strokeWidth = context.dp(1).toFloat()
             val x = xFor(now)
@@ -245,7 +251,7 @@ class EpgGridView(context: Context) : View(context) {
         }
     }
 
-    private fun xFor(time: Long): Float = labelWidth + (time - windowStart).toFloat() / Timeline.WINDOW * programmeWidth
+    private fun xFor(time: Long): Float = labelWidth + (time - windowStart).toFloat() / windowDuration * programmeWidth
 
     private fun text(canvas: Canvas, value: String, x: Float, y: Float, size: Float, color: Int, max: Float) {
         if (max <= 0) return
@@ -276,15 +282,15 @@ class EpgGridView(context: Context) : View(context) {
                 val active = activeCell(channel)
                 if (active.start <= windowStart) {
                     if (windowStart <= Timeline.floor(clock())) { onExitLeft(); return true }
-                    windowStart -= Timeline.WINDOW
-                    selectedTime = windowStart + Timeline.WINDOW - 1
+                    windowStart -= windowDuration
+                    selectedTime = windowStart + windowDuration - 1
                 } else selectedTime = active.start - 1
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 val active = activeCell(channel)
-                if (active.end >= windowStart + Timeline.WINDOW) {
+                if (active.end >= windowStart + windowDuration) {
                     if (windowStart >= Timeline.floor(clock()) + 7 * 86400000L) return true
-                    windowStart += Timeline.WINDOW
+                    windowStart += windowDuration
                 }
                 selectedTime = active.end
             }
@@ -348,7 +354,7 @@ class EpgGridView(context: Context) : View(context) {
                 }
                 if (dragAxis == 1) scrollToPosition(scrollPosition + lastTouchY - event.y)
                 if (dragAxis == 2) {
-                    windowStart = (windowStart + ((lastTouchX - event.x) / programmeWidth * Timeline.WINDOW).toLong())
+                    windowStart = (windowStart + ((lastTouchX - event.x) / programmeWidth * windowDuration).toLong())
                         .coerceIn(Timeline.floor(clock()), Timeline.floor(clock()) + 7 * 86400000L)
                     selectedTime = windowStart
                     invalidate()
@@ -371,7 +377,7 @@ class EpgGridView(context: Context) : View(context) {
                     if (event.y >= headerHeight && index in channels.indices) {
                         selectedRow = index
                         selectedTime = if (event.x < labelWidth) clock() else
-                            windowStart + ((event.x - labelWidth) / programmeWidth * Timeline.WINDOW).toLong()
+                            windowStart + ((event.x - labelWidth) / programmeWidth * windowDuration).toLong()
                         requestFocus()
                         notifyHighlight()
                         invalidate()

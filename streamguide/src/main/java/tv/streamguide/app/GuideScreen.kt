@@ -4,25 +4,21 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
-import android.view.View
 import android.view.KeyEvent
+import android.view.View
 import android.widget.*
 import tv.streamguide.app.TvStyle.dp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** X1 TV Listings layout: full-width grid over video, programme information below. */
 class GuideScreen(
     context: Context,
-    private val mobileControls: Boolean = context.packageManager.hasSystemFeature("android.hardware.touchscreen") &&
-        !context.packageManager.hasSystemFeature("android.software.leanback") &&
-        !context.packageManager.hasSystemFeature("android.hardware.type.television") &&
-        context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK !=
-        android.content.res.Configuration.UI_MODE_TYPE_TELEVISION,
+    @Suppress("UNUSED_PARAMETER") mobileControls: Boolean = false,
     brandLogo: android.graphics.drawable.Drawable? = null,
-) : LinearLayout(context) {
-    private val railButtons = mutableListOf<Triple<Button, String, String>>()
-    private var railExpanded = false
+    private val artwork: TvArtwork? = null,
+) : FrameLayout(context) {
     var onHome: () -> Unit = {}
     var onSources: () -> Unit = {}
     var onSearch: () -> Unit = {}
@@ -32,282 +28,178 @@ class GuideScreen(
     var onFullscreen: () -> Unit = {}
     val previewSlot = FrameLayout(context)
     val grid = EpgGridView(context)
-    val status = TvStyle.text(context, XtreamProvider.HOST, 11f, TvStyle.muted)
-    private val groups = LinearLayout(context).apply { orientation = VERTICAL }
-    private val main = LinearLayout(context).apply { orientation = VERTICAL }
-    private lateinit var rail: LinearLayout
-    private lateinit var sidebar: LinearLayout
-    private val top = LinearLayout(context).apply { orientation = HORIZONTAL }
-    private val title = TvStyle.text(context, "Your TV, in one place.", 23f)
-    private val programmeTime = TvStyle.text(context, "", 13f, TvStyle.muted)
-    private val description = TvStyle.text(context, "Choose a channel from your provider guide.", 13f, TvStyle.muted)
-    private val channelLabel = TvStyle.text(context, "", 11f, TvStyle.accent)
-    private val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-        max = 1000
-        progressTintList = android.content.res.ColorStateList.valueOf(TvStyle.accent)
-        progressBackgroundTintList = android.content.res.ColorStateList.valueOf(TvStyle.playing)
+    val status = TvStyle.text(context, "", 11f, TvStyle.muted)
+    private val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    private val heading = TvStyle.button(context, "Guide / TV Listings") { showGroups() }.apply {
+        contentDescription = "Open or close navigation menu"
+        setOnClickListener { if (menu.visibility == View.VISIBLE) closePanels() else showGroups() }
     }
+    private val clock = TvStyle.text(context, "", 12f)
+    private val information = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+    private val title = TvStyle.text(context, "Choose a programme", 20f)
+    private val description = TvStyle.text(context, "Use the arrow keys or swipe to browse.", 14f)
+    private val programmeTime = TvStyle.text(context, "", 12f)
+    private val channelLabel = TvStyle.text(context, "", 12f)
+    private val poster = artwork?.let { TvArtView(context, it).apply { crop = false } }
+    private val menu = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+    private val groups = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val groupButtons = mutableMapOf<String, Button>()
     private var activeGroup = "all"
-    private val previewHint = TvStyle.text(context, "Select a channel to watch", 14f, TvStyle.muted).apply { gravity = Gravity.CENTER }
-    private val filterLabel = TvStyle.text(context, "All channels", 15f, TvStyle.white)
-    private val countLabel = TvStyle.text(context, "0 channels", 11f, TvStyle.muted)
-    private val topParams = LayoutParams(-1, context.dp(186))
-    private val frameParams = LayoutParams(context.dp(320), -1)
+    private val menuHome = TvStyle.button(context, "Home") { onHome() }.apply { contentDescription = "Home — TV home" }
+    private val searchButton = TvStyle.button(context, "⌕") { onSearch() }.apply { contentDescription = "Search channels" }
+    private val settingsButton = TvStyle.button(context, "⚙") { onSources() }.apply { contentDescription = "Settings and sources" }
+    private var selectedChannel: Channel? = null
+    private var selectedProgramme: Programme? = null
 
     init {
-        orientation = HORIZONTAL
-        setBackgroundColor(TvStyle.background)
-        rail = LinearLayout(context).apply {
-            orientation = VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setBackgroundColor(TvStyle.rail)
-            setPadding(context.dp(5), context.dp(16), context.dp(5), context.dp(12))
-        }
-        addView(rail, LayoutParams(context.dp(52), -1))
-        rail.addView(ImageView(context).apply {
-            setImageDrawable(brandLogo?.constantState?.newDrawable() ?: brandLogo)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "Extreme Hub"
-        }, LayoutParams(-1, context.dp(44)))
-        rail.addView(Space(context), LayoutParams(1, 0, 1f))
-        fun railButton(symbol: String, name: String, action: () -> Unit): Button {
-            val button = TvStyle.button(context, symbol, action).apply {
-                contentDescription = name
-                isFocusable = true
-                isFocusableInTouchMode = true
-                textSize = 23f
-                gravity = Gravity.CENTER
-                setPadding(0, 0, 0, 0)
-            }
-            val label = when (name) {
-                "Search channels" -> "Search"
-                "TV guide" -> "TV"
-                "Settings and sources" -> "Settings"
-                else -> name.substringBefore(" —")
-            }
-            railButtons += Triple(button, symbol, label)
-            button.setOnFocusChangeListener { _, focused -> if (focused) expandRail(true) }
-            rail.addView(button, LayoutParams(-1, context.dp(46)).apply { bottomMargin = context.dp(5) })
-            return button
-        }
-        railButton("⌂", "Home — return to Hub") { onHome() }
-        railButton("⌕", "Search channels") { onSearch() }
-        railButton("▣", "TV guide") { grid.requestFocus(); grid.goToNow() }.isSelected = true
-        railButton("☆", "Favorites") { onFavorites() }
-        railButton("◷", "History") { onHistory() }
-        rail.addView(Space(context), LayoutParams(1, 0, 1f))
-        railButton("⚙", "Settings and sources") { onSources() }
+        setBackgroundColor(Color.BLACK)
+        addView(previewSlot, LayoutParams(-1,-1))
+        addView(View(context).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xE6101216.toInt(),0xC9000000.toInt(),0xE6101420.toInt()))
+        },LayoutParams(-1,-1))
+        content.setPadding(context.dp(30),context.dp(14),context.dp(30),context.dp(12))
+        addView(content,LayoutParams(-1,-1))
+        header.addView(heading,LinearLayout.LayoutParams(context.dp(230),-1))
+        header.addView(TvStyle.text(context,"Select the guide title to change view",11f,TvStyle.muted).apply {
+            gravity=Gravity.CENTER
+        },LinearLayout.LayoutParams(0,-1,1f))
+        header.addView(clock,LinearLayout.LayoutParams(-2,-1))
+        header.addView(searchButton,LinearLayout.LayoutParams(context.dp(38),-1))
+        header.addView(settingsButton,LinearLayout.LayoutParams(context.dp(38),-1))
+        header.addView(ImageView(context).apply {
+            setImageDrawable(brandLogo);scaleType=ImageView.ScaleType.FIT_CENTER
+            contentDescription="Extreme Hub";isFocusable=true
+            setOnClickListener { onHome() }
+        },LinearLayout.LayoutParams(context.dp(56),context.dp(36)))
+        content.addView(header,LinearLayout.LayoutParams(-1,context.dp(38)))
+        content.addView(View(context).apply { setBackgroundColor(TvStyle.line) },LinearLayout.LayoutParams(-1,context.dp(1)))
+        content.addView(grid,LinearLayout.LayoutParams(-1,0,1f))
+        information.setPadding(0,context.dp(12),0,0)
+        poster?.let { information.addView(it,LinearLayout.LayoutParams(context.dp(74),-1).apply { rightMargin=context.dp(16) }) }
+        val details=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.TOP }
+        title.maxLines=1;title.ellipsize=android.text.TextUtils.TruncateAt.END
+        description.maxLines=3;description.ellipsize=android.text.TextUtils.TruncateAt.END
+        description.gravity=Gravity.TOP
+        details.addView(title,LinearLayout.LayoutParams(-1,context.dp(32)))
+        details.addView(description,LinearLayout.LayoutParams(-1,0,1f))
+        information.addView(details,LinearLayout.LayoutParams(0,-1,1f))
+        information.addView(View(context).apply { setBackgroundColor(TvStyle.line) },LinearLayout.LayoutParams(context.dp(1),context.dp(70)).apply {
+            leftMargin=context.dp(18);rightMargin=context.dp(18);topMargin=context.dp(16)
+        })
+        val metadata=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL;setPadding(0,context.dp(16),0,0) }
+        metadata.addView(programmeTime)
+        channelLabel.maxLines=2
+        metadata.addView(channelLabel)
+        metadata.addView(TvStyle.button(context,"Watch") { onFullscreen() }.apply { contentDescription="Watch selected channel" },
+            LinearLayout.LayoutParams(-1,context.dp(32)))
+        information.addView(metadata,LinearLayout.LayoutParams(context.dp(145),-1))
+        content.addView(information,LinearLayout.LayoutParams(-1,context.dp(112)))
+        status.visibility=View.GONE
+        content.addView(status,LinearLayout.LayoutParams(-1,context.dp(20)))
 
-        sidebar = LinearLayout(context).apply {
-            orientation = VERTICAL
-            setPadding(context.dp(12), context.dp(22), context.dp(12), context.dp(14))
-        }
-        addView(sidebar, LayoutParams(context.dp(180), -1))
-        sidebar.addView(TvStyle.text(context, "YOUR PLAYLIST", 10f, TvStyle.muted).apply {
-            letterSpacing = .08f
-            setPadding(context.dp(8), 0, 0, 0)
-        }, LayoutParams(-1, context.dp(32)))
-        sidebar.addView(ScrollView(context).apply {
-            isFillViewport = true
-            addView(groups)
-        }, LayoutParams(-1, 0, 1f))
-
-        main.setPadding(0, context.dp(12), 0, 0)
-        addView(main, LayoutParams(0, -1, 1f))
-        if (mobileControls) {
-            val touchBar = LinearLayout(context).apply { orientation = HORIZONTAL }
-            touchBar.addView(TvStyle.button(context, "☰ Menu") {
-                if (sidebar.visibility == View.VISIBLE) closePanels()
-                else {
-                    rail.visibility = View.VISIBLE
-                    showGroups()
-                }
-            }.apply { contentDescription = "Open or close navigation menu" }, LayoutParams(context.dp(116), -1))
-            main.addView(touchBar, LayoutParams(-1, context.dp(48)))
-        }
-        previewSlot.background = TvStyle.shape(context, Color.BLACK, 5)
-        previewSlot.addView(previewHint, FrameLayout.LayoutParams(-1, -1))
-        previewSlot.isFocusable = true
-        previewSlot.background = TvStyle.focusBackground(context, Color.BLACK)
-        previewSlot.contentDescription = "Video preview. Press OK for full screen."
-        previewSlot.setOnClickListener { onFullscreen() }
-        previewSlot.clipToOutline = true
-        frameParams.leftMargin = context.dp(16)
-        top.addView(previewSlot, frameParams)
-        val details = LinearLayout(context).apply {
-            orientation = VERTICAL
-            setPadding(context.dp(22), context.dp(4), context.dp(24), 0)
-        }
-        top.addView(details, LayoutParams(0, -1, 1f))
-        title.maxLines = 2
-        title.ellipsize = android.text.TextUtils.TruncateAt.END
-        details.addView(title, LayoutParams(-1, -2))
-        details.addView(programmeTime, LayoutParams(-1, context.dp(28)))
-        progress.visibility = View.GONE
-        details.addView(progress, LayoutParams(-1, context.dp(3)))
-        description.maxLines = 4
-        description.ellipsize = android.text.TextUtils.TruncateAt.END
-        details.addView(description, LayoutParams(-1, 0, 1f))
-        details.addView(channelLabel, LayoutParams(-1, context.dp(24)))
-        main.addView(top, topParams)
-        val section = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        section.addView(filterLabel, LayoutParams(0, -1, 1f))
-        section.addView(countLabel)
-        section.visibility = View.GONE
-        main.addView(section, LayoutParams(-1, context.dp(40)))
-        main.addView(grid, LayoutParams(-1, 0, 1f).apply { topMargin = context.dp(12) })
-        status.visibility = View.GONE
-        main.addView(status, LayoutParams(-1, context.dp(26)))
-        rail.visibility = View.VISIBLE
-        sidebar.visibility = View.GONE
-        grid.onExitLeft = { showGroups() }
-        grid.setOnFocusChangeListener { _, focused ->
-            if (focused) {
-                expandRail(false)
-                sidebar.visibility = View.GONE
-            }
-        }
-        grid.onExitUp = { previewSlot.requestFocus() }
+        menu.background=TvStyle.shape(context,0xFA0B1016.toInt(),0)
+        menu.setPadding(context.dp(22),context.dp(22),context.dp(22),context.dp(18))
+        menu.addView(TvStyle.text(context,"Select Your Guide View",22f),LinearLayout.LayoutParams(-1,context.dp(48)))
+        menu.addView(menuHome,LinearLayout.LayoutParams(-1,context.dp(38)))
+        menu.addView(ScrollView(context).apply { addView(groups) },LinearLayout.LayoutParams(-1,0,1f))
+        menu.addView(TvStyle.button(context,"Done") { closePanels() },LinearLayout.LayoutParams(-1,context.dp(38)))
+        addView(menu,LayoutParams(context.dp(300),-1,Gravity.START))
+        grid.onExitLeft={showGroups()}
+        grid.onExitUp={heading.requestFocus()}
         setGroups(emptyList())
-        expandRail(false)
         refreshClock()
     }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val w = View.MeasureSpec.getSize(widthMeasureSpec)
-        val h = View.MeasureSpec.getSize(heightMeasureSpec)
-        val compact = w < context.dp(800)
-        val previewWidth = (w / 3).coerceAtMost(context.dp(320))
-        frameParams.width = previewWidth
-        val previewHeight = (previewWidth * 9 / 16).coerceAtMost((h * .36f).toInt())
-        if (topParams.height != previewHeight) {
-            topParams.height = previewHeight
-            top.layoutParams = topParams
-        }
-        title.textSize = if (compact) 18f else 20f
-        title.maxLines = 1
-        description.textSize = 14f
-        description.maxLines = 6
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    override fun onMeasure(widthMeasureSpec:Int,heightMeasureSpec:Int) {
+        val width = View.MeasureSpec.getSize(widthMeasureSpec)
+        val narrow = width < context.dp(600)
+        content.setPadding(context.dp(if (narrow) 8 else 30),context.dp(if (narrow) 8 else 14),context.dp(if (narrow) 8 else 30),context.dp(if (narrow) 8 else 12))
+        heading.layoutParams = LinearLayout.LayoutParams(if (narrow) 0 else context.dp(230), -1, if (narrow) 1f else 0f)
+        heading.maxLines = 1
+        heading.ellipsize = android.text.TextUtils.TruncateAt.END
+        header.getChildAt(1).visibility = if (narrow) GONE else VISIBLE
+        clock.visibility = if (narrow) GONE else VISIBLE
+        header.getChildAt(5).visibility = if (narrow) GONE else VISIBLE
+        header.layoutParams.height = context.dp(if (narrow) 48 else 38)
+        poster?.visibility = if (narrow) GONE else VISIBLE
+        information.getChildAt(information.childCount - 2).visibility = if (narrow) GONE else VISIBLE
+        information.getChildAt(information.childCount - 1).layoutParams.width = context.dp(if (narrow) 110 else 145)
+        title.textSize = if (narrow) 16f else 20f
+        description.textSize = if (narrow) 12f else 14f
+        menu.layoutParams.width = minOf(context.dp(300), width)
+        information.layoutParams.height=(View.MeasureSpec.getSize(heightMeasureSpec)*.24f).toInt().coerceAtLeast(context.dp(92))
+        super.onMeasure(widthMeasureSpec,heightMeasureSpec)
     }
-
-    fun setGroups(names: List<String>) {
-        groups.removeAllViews()
-        groupButtons.clear()
-        fun item(key: String, label: String, callback: () -> Unit) {
-            val view = TvStyle.button(context, label) { callback() }.apply {
+    fun setGroups(names:List<String>) {
+        groups.removeAllViews();groupButtons.clear()
+        fun item(key:String,label:String,action:()->Unit) {
+            val button=TvStyle.button(context,label,action).apply {
                 isFocusableInTouchMode = true
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                maxLines=1
+                ellipsize=android.text.TextUtils.TruncateAt.END
+                setOnTouchListener { view, event ->
+                    if (event.action == android.view.MotionEvent.ACTION_UP) {
+                        view.performClick()
+                        true
+                    } else false
+                }
             }
-            groupButtons[key] = view
-            groups.addView(view, LayoutParams(-1, context.dp(39)).apply { bottomMargin = context.dp(2) })
+            groupButtons[key]=button;groups.addView(button,LinearLayout.LayoutParams(-1,context.dp(40)))
         }
-        item("all", "All channels") { onGroup(null) }
-        item("favorites", "Favorites") { onFavorites() }
-        item("history", "History") { onHistory() }
-        groups.addView(Space(context), LayoutParams(1, context.dp(14)))
-        names.forEach { name -> item("group:$name", name) { onGroup(name) } }
-        groupButtons[activeGroup]?.isSelected = true
+        item("all","All Channels"){onGroup(null)}
+        item("favorites","Favorite Channels"){onFavorites()}
+        item("history","History"){onHistory()}
+        groups.addView(TvStyle.text(context,"CHANNEL GROUPS",11f,TvStyle.muted),LinearLayout.LayoutParams(-1,context.dp(36)))
+        names.forEach { name->item("group:$name",name){onGroup(name)} }
+        groupButtons[activeGroup]?.isSelected=true
     }
-
-    fun setFilter(key: String, label: String, count: Int) {
-        activeGroup = key
-        filterLabel.text = label
-        countLabel.text = "$count channels"
-        groupButtons.forEach { (id, view) -> view.isSelected = id == key }
+    fun setFilter(key:String,label:String,count:Int) {
+        activeGroup=key
+        heading.text="Guide / ${if(key=="all")"TV Listings" else label}"
+        heading.contentDescription="Open or close navigation menu"
+        groupButtons.forEach { (id,view)->view.isSelected=id==key }
     }
-
-    fun showProgramme(channel: Channel, programme: Programme?, saved: Boolean, now: Long = System.currentTimeMillis()) {
-        title.text = programme?.title ?: channel.name
-        programmeTime.text = programme?.let {
-            val format = SimpleDateFormat("HH:mm", Locale.getDefault())
-            "${format.format(Date(it.start))} – ${format.format(Date(it.end))}   •   ${(it.end - it.start) / 60000} min"
-        } ?: "No programme information"
-        progress.progress = programme?.let {
-            ((now - it.start).toDouble() / (it.end - it.start) * 1000).toInt().coerceIn(0, 1000)
-        } ?: 0
-        description.text = programme?.description?.ifBlank { "No programme description available." }
-            ?: "No guide information supplied by your provider. Try Refresh in Settings."
-        channelLabel.text = (if (saved) "★  " else "") + channel.name + "  •  " + channel.group
+    fun showProgramme(channel:Channel,programme:Programme?,saved:Boolean,now:Long=System.currentTimeMillis()) {
+        selectedChannel=channel;selectedProgramme=programme
+        title.text=programme?.title?:channel.name
+        description.text=programme?.description?.takeIf { it.isNotBlank() }?:"No programme description available."
+        programmeTime.text=programme?.let {
+            val f=SimpleDateFormat("h:mm a",Locale.getDefault())
+            "${f.format(Date(it.start))} – ${f.format(Date(it.end))}"
+        }?:"Live TV"
+        channelLabel.text=(if(saved)"★  " else "")+channel.name
+        poster?.apply {
+            fallback=channel.logo
+            image={ artwork?.programme(selectedProgramme, selectedChannel){invalidate()}?.let { it.poster.ifBlank { it.backdrop } }.orEmpty() }
+        }
     }
-
-    fun setPreviewActive(active: Boolean) { previewHint.visibility = if (active) View.GONE else View.VISIBLE }
-
+    fun setPreviewActive(active:Boolean) { previewSlot.visibility=if(active)View.VISIBLE else View.INVISIBLE }
     fun closePanels() {
-        expandRail(false)
-        sidebar.visibility = View.GONE
+        menu.visibility = View.GONE
+        content.descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
         grid.requestFocus()
     }
-
     fun showGroups() {
-        expandRail(false)
-        sidebar.visibility = View.VISIBLE
-        (groupButtons[activeGroup] ?: groupButtons["all"])?.requestFocus()
+        content.descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        content.clearFocus()
+        menu.visibility=View.VISIBLE
+        (groupButtons[activeGroup]?:groupButtons["all"])?.requestFocus()
     }
-
-    fun backFromPanels(): Boolean {
-        if (railExpanded) {
-            expandRail(false)
-            showGroups()
-            return true
-        }
-        if (sidebar.visibility == View.VISIBLE) {
-            closePanels()
-            return true
-        }
-        return false
+    fun backFromPanels():Boolean {
+        if(menu.visibility!=View.VISIBLE)return false
+        closePanels();return true
     }
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && rail.hasFocus() &&
-            event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)) {
-            val index = railButtons.indexOfFirst { it.first.hasFocus() }
-            val next = (index + if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1)
-                .coerceIn(0, railButtons.lastIndex)
-            railButtons[next].first.requestFocus()
-            return true
+    override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+        if(event.action==KeyEvent.ACTION_DOWN && menu.hasFocus()) {
+            if(event.keyCode==KeyEvent.KEYCODE_DPAD_RIGHT) {closePanels();return true}
+            if(event.keyCode==KeyEvent.KEYCODE_DPAD_LEFT) {menuHome.requestFocus();return true}
         }
-        if (event.action == KeyEvent.ACTION_DOWN && rail.hasFocus() &&
-            event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-            showGroups()
-            return true
-        }
-        if (event.action == KeyEvent.ACTION_DOWN && sidebar.hasFocus()) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    rail.visibility = View.VISIBLE
-                    rail.requestFocus()
-                    return true
-                }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> { closePanels(); return true }
-            }
-        }
+        if(event.action==KeyEvent.ACTION_DOWN && event.keyCode==KeyEvent.KEYCODE_GUIDE) {showGroups();return true}
         return super.dispatchKeyEvent(event)
     }
-
-    private fun expandRail(expanded: Boolean) {
-        railExpanded = expanded
-        rail.layoutParams = rail.layoutParams.apply { width = context.dp(if (expanded) 160 else 52) }
-        railButtons.forEach { (button, icon, label) ->
-            button.text = if (expanded) "$icon   $label" else icon
-            button.textSize = if (expanded) 18f else 23f
-            button.gravity = if (expanded) Gravity.CENTER_VERTICAL or Gravity.START else Gravity.CENTER
-            button.setPadding(if (expanded) context.dp(12) else 0, 0, 0, 0)
-            if (button.contentDescription == "TV guide") {
-                val tvIcon = requireNotNull(context.getDrawable(R.drawable.ic_tv)).mutate()
-                tvIcon.setBounds(0, 0, context.dp(24), context.dp(24))
-                tvIcon.setTintList(button.textColors)
-                button.setCompoundDrawablesRelative(tvIcon, null, null, null)
-                button.compoundDrawablePadding = if (expanded) context.dp(12) else 0
-                button.text = if (expanded) label else ""
-                button.setPadding(context.dp(if (expanded) 12 else 9), 0, 0, 0)
-            }
-        }
-    }
-
-    fun refreshClock(time: Long = System.currentTimeMillis()) {
+    fun refreshClock(time:Long=System.currentTimeMillis()) {
+        clock.text=SimpleDateFormat("h:mm a",Locale.getDefault()).format(Date(time))
         grid.refresh()
     }
 }

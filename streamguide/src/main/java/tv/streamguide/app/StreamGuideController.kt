@@ -47,12 +47,17 @@ class StreamGuideController(
     private val onVoiceSearch: ((String) -> Unit) -> Unit = {},
     private val mobileControls: Boolean? = null,
     private val brandLogo: android.graphics.drawable.Drawable? = null,
+    artworkMetadata: ((String) -> String)? = null,
 ) : ContextThemeWrapper(context, R.style.AppTheme) {
     private val handler = Handler(Looper.getMainLooper())
     private val logos = LogoStore()
+    private val artwork = TvArtwork(artworkMetadata)
+    private var sportsScreen: SportsScreen? = null
     private lateinit var repository: Repository
     private lateinit var root: FrameLayout
     private lateinit var screen: GuideScreen
+    private lateinit var tvHome: TvHomeScreen
+    private var homeVisible = true
     private lateinit var video: PlayerView
     private lateinit var overlay: PlaybackOverlay
     private lateinit var player: ExoPlayer
@@ -83,6 +88,7 @@ class StreamGuideController(
     private val tick = object : Runnable {
         override fun run() {
             screen.refreshClock()
+            tvHome.refreshClock()
             refreshDetails()
             updateOverlay()
             handler.postDelayed(this, 30000)
@@ -138,15 +144,14 @@ class StreamGuideController(
             setBackgroundColor(Color.BLACK)
             keepScreenOn = true
         }
-        screen = if (mobileControls == null) GuideScreen(this, brandLogo = brandLogo)
-            else GuideScreen(this, mobileControls, brandLogo)
-        screen.onHome = ::returnToHub
+        screen = GuideScreen(this, mobileControls ?: false, brandLogo, artwork)
+        screen.onHome = ::showTvHome
         screen.onSources = ::showSources
         screen.onSearch = ::showSearch
         screen.onGroup = { name -> group = name; filter = "all"; searchQuery = ""; filterChannels() }
         screen.onFavorites = { group = null; filter = "favorites"; searchQuery = ""; filterChannels() }
         screen.onHistory = { group = null; filter = "history"; searchQuery = ""; filterChannels() }
-        screen.onFullscreen = ::enterFullscreen
+        screen.onFullscreen = { highlightedChannel?.let { tune(it); enterFullscreen() } }
         screen.grid.logos = logos
         screen.grid.onHighlight = { channel, programme ->
             highlightedChannel = channel
@@ -173,8 +178,21 @@ class StreamGuideController(
         }
         screen.previewSlot.addView(video, 0, FrameLayout.LayoutParams(-1, -1))
         root.addView(screen, FrameLayout.LayoutParams(-1, -1))
+        tvHome = TvHomeScreen(this, logos, brandLogo, artwork).apply {
+            onSports = ::showSports
+            onHub = ::returnToHub
+            onGuide = ::showTvGuide
+            onSearch = ::showSearch
+            onSettings = ::showSources
+            onWatch = { channel -> tune(channel); enterFullscreen() }
+        }
+        root.addView(tvHome, FrameLayout.LayoutParams(-1, -1))
+        screen.visibility = View.GONE
+        screen.previewSlot.removeView(video)
+        tvHome.backdrop.addView(video, FrameLayout.LayoutParams(-1, -1))
+        tvHome.focusNavigation()
         overlay = PlaybackOverlay(this).apply {
-            onGuide = ::exitFullscreen
+            onGuide = { exitFullscreen(openGuide = true) }
             onPause = {
                 if (player.playWhenReady) player.pause() else player.play()
                 updateOverlay()
@@ -188,6 +206,65 @@ class StreamGuideController(
     private fun rebuildLibrary() {
         screen.setGroups(channels.map { it.group }.distinct())
         filterChannels()
+        tvHome.submit(channels, guide, favorites, repository.history())
+    }
+
+    private fun moveVideoTo(slot: FrameLayout) {
+        (video.parent as? android.view.ViewGroup)?.removeView(video)
+        slot.addView(video, 0, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun showTvHome() {
+        closeSports()
+        homeVisible = true
+        screen.visibility = View.GONE
+        tvHome.visibility = View.VISIBLE
+        moveVideoTo(tvHome.backdrop)
+        tvHome.submit(channels, guide, favorites, repository.history())
+        tvHome.focusNavigation()
+    }
+
+    private fun showTvGuide() {
+        closeSports()
+        homeVisible = false
+        tvHome.visibility = View.GONE
+        screen.visibility = View.VISIBLE
+        moveVideoTo(screen.previewSlot)
+        screen.closePanels()
+        screen.grid.requestFocus()
+    }
+
+    private fun closeSports() {
+        sportsScreen?.let { it.close(); root.removeView(it) }
+        sportsScreen = null
+    }
+
+    private fun showSports() {
+        closeSports()
+        val sports = SportsScreen(this, artwork).apply {
+            onBack = ::showTvHome
+            onGuide = ::showTvGuide
+            onEvent = { event ->
+                val matches = event.matchingChannels(channels, guide)
+                if (matches.isEmpty()) {
+                    track(AlertDialog.Builder(this@StreamGuideController).setTitle(event.title)
+                        .setMessage("${event.status}\n${event.networks.joinToString(", ")}\n\nNo matching event listing was found in your TV guide.")
+                        .setPositiveButton("TV Guide") { _, _ -> showTvGuide() }
+                        .setNegativeButton("Close", null).show())
+                } else {
+                    track(AlertDialog.Builder(this@StreamGuideController).setTitle(event.title)
+                        .setItems(matches.map { it.name }.toTypedArray()) { _, index ->
+                            val channel = matches[index]
+                            showTvGuide()
+                            screen.grid.selectChannel(channel.id)
+                            if (event.live) { tune(channel); enterFullscreen() }
+                        }.setNegativeButton("Cancel", null).show())
+                }
+            }
+        }
+        sportsScreen = sports
+        tvHome.visibility = View.GONE
+        root.addView(sports, FrameLayout.LayoutParams(-1, -1))
     }
 
     private fun filterChannels() {
@@ -230,6 +307,7 @@ class StreamGuideController(
     private fun toggleFavorite(channel: Channel) {
         if (!favorites.add(channel.id)) favorites.remove(channel.id)
         repository.saveFavorites(favorites)
+        tvHome.submit(channels, guide, favorites, repository.history())
         filterChannels()
         refreshDetails()
         updateOverlay()
@@ -258,7 +336,7 @@ class StreamGuideController(
 
     private fun showSearch() {
         if (searchScreen != null) return
-        searchScreen = SearchScreen(this, repository, logos, onVoiceSearch).apply {
+        searchScreen = SearchScreen(this, repository, logos, onVoiceSearch, artwork = artwork).apply {
             onChannel = { channel ->
                 tune(channel)
                 playbackFromSearch = true
@@ -332,11 +410,22 @@ class StreamGuideController(
     }
 
     private fun showProgramme(channel: Channel, programme: Programme) {
-        val format = SimpleDateFormat("EEE, d MMM  HH:mm", Locale.getDefault())
-        sidePanel(programme.title, listOf(
-            "Watch ${channel.name}" to { tune(channel) },
-            "Channel schedule" to { showSchedule(channel) },
-        ), "${format.format(Date(programme.start))}\n\n${programme.description.ifBlank { "No description available." }}")
+        val dialog = Dialog(this)
+        dialog.setContentView(ProgrammeScreen(this, channel, programme, artwork,
+            onWatch = { dialog.dismiss(); tune(channel); enterFullscreen() },
+            onSchedule = { dialog.dismiss(); showSchedule(channel) },
+            onClose = { dialog.dismiss() }))
+        track(dialog).show()
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setLayout(-1, -1)
+            addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            @Suppress("DEPRECATION")
+            decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        }
     }
 
     private fun showSchedule(channel: Channel) {
@@ -381,7 +470,7 @@ class StreamGuideController(
                         screen.status.visibility = View.GONE
                         if (first) {
                             screen.grid.selectChannel(repository.lastChannel)
-                            screen.grid.requestFocus()
+                            if (!homeVisible) screen.grid.requestFocus()
                         }
                     }
                 }
@@ -392,7 +481,7 @@ class StreamGuideController(
                 result.onSuccess {
                     applySession(it)
                     screen.status.visibility = if (it.guideWarning == null) View.GONE else View.VISIBLE
-                    if (searchScreen == null && !screen.hasFocus()) screen.grid.requestFocus()
+                    if (!homeVisible && searchScreen == null && !screen.hasFocus()) screen.grid.requestFocus()
                     initialStreamUrl?.let { url -> channels.firstOrNull { channel -> channel.url == url }?.let(::tune) }
                 }.onFailure {
                     screen.status.text = providerError(it)
@@ -417,13 +506,22 @@ class StreamGuideController(
         else -> "Unable to connect securely to the provider. Please try again."
     }
     private fun resetPlayback() {
-        player.stop()
-        player.clearMediaItems()
-        playingChannel = null
+        stopPlayback()
         highlightedChannel = null
         highlightedProgramme = null
+    }
+
+    private fun stopPlayback() {
+        resumePlayback = false
+        playingChannel = null
+        player.pause()
+        player.stop()
+        player.clearMediaItems()
         video.visibility = View.GONE
         screen.setPreviewActive(false)
+        screen.grid.submit(visibleChannels, guide, favorites, null)
+        playbackState = "Stopped"
+        if (!busy) screen.status.text = playbackState
     }
 
     private fun <T> runTask(message: String, work: () -> T, done: (T) -> Unit) {
@@ -448,7 +546,8 @@ class StreamGuideController(
         if (player.mediaItemCount == 0) { highlightedChannel?.let(::tune) ?: toast("Select a channel first"); if (player.mediaItemCount == 0) return }
         fullscreen = true
         onFullscreenChanged(true)
-        screen.previewSlot.removeView(video)
+        (video.parent as? android.view.ViewGroup)?.removeView(video)
+        tvHome.visibility = View.GONE
         screen.visibility = View.GONE
         root.addView(video, FrameLayout.LayoutParams(-1, -1))
         root.addView(overlay, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
@@ -464,17 +563,19 @@ class StreamGuideController(
         handler.postDelayed(hideControls, 7000)
     }
 
-    private fun exitFullscreen() {
+    private fun exitFullscreen(openGuide: Boolean = false) {
         if (!fullscreen) return
         fullscreen = false
         onFullscreenChanged(false)
         handler.removeCallbacks(hideControls)
         root.removeView(overlay)
         root.removeView(video)
-        screen.previewSlot.addView(video, 0, FrameLayout.LayoutParams(-1, -1))
-        screen.visibility = View.VISIBLE
-        screen.closePanels()
-        if (playbackFromSearch) {
+        if (openGuide) {
+            playbackFromSearch = false
+            searchScreen?.visibility = View.GONE
+            showTvGuide()
+        } else if (homeVisible) showTvHome() else showTvGuide()
+        if (!openGuide && playbackFromSearch) {
             playbackFromSearch = false
             searchScreen?.visibility = View.VISIBLE
             searchScreen?.restoreResultFocus()
@@ -483,15 +584,21 @@ class StreamGuideController(
 
     fun onBackPressed() {
         if (destroyed) return
+        if (playingChannel != null || player.mediaItemCount > 0) stopPlayback()
         if (fullscreen) { exitFullscreen(); return }
+        if (sportsScreen != null) { showTvHome(); return }
         searchScreen?.let {
             it.close()
             root.removeView(it)
             searchScreen = null
-            screen.closePanels()
+            if (homeVisible) tvHome.focusNavigation() else screen.closePanels()
             return
         }
-        if (screen.backFromPanels()) return
+        if (!homeVisible) {
+            if (screen.backFromPanels()) return
+            showTvHome()
+            return
+        }
         returnToHub()
     }
 
@@ -555,6 +662,8 @@ class StreamGuideController(
         if (destroyed) return
         destroyed = true
         searchScreen?.close()
+        closeSports()
+        artwork.close()
         handler.removeCallbacksAndMessages(null)
         dialogs.toList().forEach { it.dismiss() }
         dialogs.clear()

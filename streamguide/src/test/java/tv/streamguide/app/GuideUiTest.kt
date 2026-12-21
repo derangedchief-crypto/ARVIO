@@ -88,7 +88,7 @@ class GuideUiTest {
         controller.pause().stop().destroy()
     }
 
-    @Test fun tvKeepsIconRailAndHasNoTouchToolbarOrDuplicateSearch() {
+    @Test fun tvGuideHasOneSearchAndAccessibleGuideViewMenu() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val activity = controller.get()
         Shadows.shadowOf(activity.packageManager).setSystemFeature("android.hardware.touchscreen", true)
@@ -100,33 +100,25 @@ class GuideUiTest {
         fun descendants(view: View): List<View> = listOf(view) +
             if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
         val views = descendants(screen)
-        assertFalse(views.any { it.contentDescription == "Open or close navigation menu" })
+        assertEquals(1, views.count { it.contentDescription == "Open or close navigation menu" })
         assertEquals(1, views.count { it.contentDescription == "Search channels" })
         assertFalse(views.filterIsInstance<android.widget.TextView>().any { it.text == "StreamGuide" || it.text == "Search" })
         val branding = views.filterIsInstance<android.widget.ImageView>().filter { it.contentDescription == "Extreme Hub" }
         assertEquals(1, branding.size)
         assertNotNull(branding.single().drawable)
-        val home = views.filterIsInstance<Button>().single { it.contentDescription == "Home — return to Hub" }
+        val home = views.filterIsInstance<Button>().single { it.contentDescription == "Home — TV home" }
         screen.closePanels()
+        assertFalse(home.isShown)
+        screen.showGroups()
         assertTrue(home.isShown)
-        assertEquals("⌂", home.text.toString())
-        home.requestFocus()
-        assertTrue(home.text.contains("Home"))
-        repeat(5) {
-            screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
-            screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN))
-        }
+        assertTrue(screen.backFromPanels())
+        assertFalse(home.isShown)
+        assertTrue(screen.grid.hasFocus())
         val settings = views.filterIsInstance<Button>().single { it.contentDescription == "Settings and sources" }
-        assertTrue(settings.hasFocus())
         var openedSettings = false
         screen.onSources = { openedSettings = true }
-        screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
-        screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
+        settings.performClick()
         assertTrue(openedSettings)
-        screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
-        assertEquals("⌂", home.text.toString())
-        assertTrue(home.isShown)
-        assertFalse(home.hasFocus())
         controller.pause().stop().destroy()
     }
 
@@ -205,7 +197,7 @@ class GuideUiTest {
         menu.performClick()
         size(screen, 1280, 720)
         assertTrue(settings.isShown)
-        assertEquals(1280 - (52 * activity.resources.displayMetrics.density).toInt(), screen.grid.width)
+        assertEquals(1280 - (60 * activity.resources.displayMetrics.density).toInt(), screen.grid.width)
         controller.pause().stop().destroy()
     }
 
@@ -220,7 +212,7 @@ class GuideUiTest {
         screen.grid.goToNow()
         size(screen, 1920, 1080)
         screen.grid.requestFocus()
-        val collapsedWidth = 1920 - (52 * activity.resources.displayMetrics.density).toInt()
+        val collapsedWidth = 1920 - (60 * activity.resources.displayMetrics.density).toInt()
         assertEquals(collapsedWidth, screen.grid.width)
         press(screen.grid, KeyEvent.KEYCODE_DPAD_LEFT)
         size(screen, 1920, 1080)
@@ -265,7 +257,7 @@ class GuideUiTest {
             category.performClick()
             size(screen, 1920, 1080)
             assertTrue(category.isShown)
-            assertTrue(category.hasFocus())
+            assertTrue("Selected ${channel.group}; focused=${screen.findFocus()}; category=$category", category.hasFocus())
             assertTrue(category.isSelected)
             assertTrue(screen.grid.width < 1920)
             assertEquals(channel to programmes[index], highlighted)
@@ -274,7 +266,7 @@ class GuideUiTest {
         screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT))
         size(screen, 1920, 1080)
         assertTrue(screen.grid.hasFocus())
-        assertEquals(1920 - (52 * controller.get().resources.displayMetrics.density).toInt(), screen.grid.width)
+        assertEquals(1920 - (60 * controller.get().resources.displayMetrics.density).toInt(), screen.grid.width)
         assertFalse(screen.backFromPanels())
         assertEquals(channels.last() to programmes.last(), highlighted)
         controller.pause().stop().destroy()
@@ -294,7 +286,7 @@ class GuideUiTest {
         screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
         fun descendants(view: View): List<View> = listOf(view) +
             if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
-        val home = descendants(screen).single { it.contentDescription == "Home — return to Hub" }
+        val home = descendants(screen).single { it.contentDescription == "Home — TV home" }
         assertTrue(home.isShown)
         var returned = false
         screen.onHome = { returned = true }
@@ -356,7 +348,7 @@ class GuideUiTest {
         screen.grid.submit(emptyList(), Guide(emptyList()), emptySet(), null)
         size(screen, 1280, 720)
         assertTrue(screen.grid.height > 200)
-        assertTrue(screen.previewSlot.height <= 288)
+        assertEquals(720, screen.previewSlot.height)
         assertTrue(screen.previewSlot.width > 100)
         capture(screen, "empty-1280x720.png", 1280, 720)
         controller.pause().stop().destroy()
@@ -401,12 +393,11 @@ class GuideUiTest {
         view.draw(Canvas(bitmap))
         val directory = File("build/visual-checks").apply { mkdirs() }
         File(directory, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        // Reference captures were generated by the unmodified StreamGuide 0.3.4
-        // app with this same fixture, size and Robolectric SDK.
-        val referenceFolder = if (name.startsWith("playback-")) "streamguide-0.3.4" else "hub-navigation"
-        if (referenceFolder == "hub-navigation" && System.getenv("UPDATE_HUB_SCREENSHOTS") == "1") {
+        // TV refresh baselines are separate from the original integration design.
+        val referenceFolder = "tv-visual-refresh"
+        if (System.getenv("UPDATE_HUB_SCREENSHOTS") == "1") {
             val target = File("src/test/resources/$referenceFolder/$name")
-            target.parentFile.mkdirs()
+            target.parentFile?.mkdirs()
             target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             bitmap.recycle()
             return

@@ -1,0 +1,36 @@
+package tv.streamguide.app
+
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SportsFeedTest {
+    @Test fun parsesRealFeedShapeAndSkipsIncompleteEvents() {
+        val events = SportsFeed.parse("""
+            {"events":[{"id":"game1","name":"New York Knicks at Cleveland Cavaliers",
+             "date":"2026-12-22T00:00Z",
+             "status":{"type":{"state":"pre","completed":false,"shortDetail":"7:00 PM"}},
+             "competitions":[{"competitors":[
+                {"team":{"displayName":"New York Knicks","logo":"https://example.test/ny.png"},"score":"0"},
+                {"team":{"displayName":"Cleveland Cavaliers","logo":"https://example.test/cle.png"},"score":"0"}
+             ],"broadcasts":[{"names":["ESPN"]}]}]}, {"id":"incomplete"}]}
+        """.trimIndent(), "NBA")
+        assertEquals(1, events.size)
+        val event = events.single()
+        assertFalse(event.live)
+        assertFalse(event.finished)
+        assertEquals(listOf("ESPN"), event.networks)
+        assertEquals(2, event.badges.size)
+        val correct = Channel("NBA 1", "https://example.test/1", tvgId = "one")
+        val wrong = Channel("NBA 2", "https://example.test/2", tvgId = "two")
+        val guide = Guide(listOf(
+            Programme("one", "Cleveland Cavaliers vs New York Knicks", event.start, event.start + 7200000),
+            Programme("two", "Knicks vs Cavaliers", event.start + 86400000, event.start + 93600000),
+        ))
+        assertEquals(listOf(correct), event.matchingChannels(listOf(correct, wrong), guide))
+    }
+}

@@ -11,9 +11,14 @@ data class Channel(
     val logo: String = "",
 ) {
     val id: String by lazy {
-        MessageDigest.getInstance("SHA-256")
+        val bytes = MessageDigest.getInstance("SHA-256")
             .digest("$tvgId\u0000$url".toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+        // Avoid allocating a Formatter for every byte when a large lineup loads.
+        val hex = "0123456789abcdef"
+        CharArray(bytes.size * 2) { index ->
+            val byte = bytes[index / 2].toInt() and 0xff
+            hex[if (index % 2 == 0) byte ushr 4 else byte and 0xf]
+        }.concatToString()
     }
 }
 
@@ -25,6 +30,8 @@ data class Programme(
     val start: Long,
     val end: Long,
     val description: String = "",
+    val artwork: String = "",
+    val category: String = "",
 )
 
 class Guide(

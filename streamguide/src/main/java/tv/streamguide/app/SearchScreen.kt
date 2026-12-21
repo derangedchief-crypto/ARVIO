@@ -29,13 +29,14 @@ internal fun searchLibrary(channels: List<Channel>, guide: Guide, query: String,
     )
 }
 
-/** Original TiviMate search layout, independently drawn using Hub's loaded library. */
+/** TV search with a remote-friendly alphabet keyboard and programme artwork. */
 class SearchScreen(
     context: Context,
     private val repository: Repository,
     private val logos: LogoStore,
     private val voiceSearch: ((String) -> Unit) -> Unit = {},
     private val worker: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor(),
+    private val artwork: TvArtwork? = null,
 ) : LinearLayout(context) {
     var onChannel: (Channel) -> Unit = {}
     var onProgramme: (Channel, Programme) -> Unit = { _, _ -> }
@@ -52,20 +53,22 @@ class SearchScreen(
         setSingleLine(true)
         hint = "Search"
         textSize = 18f
-        setTextColor(Color.rgb(65, 68, 71))
-        setHintTextColor(Color.rgb(115, 118, 121))
+        setTextColor(TvStyle.white)
+        setHintTextColor(TvStyle.muted)
         setPadding(context.dp(24), 0, context.dp(18), 0)
-        background = TvStyle.shape(context, Color.rgb(190, 193, 196), 8)
-        imeOptions = EditorInfo.IME_ACTION_SEARCH
+        background = TvStyle.shape(context, TvStyle.rail, 0).apply { setStroke(context.dp(1), TvStyle.line) }
+        imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        showSoftInputOnFocus = (context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_TYPE_MASK) != android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
         contentDescription = "Search channels and programmes"
     }
     private val update = Runnable { search() }
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Color.rgb(28, 35, 43))
+        setBackgroundColor(Color.BLACK)
         setPadding(context.dp(24), context.dp(24), context.dp(24), context.dp(16))
-        val header = FrameLayout(context)
+        val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         val microphone = object : View(context) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             override fun onDraw(canvas: Canvas) {
@@ -88,9 +91,9 @@ class SearchScreen(
             setOnFocusChangeListener { _, _ -> invalidate() }
             setOnClickListener { voiceSearch { if (!closed) queryField.setText(it) } }
         }
-        header.addView(microphone, FrameLayout.LayoutParams(context.dp(62), context.dp(62)).apply { leftMargin = context.dp(26) })
-        header.addView(queryField, FrameLayout.LayoutParams(-1, context.dp(56)).apply {
-            leftMargin = context.dp(154); rightMargin = context.dp(158); topMargin = context.dp(2)
+        header.addView(microphone, LayoutParams(context.dp(48), context.dp(48)))
+        header.addView(queryField, LayoutParams(0, context.dp(56), 1f).apply {
+            leftMargin = context.dp(8); rightMargin = context.dp(8)
         })
         header.addView(TvStyle.button(context, "⚙") {
             options = AlertDialog.Builder(context).setTitle("Search")
@@ -98,9 +101,36 @@ class SearchScreen(
                     showKinds[index] = enabled
                     search()
                 }.setPositiveButton("Done", null).show()
-        }.apply { contentDescription = "Search settings"; textSize = 24f }, FrameLayout.LayoutParams(context.dp(40), context.dp(56), Gravity.END))
+        }.apply { contentDescription = "Search settings"; textSize = 24f; gravity = Gravity.CENTER; setPadding(0, 0, 0, 0) },
+            LayoutParams(context.dp(48), context.dp(56)))
         addView(header, LayoutParams(-1, context.dp(98)))
-        addView(ScrollView(context).apply { addView(results) }, LayoutParams(-1, 0, 1f))
+        val body = LinearLayout(context)
+        val keyboard = LinearLayout(context).apply { orientation = VERTICAL }
+        keyboard.addView(TvStyle.text(context, "Search", 24f), LayoutParams(-1, context.dp(42)))
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".chunked(6).forEach { letters ->
+            val keys = LinearLayout(context)
+            letters.forEach { letter ->
+                keys.addView(TvStyle.button(context, letter.toString()) {
+                    queryField.append(letter.toString())
+                }.apply { gravity = Gravity.CENTER }, LayoutParams(0, context.dp(37), 1f))
+            }
+            keyboard.addView(keys)
+        }
+        val editing = LinearLayout(context)
+        listOf("Space" to { queryField.append(" ") }, "Delete" to {
+            val length = queryField.text.length
+            if (length > 0) queryField.text.delete(length - 1, length)
+            Unit
+        }, "Clear" to { queryField.setText("") }).forEach { (label, action) ->
+            editing.addView(TvStyle.button(context, label) { action() }.apply { textSize = 11f },
+                LayoutParams(0, context.dp(38), 1f))
+        }
+        keyboard.addView(editing)
+        body.addView(ScrollView(context).apply { addView(keyboard) },
+            LayoutParams(context.dp(240), -1).apply { rightMargin = context.dp(26) })
+        if (queryField.showSoftInputOnFocus) body.getChildAt(0).visibility = View.GONE
+        body.addView(ScrollView(context).apply { addView(results) }, LayoutParams(0, -1, 1f))
+        addView(body, LayoutParams(-1, 0, 1f))
         queryField.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -119,16 +149,6 @@ class SearchScreen(
             } else false
         }
         showHistory()
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        // Keep the original TV proportions; don't squeeze the entry on phones.
-        val width = View.MeasureSpec.getSize(widthMeasureSpec)
-        val params = queryField.layoutParams as FrameLayout.LayoutParams
-        val tvWidth = width >= context.dp(800)
-        params.leftMargin = if (tvWidth) context.dp(154) else (width * .18f).toInt()
-        params.rightMargin = if (tvWidth) context.dp(158) else context.dp(48)
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
     fun submit(items: List<Channel>, data: Guide) {
@@ -186,7 +206,11 @@ class SearchScreen(
                     action()
                 }
             }
-            val image = object : View(context) {
+            val programme = guide.schedule(channel, System.currentTimeMillis()).firstOrNull { it.title == subtitle }
+            val image = if (artwork != null) TvArtView(context, artwork).apply {
+                fallback = channel.logo
+                image = { artwork.programme(programme, channel) { invalidate() }.let { it.backdrop.ifBlank { it.poster } } }
+            } else object : View(context) {
                 private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
                 override fun onDraw(canvas: Canvas) {
                     val bitmap = logos.get(channel.logo) { invalidate() }
@@ -200,22 +224,22 @@ class SearchScreen(
                     }
                 }
             }
-            card.addView(image, LayoutParams(-1, context.dp(46)))
+            card.addView(image, LayoutParams(-1, context.dp(80)))
             listOf(channel.name, subtitle).forEach { label ->
                 card.addView(TvStyle.text(context, label, 14f, TvStyle.white).apply {
                     maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
                 }, LayoutParams(-1, context.dp(20)))
             }
-            cards.addView(card, LayoutParams(context.dp(124), context.dp(94)).apply { rightMargin = context.dp(8) })
+            cards.addView(card, LayoutParams(context.dp(185), context.dp(134)).apply { rightMargin = context.dp(8) })
         }
         results.addView(HorizontalScrollView(context).apply { addView(cards) },
-            LayoutParams(-1, context.dp(126)))
+            LayoutParams(-1, context.dp(148)))
     }
 
     private fun showHistory() {
         results.removeAllViews()
         val heading = LinearLayout(context).apply {
-            setPadding(context.dp(168), 0, context.dp(156), 0)
+            setPadding(context.dp(8), 0, context.dp(8), 0)
         }
         heading.addView(TvStyle.text(context, "Search history", 14f, TvStyle.muted), LayoutParams(0, context.dp(40), 1f))
         heading.addView(TvStyle.button(context, "×") { repository.clearSearches(); showHistory() }.apply {

@@ -1,0 +1,55 @@
+package tv.streamguide.app
+
+import android.app.Activity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.annotation.Config
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "port-mdpi")
+class MobileLayoutTest {
+    private fun size(view: View) {
+        view.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, 360, 800)
+    }
+    private fun descendants(view: View): List<View> = listOf(view) +
+        if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
+
+    @Test fun portraitGuideKeepsSearchAndSettingsOnScreen() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val screen = GuideScreen(activity, mobileControls = true)
+        activity.setContentView(screen)
+        size(screen)
+        assertTrue(screen.grid.width > 300)
+        for (label in listOf("Search channels", "Settings and sources")) {
+            val button = descendants(screen).first { it.contentDescription == label }
+            val bounds = android.graphics.Rect()
+            assertTrue(button.getGlobalVisibleRect(bounds))
+            assertTrue(bounds.right <= 360)
+            assertTrue(bounds.height() >= 48)
+        }
+    }
+
+    @Test fun portraitHomeNavigationRemainsScrollableAndClickable() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val logos = LogoStore()
+        val screen = TvHomeScreen(activity, logos)
+        activity.setContentView(screen)
+        size(screen)
+        var opened = false
+        screen.onSports = { opened = true }
+        val sports = descendants(screen).filterIsInstance<Button>().first { it.text == "Sports" }
+        assertTrue(sports.height >= 48)
+        sports.performClick()
+        assertTrue(opened)
+        assertTrue(descendants(screen).any { it is android.widget.HorizontalScrollView && it.width <= 360 })
+        logos.close()
+    }
+}

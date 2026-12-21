@@ -29,7 +29,8 @@ internal class LibraryCache(context: Context, scope: String) {
             if (!file.baseFile.exists() || file.baseFile.length() > 256L * 1024 * 1024) return null
             JsonReader(file.openRead().bufferedReader()).use { input ->
                 input.beginArray()
-                require(input.nextInt() == 1)
+                val version = input.nextInt()
+                require(version in 1..2)
                 val username = input.nextString()
                 if (username != login.username) return null
                 val loaded = input.nextLong()
@@ -57,7 +58,8 @@ internal class LibraryCache(context: Context, scope: String) {
                 while (input.hasNext()) {
                     require(programmes.size < 300_000)
                     input.beginArray()
-                    programmes += Programme(input.nextString(), input.nextString(), input.nextLong(), input.nextLong(), input.nextString())
+                    val programme = Programme(input.nextString(), input.nextString(), input.nextLong(), input.nextLong(), input.nextString())
+                    programmes += if (version >= 2) programme.copy(artwork = input.nextString(), category = input.nextString()) else programme
                     input.endArray()
                 }
                 input.endArray()
@@ -66,7 +68,8 @@ internal class LibraryCache(context: Context, scope: String) {
                 while (input.hasNext()) { require(aliases.size < 100_000); aliases[input.nextName()] = input.nextString() }
                 input.endObject()
                 input.endArray()
-                CachedLibrary(ProviderSession(ProviderAccount(username, status, expiry, format), channels, Guide(programmes, aliases), null), loaded)
+                CachedLibrary(ProviderSession(ProviderAccount(username, status, expiry, format), channels, Guide(programmes, aliases), null),
+                    if (version < 2) 0 else loaded)
                     .also { latest = Triple(name, username, it) }
             }
         }.getOrNull()
@@ -82,7 +85,7 @@ internal class LibraryCache(context: Context, scope: String) {
         try {
             val session = cached.session
             val writer = JsonWriter(output.bufferedWriter())
-            writer.beginArray().value(1).value(login.username).value(cached.loadedAt)
+            writer.beginArray().value(2).value(login.username).value(cached.loadedAt)
                 .value(session.account.status).value(session.account.expiresAt ?: 0).value(session.account.format)
             writer.beginArray()
             session.channels.forEach { channel ->
@@ -91,7 +94,8 @@ internal class LibraryCache(context: Context, scope: String) {
             }
             writer.endArray().beginArray()
             session.guide.cachedProgrammes().forEach {
-                writer.beginArray().value(it.channel).value(it.title).value(it.start).value(it.end).value(it.description).endArray()
+                writer.beginArray().value(it.channel).value(it.title).value(it.start).value(it.end).value(it.description)
+                    .value(it.artwork).value(it.category).endArray()
             }
             writer.endArray().beginObject()
             session.guide.cachedAliases().forEach { (alias, id) -> writer.name(alias).value(id) }

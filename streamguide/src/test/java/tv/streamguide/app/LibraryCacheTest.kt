@@ -70,13 +70,16 @@ class LibraryCacheTest {
         val channel = Channel("Alias Name", XtreamProvider.stream(login, 7, "ts"))
         val now = System.currentTimeMillis()
         val session = ProviderSession(ProviderAccount(login.username, "Active", null, "ts"),
-            listOf(channel), Guide(listOf(Programme("epg-id", "Alias show", now - 1000, now + 10000)),
+            listOf(channel), Guide(listOf(Programme("epg-id", "Alias show", now - 1000, now + 10000,
+                artwork = "https://example.test/banner.jpg", category = "Sports")),
                 mapOf("alias name" to "epg-id")), null)
         cache.save(login, CachedLibrary(session, now))
         LibraryCache.clearMemory()
         assertNull(cache.load(ProviderCredentials("another-user", "password")))
         val restored = cache.load(login)!!.session
         assertEquals("Alias show", restored.guide.now(restored.channels.single(), now)?.title)
+        assertEquals("https://example.test/banner.jpg", restored.guide.now(restored.channels.single(), now)?.artwork)
+        assertEquals("Sports", restored.guide.now(restored.channels.single(), now)?.category)
         assertNull(LibraryCache(activity.get(), "other-profile").load(login))
         activity.pause().stop().destroy()
     }

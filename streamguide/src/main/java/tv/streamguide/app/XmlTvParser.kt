@@ -24,6 +24,8 @@ object XmlTvParser {
         var end: Long? = null
         var title = ""
         var description = ""
+        var artwork = ""
+        var category = ""
         var channelDefinition: String? = null
         var inProgramme = false
         var rootSeen = false
@@ -43,6 +45,8 @@ object XmlTvParser {
                         end = timestamp(parser.getAttributeValue(null, "stop"))
                         title = ""
                         description = ""
+                        artwork = ""
+                        category = ""
                     }
                     "title" -> if (inProgramme) {
                         val text = parser.nextText()
@@ -51,6 +55,14 @@ object XmlTvParser {
                     "desc" -> if (inProgramme) {
                         val text = parser.nextText()
                         if (description.isBlank()) description = text.take(4000)
+                    }
+                    "icon" -> if (inProgramme && artwork.isBlank()) {
+                        val url = parser.getAttributeValue(null, "src").orEmpty()
+                        if (url.startsWith("https://") || url.startsWith("http://")) artwork = url
+                    }
+                    "category" -> if (inProgramme) {
+                        val text = parser.nextText()
+                        category = listOf(category, text).filter { it.isNotBlank() }.joinToString(", ")
                     }
                 }
                 XmlPullParser.END_TAG -> when (parser.name) {
@@ -62,7 +74,7 @@ object XmlTvParser {
                             e > s && e > now && s < now + 8 * 86400000L &&
                             (channelIds == null || channel in channelIds) &&
                             counts.getOrDefault(channel, 0) < perChannelLimit) {
-                            programmes += Programme(channel, title, s, e, description)
+                            programmes += Programme(channel, title, s, e, description, artwork, category)
                             counts[channel] = counts.getOrDefault(channel, 0) + 1
                             require(programmes.size <= 300000) { "Guide is too large (maximum 300,000 upcoming programmes)." }
                         }

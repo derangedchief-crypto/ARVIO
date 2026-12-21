@@ -1,0 +1,110 @@
+# Live TV visual refresh
+
+Branch: `design/tv-visual-refresh`, based on `integration/hub-streamguide`.
+
+Reference: the user's Rogers Xfinity home-screen images and
+https://www.rogers.com/tv (reviewed 21 December 2026).
+
+The selected guide reference is the user's second image: full-width listings,
+blue selection, and programme information below the grid. Home follows the
+floating-navigation Rogers reference. All changes are confined to StreamGuide
+and its host TV-route binding.
+
+Home, guide details, search results and programme details now support actual
+provider XMLTV imagery and title-matched TMDB artwork, using Hub's existing
+network configuration. TVmaze supplies matching show backgrounds/posters when
+TMDB is unavailable or lacks a backdrop. Unmatched titles retain channel-logo fallbacks. XMLTV
+categories and imagery survive the metadata cache, which can still read v1 files.
+V1 metadata is displayed immediately and refreshed to obtain the new image fields.
+
+Sports is an event-first screen with league tabs, actual ESPN schedules and
+scores, team badges, and team-specific fanart from TheSportsDB. Event channel
+matching requires both team names and an overlapping programme time; an
+unmatched event opens an availability message rather than an unrelated stream.
+These are external public services; coverage and availability are not guaranteed.
+Their artwork and schedules are independent of Rogers/Xfinity's editorial feeds.
+
+Search includes an alphabet keyboard usable with a TV remote. Programme details
+open over real programme artwork. Settings continues to expose the app's actual
+refresh and sign-out controls.
+
+## Visual research
+
+- Rogers official interactive tutorial, version 202.0.2:
+  https://www.rogers.com/support/device-guides/en/connected-home/tutorial/rogers-xfinity-tv-streaming-device/202.0.2/feature_settop_homescreen-getting-to-know-your-rogers-xfinity-tv-home-screen
+- Rogers official guide walkthrough (downloaded and inspected as video frames):
+  https://www.youtube.com/watch?v=Q70ikrtqFos
+- Xfinity's guide information description:
+  https://www.xfinity.com/support/articles/x1-guide-view-program-information-in-the-guide
+
+Reference captures are research material, not bundled app assets.
+
+Artwork services: [TMDB](https://www.themoviedb.org/),
+[TVmaze](https://www.tvmaze.com/api) (CC BY-SA attribution appears on TV Home),
+and [TheSportsDB](https://www.thesportsdb.com/).
+Initial validation found no usable direct TMDB key and a proxy returning HTTP 502.
+The user subsequently supplied a key through the private secret card; it is held
+only in ignored local configuration. A direct request returned HTTP 200 and a
+matching backdrop for “Long Lost Christmas.” TVmaze remains a show-artwork fallback.
+
+Selecting a card opens live playback. Back returns to the TV landing page when
+playback began there; guide-origin playback returns to the guide. Guide Home opens
+the TV landing page, and Back from that page returns to Hub.
+
+Unit-test visual baselines use fixtures and do not establish device playback.
+
+## Initial version validation — 21 December 2026
+
+- Full `:app:assembleSideloadDebug` build passed.
+- All 41 StreamGuide unit tests passed; `:streamguide:lintDebug` passed.
+- APK installed and launched on the Android 35 emulator with KVM acceleration.
+- The supplied test subscription activated through the normal app screen and
+  returned 28,851 live channels during Hub onboarding.
+- Real logged-in runtime screenshots are in `screenshots/tv-visual-refresh/`:
+  TV Home, TV Guide, and Search, captured with ADB from the installed APK.
+- Provider channel logos and EPG titles/descriptions loaded successfully.
+- The selected World Poker Tour stream remained buffering during capture.
+  Video playback and the live backdrop are not yet runtime-verified.
+
+## Revised X1-style version
+
+- `Build Test APK` now builds the signed `sideloadInternalTest` variant with
+  repository secrets (TMDB, Cloud Stream, cloud account configuration, signing).
+  It uploads an Actions artifact only, with read-only repository permissions.
+  It does not publish customer releases or change update feeds. Its `.test`
+  application ID installs alongside the customer app.
+
+- Guide hints use generic arrow-key, selection, and swipe language. Selecting
+  the guide title opens navigation. Back stops and clears playback before returning
+  to the previous screen, including when video is playing behind the guide.
+  The on-screen TV Guide action keeps playback running and opens the guide.
+  No dedicated STB Guide key is required.
+
+- Artwork matching now excludes sports/news from entertainment-title lookup,
+  uses programme type and description to disambiguate films, and keys cached
+  matches by context. Provider artwork remains preferred; fallback logos fit
+  their cards without cropping.
+- Live TV permits phone rotation while retaining landscape on TVs. Narrow
+  layouts use scrollable Home navigation, a one-hour swipeable guide with taller
+  rows, and scrollable programme details. Mobile Search uses the system keyboard;
+  television Search retains the D-pad alphabet keyboard.
+
+- On Now uses a randomized, interleaved mix of popular Canadian/US sports, news,
+  and entertainment networks with current EPG listings. CP24/CP42 are included
+  when available; ATN, international groups, backup feeds, and duplicate quality
+  variants are excluded. Each new Home instance gets a fresh shuffle, retained
+  during that visit's metadata updates. There is no unfiltered channel fallback.
+
+- Full APK build, 43 StreamGuide tests, and lint pass.
+- Separate visual baselines live in `streamguide/src/test/resources/tv-visual-refresh/`.
+- A real-device startup ANR exposed expensive per-byte channel-ID formatting.
+  The replacement preserves existing IDs (covered by a compatibility test), and
+  the grid no longer scans IDs when there is no previous selection.
+- Sports date parsing covers ESPN's minute-precision timestamps.
+- TMDB configuration is local and ignored; no key is stored in source.
+- Real logged-in emulator captures under `screenshots/tv-visual-refresh/`:
+  `x1-home-tmdb.png`, `x1-sports-events.png`, and `x1-guide-bottom-details.png`.
+  These verify loaded movie/show artwork, team backgrounds/badges, actual sports
+  schedules/scores, and populated guide details. They are not mockups.
+- Pixel-for-pixel parity across every Xfinity screen and successful live playback
+  are not established by these captures.

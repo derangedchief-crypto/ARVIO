@@ -11,12 +11,13 @@ import android.widget.Button
 import android.widget.TextView
 
 object TvStyle {
-    val background = Color.rgb(27, 36, 42)
-    val rail = Color.rgb(29, 34, 39)
-    val cell = Color.rgb(33, 43, 49)
-    val playing = Color.rgb(72, 80, 85)
-    val muted = Color.rgb(154, 161, 169)
-    val accent = Color.rgb(157, 195, 246)
+    val background = Color.rgb(5, 8, 12)
+    val rail = Color.rgb(12, 16, 22)
+    val cell = Color.argb(110, 8, 12, 18)
+    val playing = Color.rgb(24, 36, 47)
+    val muted = Color.rgb(177, 182, 189)
+    val accent = Color.rgb(52, 184, 233)
+    val line = Color.argb(115, 125, 135, 146)
     val white = Color.rgb(240, 242, 244)
     val ink = Color.rgb(20, 23, 27)
 
@@ -29,8 +30,8 @@ object TvStyle {
     }
 
     fun focusBackground(context: Context, normal: Int = Color.TRANSPARENT) = StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_focused), shape(context, white))
-        addState(intArrayOf(android.R.attr.state_pressed), shape(context, white))
+        addState(intArrayOf(android.R.attr.state_focused), shape(context, playing, 0).apply { setStroke(context.dp(1),accent) })
+        addState(intArrayOf(android.R.attr.state_pressed), shape(context, playing, 0).apply { setStroke(context.dp(1),white) })
         addState(intArrayOf(android.R.attr.state_selected), shape(context, playing))
         addState(intArrayOf(), shape(context, normal))
     }
@@ -57,7 +58,7 @@ object TvStyle {
         background = focusBackground(context)
         setTextColor(ColorStateList(
             arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_pressed), intArrayOf()),
-            intArrayOf(ink, ink, white),
+            intArrayOf(accent, accent, white),
         ))
         setOnClickListener { action() }
     }
