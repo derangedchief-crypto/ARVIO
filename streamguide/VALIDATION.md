@@ -14,6 +14,9 @@ is pending.
   Search action is removed; Search remains in the navigation rail.
 - Navigation stays visible as a narrow icon rail, expands to labels when
   focused, and collapses when returning to categories or the guide.
+- Expanded navigation is 160dp wide and categories 180dp (previously
+  220dp/256dp), leaving more room for the guide. Recently watched is labelled
+  History.
 - Explicit Up/Down handling keeps remote navigation in the rail, including
   Settings. Rail buttons also accept focus on touchscreen-reporting TV boxes.
 - Holding OK toggles the highlighted channel's favourite once without tuning;

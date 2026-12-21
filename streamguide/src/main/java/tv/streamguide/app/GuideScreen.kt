@@ -95,7 +95,7 @@ class GuideScreen(
         railButton("⌕", "Search channels") { onSearch() }
         railButton("▣", "TV guide") { grid.requestFocus(); grid.goToNow() }.isSelected = true
         railButton("☆", "Favorites") { onFavorites() }
-        railButton("◷", "Recently watched") { onHistory() }
+        railButton("◷", "History") { onHistory() }
         rail.addView(Space(context), LayoutParams(1, 0, 1f))
         railButton("⚙", "Settings and sources") { onSources() }
 
@@ -103,7 +103,7 @@ class GuideScreen(
             orientation = VERTICAL
             setPadding(context.dp(12), context.dp(22), context.dp(12), context.dp(14))
         }
-        addView(sidebar, LayoutParams(context.dp(256), -1))
+        addView(sidebar, LayoutParams(context.dp(180), -1))
         sidebar.addView(TvStyle.text(context, "YOUR PLAYLIST", 10f, TvStyle.muted).apply {
             letterSpacing = .08f
             setPadding(context.dp(8), 0, 0, 0)
@@ -170,6 +170,7 @@ class GuideScreen(
         }
         grid.onExitUp = { previewSlot.requestFocus() }
         setGroups(emptyList())
+        expandRail(false)
         refreshClock()
     }
 
@@ -288,12 +289,21 @@ class GuideScreen(
 
     private fun expandRail(expanded: Boolean) {
         railExpanded = expanded
-        rail.layoutParams = rail.layoutParams.apply { width = context.dp(if (expanded) 220 else 52) }
+        rail.layoutParams = rail.layoutParams.apply { width = context.dp(if (expanded) 160 else 52) }
         railButtons.forEach { (button, icon, label) ->
             button.text = if (expanded) "$icon   $label" else icon
             button.textSize = if (expanded) 18f else 23f
             button.gravity = if (expanded) Gravity.CENTER_VERTICAL or Gravity.START else Gravity.CENTER
             button.setPadding(if (expanded) context.dp(12) else 0, 0, 0, 0)
+            if (button.contentDescription == "TV guide") {
+                val tvIcon = requireNotNull(context.getDrawable(R.drawable.ic_tv)).mutate()
+                tvIcon.setBounds(0, 0, context.dp(24), context.dp(24))
+                tvIcon.setTintList(button.textColors)
+                button.setCompoundDrawablesRelative(tvIcon, null, null, null)
+                button.compoundDrawablePadding = if (expanded) context.dp(12) else 0
+                button.text = if (expanded) label else ""
+                button.setPadding(context.dp(if (expanded) 12 else 9), 0, 0, 0)
+            }
         }
     }
 
