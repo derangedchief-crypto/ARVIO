@@ -1,5 +1,18 @@
 # StreamGuide integration
 
+## Build 484 — category selection focus
+
+Version `2.0.143-beta` / code `484`.
+
+- Selecting a category updates channels and EPG without closing the category
+  pane or moving focus into the guide. Right closes the pane and focuses the
+  guide; existing Back behavior is retained.
+- Reviewed the original runtime `groups.png` and navigation notes.
+- Local StreamGuide unit tests and lint passed, including a regression that
+  selects two categories, verifies their channel/programme highlights while
+  category focus remains, then checks Right restores the full-width guide.
+- Signed candidate packaging pending; physical TV confirmation remains needed.
+
 ## Build 483 — search and retained library
 
 Code commit: `cd6bb8b3`; version `2.0.142-beta` / code `483`.

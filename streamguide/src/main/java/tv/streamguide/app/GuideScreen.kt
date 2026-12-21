@@ -169,7 +169,7 @@ class GuideScreen(context: Context) : LinearLayout(context) {
         groups.removeAllViews()
         groupButtons.clear()
         fun item(key: String, label: String, callback: () -> Unit) {
-            val view = TvStyle.button(context, label) { callback(); closePanels() }.apply {
+            val view = TvStyle.button(context, label) { callback() }.apply {
                 isFocusableInTouchMode = true
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END

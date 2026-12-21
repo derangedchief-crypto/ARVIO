@@ -132,6 +132,52 @@ class GuideUiTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun selectingCategoriesUpdatesGuideButOnlyRightClosesTheMenu() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val screen = GuideScreen(controller.get())
+        controller.get().setContentView(screen)
+        val channels = listOf(
+            Channel("News channel", "https://example.test/news", group = "News", tvgId = "news"),
+            Channel("Sports channel", "https://example.test/sports", group = "Sports", tvgId = "sports"),
+        )
+        val programmes = channels.map { Programme(it.tvgId, "${it.group} programme", now - 60000, now + 3600000) }
+        val guide = Guide(programmes)
+        screen.grid.clock = { now }
+        screen.grid.goToNow()
+        var highlighted: Pair<Channel, Programme?>? = null
+        screen.grid.onHighlight = { channel, programme -> highlighted = channel to programme }
+        screen.onGroup = { group ->
+            val filtered = channels.filter { group == null || it.group == group }
+            screen.setFilter(group?.let { "group:$it" } ?: "all", group ?: "All channels", filtered.size)
+            screen.grid.submit(filtered, guide, emptySet(), null)
+        }
+        screen.setGroups(listOf("News", "Sports"))
+        screen.showGroups()
+        size(screen, 1920, 1080)
+        fun descendants(view: View): List<View> = listOf(view) +
+            if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
+        channels.forEachIndexed { index, channel ->
+            val category = descendants(screen).filterIsInstance<Button>().single { it.text == channel.group }
+            category.requestFocus()
+            category.performClick()
+            size(screen, 1920, 1080)
+            assertTrue(category.isShown)
+            assertTrue(category.hasFocus())
+            assertTrue(category.isSelected)
+            assertTrue(screen.grid.width < 1920)
+            assertEquals(channel to programmes[index], highlighted)
+        }
+        screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+        screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT))
+        size(screen, 1920, 1080)
+        assertTrue(screen.grid.hasFocus())
+        assertEquals(1920, screen.grid.width)
+        assertFalse(screen.backFromPanels())
+        assertEquals(channels.last() to programmes.last(), highlighted)
+        controller.pause().stop().destroy()
+    }
+
     @Test fun twoLeftPressesReachHomeInTheNavigationRail() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
