@@ -3,6 +3,7 @@ package tv.streamguide.app
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -110,13 +111,35 @@ class GuideScreen(
         status.visibility=View.GONE
         content.addView(status,LinearLayout.LayoutParams(-1,context.dp(20)))
 
-        menu.background=TvStyle.shape(context,0xFF0B1016.toInt(),0)
+        menu.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xFF172632.toInt(), 0xFF0C141D.toInt(), 0xFF080E15.toInt())).apply {
+            cornerRadius = context.dp(12).toFloat()
+            setStroke(context.dp(1), 0xFF344B5C.toInt())
+        }
         menu.setPadding(context.dp(22),context.dp(22),context.dp(22),context.dp(18))
+        menu.addView(TvStyle.text(context, "LIVE TV", 10f, TvStyle.accent, true).apply {
+            letterSpacing = .18f
+        }, LinearLayout.LayoutParams(-1, context.dp(24)))
         menu.addView(menuTitle,LinearLayout.LayoutParams(-1,context.dp(48)))
+        menu.addView(menuRule(), LinearLayout.LayoutParams(-1, context.dp(1)).apply {
+            bottomMargin = context.dp(12)
+        })
+        menuHome.background = menuRow()
         menu.addView(menuHome,LinearLayout.LayoutParams(-1,context.dp(38)))
-        menu.addView(ScrollView(context).apply { addView(groups) },LinearLayout.LayoutParams(-1,0,1f))
-        menu.addView(TvStyle.button(context,"Done") { closePanels() },LinearLayout.LayoutParams(-1,context.dp(38)))
-        addView(menu,LayoutParams(context.dp(300),-1,Gravity.START))
+        menu.addView(ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(groups)
+        },LinearLayout.LayoutParams(-1,0,1f))
+        menu.addView(menuRule(), LinearLayout.LayoutParams(-1, context.dp(1)).apply {
+            topMargin = context.dp(8); bottomMargin = context.dp(8)
+        })
+        menu.addView(TvStyle.button(context,if (mobileControls) "Done" else "TV Guide  ›") { closePanels() }.apply {
+            background = menuRow()
+            contentDescription = "Return to TV Guide"
+        },LinearLayout.LayoutParams(-1,context.dp(38)))
+        addView(menu,LayoutParams(context.dp(300),-1,Gravity.START).apply {
+            leftMargin = context.dp(6); topMargin = context.dp(8); bottomMargin = context.dp(8)
+        })
         grid.onExitLeft={showGroups()}
         grid.onExitUp={if (mobileControls) heading.requestFocus() else showGroups()}
         setGroups(emptyList())
@@ -146,7 +169,7 @@ class GuideScreen(
         information.getChildAt(information.childCount - 1).layoutParams.width = context.dp(if (narrow) 110 else 145)
         title.textSize = if (narrow) 16f else 20f
         description.textSize = if (narrow) 12f else 14f
-        menu.layoutParams.width = sidebarWidth
+        menu.layoutParams.width = sidebarWidth - context.dp(6)
         val menuPadding = context.dp(if (sidebarWidth < context.dp(200)) 8 else 18)
         menu.setPadding(menuPadding, context.dp(12), menuPadding, context.dp(12))
         menuTitle.textSize = if (sidebarWidth < context.dp(200)) 16f else 20f
@@ -155,17 +178,45 @@ class GuideScreen(
         groupButtons.values.forEach {
             it.textSize = if (mobileControls) 14f else 16f
             it.maxLines = if (mobileControls) 2 else 1
-            it.layoutParams.height = context.dp(if (mobileControls) 56 else 40)
-            it.setPadding(context.dp(8), 0, context.dp(8), 0)
+            it.layoutParams.height = context.dp(if (mobileControls) 56 else 44)
+            it.setPadding(context.dp(12), 0, context.dp(8), 0)
         }
         information.visibility = if (compact) GONE else VISIBLE
         information.layoutParams.height=(View.MeasureSpec.getSize(heightMeasureSpec)*.24f).toInt().coerceAtLeast(context.dp(92))
         super.onMeasure(widthMeasureSpec,heightMeasureSpec)
     }
+    private fun menuRule() = View(context).apply {
+        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(0xFF34B8E9.toInt(), 0xFF344B5C.toInt(), 0x00344B5C))
+    }
+
+    private fun menuRow() = StateListDrawable().apply {
+        fun row(top: Int, bottom: Int, stroke: Int, marked: Boolean = false): android.graphics.drawable.Drawable {
+            val base = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(top, bottom)).apply {
+                cornerRadius = context.dp(6).toFloat()
+                setStroke(context.dp(1), stroke)
+            }
+            if (!marked) return base
+            val marker = GradientDrawable().apply {
+                setColor(TvStyle.accent)
+                cornerRadius = context.dp(2).toFloat()
+            }
+            return android.graphics.drawable.LayerDrawable(arrayOf(base, marker)).apply {
+                setLayerWidth(1, context.dp(3))
+                setLayerGravity(1, Gravity.LEFT or Gravity.FILL_VERTICAL)
+                setLayerInset(1, 0, context.dp(9), 0, context.dp(9))
+            }
+        }
+        addState(intArrayOf(android.R.attr.state_focused), row(0xFF244D65.toInt(),0xFF173047.toInt(),TvStyle.accent,true))
+        addState(intArrayOf(android.R.attr.state_pressed), row(0xFF244D65.toInt(),0xFF173047.toInt(),TvStyle.accent,true))
+        addState(intArrayOf(android.R.attr.state_selected), row(0xFF182F40.toInt(),0xFF122331.toInt(),0xFF35546A.toInt(),true))
+        addState(intArrayOf(), row(0x00132230,0x00132230,0x183B5365))
+    }
     fun setGroups(names:List<String>) {
         groups.removeAllViews();groupButtons.clear()
         fun item(key:String,label:String,action:()->Unit) {
             val button=TvStyle.button(context,label,action).apply {
+                background = menuRow()
                 setOnClickListener { action(); requestFocus() }
                 isFocusableInTouchMode = true
                 maxLines=1
@@ -177,12 +228,19 @@ class GuideScreen(
                     } else false
                 }
             }
-            groupButtons[key]=button;groups.addView(button,LinearLayout.LayoutParams(-1,context.dp(40)))
+            groupButtons[key]=button;groups.addView(button,LinearLayout.LayoutParams(-1,context.dp(44)).apply {
+                bottomMargin = context.dp(4)
+            })
         }
         item("all","All Channels"){onGroup(null)}
         item("favorites","Favorite Channels"){onFavorites()}
         item("history","History"){onHistory()}
-        groups.addView(TvStyle.text(context,"CHANNEL GROUPS",11f,TvStyle.muted),LinearLayout.LayoutParams(-1,context.dp(36)))
+        groups.addView(menuRule(), LinearLayout.LayoutParams(-1, context.dp(1)).apply {
+            topMargin = context.dp(12)
+        })
+        groups.addView(TvStyle.text(context,"CHANNEL GROUPS",10f,TvStyle.muted,true).apply {
+            letterSpacing = .08f
+        },LinearLayout.LayoutParams(-1,context.dp(36)))
         names.forEach { name->item("group:$name",name){onGroup(name)} }
         groupButtons[activeGroup]?.isSelected=true
     }

@@ -68,6 +68,11 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
+- Approved Categories panel refresh: inset rounded outline, opaque dark gradient,
+  cyan section rules, and distinct focused/selected rows with an accent marker.
+  The guide continues to resize alongside the panel. Verified in the installed
+  app in phone/touch and TV/remote modes; actual screenshots reviewed and approved.
+
 - Before a video frame is available, Home uses solid black with the full
   Xtremfinity logo and tagline, fit without cropping beside TV details or above
   phone details. The single 114 KB image is bundled; captured frames remain
