@@ -1,4 +1,25 @@
-# StreamGuide integration — build 481
+# StreamGuide integration
+
+## Build 482 — Home and Back navigation
+
+Code commit: `d9507220`; version `2.0.141-beta` / code `482`.
+Private signed build passed:
+https://github.com/derangedchief-crypto/ARVIO/actions/runs/50721436567
+
+- Home is in the existing left navigation rail, above Search. On phones the
+  existing Menu button opens that same rail; no extra top-toolbar Home button.
+- Back leaves fullscreen for the guide, closes open panels, then returns
+  directly to Hub. There is no exit/keep-watching confirmation.
+- Returning Home releases the player immediately. Back key releases require
+  a matching press; holding Back no longer reopens fullscreen.
+- All 30 StreamGuide tests and lint passed locally and in CI, including the
+  three new Home/Back regressions. CI also passed the four activation tests
+  and the production-signed optimized APK build.
+- Existing guide and fullscreen-overlay image comparisons still pass.
+  The added Home control intentionally changes the left menu; the nine
+  unchanged source implementation files still pass `UPSTREAM.sha256`.
+
+## Build 481 — source integration
 
 Source base: fresh clone of `main` at `ef241cf8`.
 Integration: `integration/hub-streamguide`, code commit `d95cbd71`.
