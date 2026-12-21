@@ -69,9 +69,10 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 ## Revised X1-style version
 
 - Home uses a temporary last-watched video frame, replacing the proposed remote
-  channel-art catalogue. PixelCopy captures up to 960×540 into RAM (about 2 MiB),
-  with no file writes. Back pauses audio immediately and gives the copy at most
-  180 ms before navigation continues. Opening Guide, tuning another channel, or
+  channel-art catalogue. The player's TextureView captures up to 960×540 into RAM
+  (about 2 MiB), with no file writes. A SurfaceView uses PixelCopy as a fallback,
+  with a 180 ms timeout. Back pauses audio before capture. Returning through Guide
+  after fullscreen preserves the frame for Home. Explicitly opening Guide, tuning another channel, or
   leaving TV clears it. No rendered frame means no capture.
 
 - Long guide channel names scroll within the focused row without tuning.

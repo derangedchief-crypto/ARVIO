@@ -236,7 +236,11 @@ class StreamGuideController(
     }
 
     private fun showTvGuide() {
-        clearLastFrame()
+        showTvGuide(clearFrame = true)
+    }
+
+    private fun showTvGuide(clearFrame: Boolean) {
+        if (clearFrame) clearLastFrame()
         closeSports()
         homeVisible = false
         tvHome.visibility = View.GONE
@@ -630,7 +634,7 @@ class StreamGuideController(
             moveVideoTo(screen.previewSlot)
             sportsScreen?.visibility = View.VISIBLE
             sportsScreen?.restoreEventFocus()
-        } else if (homeVisible) showTvHome() else showTvGuide()
+        } else if (homeVisible) showTvHome() else showTvGuide(clearFrame = false)
         if (!openGuide && playbackFromSearch) {
             playbackFromSearch = false
             searchScreen?.visibility = View.VISIBLE
@@ -680,6 +684,19 @@ class StreamGuideController(
     private fun captureLastFrame(done: () -> Unit) {
         player.pause()
         renderedFrame = false
+        val texture = video.videoSurfaceView as? android.view.TextureView
+        if (texture != null) {
+            if (texture.isAvailable && texture.width > 0 && texture.height > 0) {
+                val scale = minOf(1f, 960f / texture.width, 540f / texture.height)
+                val frame = runCatching {
+                    texture.getBitmap((texture.width * scale).toInt().coerceAtLeast(1),
+                        (texture.height * scale).toInt().coerceAtLeast(1))
+                }.getOrNull()
+                if (frame != null) tvHome.setLastFrame(frame)
+            }
+            done()
+            return
+        }
         val surface = video.videoSurfaceView as? android.view.SurfaceView
         if (surface == null || !surface.holder.surface.isValid || surface.width <= 0 || surface.height <= 0) {
             done()
