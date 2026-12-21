@@ -68,12 +68,11 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
-- Home channel backgrounds come from a small remote URL catalogue and publisher
-  CDNs, not APK image assets. HTTP caching is disabled; decoded images share the
-  existing bounded 24 MiB RAM cache and are released when the TV controller closes.
-  The initial verified catalogue covers CP24 with an archival studio photograph.
-  Other channels still need curated background URLs; no logo or unrelated show
-  is substituted for missing channel artwork.
+- Home uses a temporary last-watched video frame, replacing the proposed remote
+  channel-art catalogue. PixelCopy captures up to 960×540 into RAM (about 2 MiB),
+  with no file writes. Back pauses audio immediately and gives the copy at most
+  180 ms before navigation continues. Opening Guide, tuning another channel, or
+  leaving TV clears it. No rendered frame means no capture.
 
 - Long guide channel names scroll within the focused row without tuning.
   Touch-and-hold opens the same favorites action as holding OK; dragging or

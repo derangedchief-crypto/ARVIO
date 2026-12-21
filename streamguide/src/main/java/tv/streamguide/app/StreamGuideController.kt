@@ -64,6 +64,9 @@ class StreamGuideController(
     private lateinit var overlay: PlaybackOverlay
     private lateinit var player: ExoPlayer
     private var destroyed = false
+    private var renderedFrame = false
+    private var capturingFrame = false
+    private var captureGeneration = 0
     private val dialogs = mutableSetOf<Dialog>()
     val view: View get() = root
     private var account: ProviderAccount? = null
@@ -117,6 +120,7 @@ class StreamGuideController(
         ).build()
         createUi()
         player.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() { renderedFrame = true }
             override fun onPlaybackStateChanged(state: Int) {
                 playbackState = when (state) {
                     Player.STATE_BUFFERING -> "Connecting…"
@@ -232,6 +236,7 @@ class StreamGuideController(
     }
 
     private fun showTvGuide() {
+        clearLastFrame()
         closeSports()
         homeVisible = false
         tvHome.visibility = View.GONE
@@ -332,6 +337,8 @@ class StreamGuideController(
 
     private fun tune(channel: Channel) {
         if (destroyed || account == null || !XtreamProvider.permitsStream(channel.url) || !authorized(channel.url)) return
+        clearLastFrame()
+        renderedFrame = false
         playingChannel = channel
         repository.lastChannel = channel.id
         repository.recordHistory(channel.id)
@@ -633,7 +640,19 @@ class StreamGuideController(
 
     fun onBackPressed() {
         if (destroyed) return
+        if (capturingFrame) return
+        if (renderedFrame && playingChannel != null) {
+            captureLastFrame {
+                stopPlayback()
+                finishBackNavigation()
+            }
+            return
+        }
         if (playingChannel != null || player.mediaItemCount > 0) stopPlayback()
+        finishBackNavigation()
+    }
+
+    private fun finishBackNavigation() {
         if (fullscreen) { exitFullscreen(); return }
         if (sportsScreen != null) { showTvHome(); return }
         searchScreen?.let {
@@ -649,6 +668,52 @@ class StreamGuideController(
             return
         }
         returnToHub()
+    }
+
+    private fun clearLastFrame() {
+        captureGeneration++
+        capturingFrame = false
+        tvHome.setLastFrame(null)
+    }
+
+    /** Copy only a displayed frame. Audio stops immediately; failed/slow copies never block Back. */
+    private fun captureLastFrame(done: () -> Unit) {
+        player.pause()
+        renderedFrame = false
+        val surface = video.videoSurfaceView as? android.view.SurfaceView
+        if (surface == null || !surface.holder.surface.isValid || surface.width <= 0 || surface.height <= 0) {
+            done()
+            return
+        }
+        val scale = minOf(1f, 960f / surface.width, 540f / surface.height)
+        val bitmap = android.graphics.Bitmap.createBitmap(
+            (surface.width * scale).toInt().coerceAtLeast(1),
+            (surface.height * scale).toInt().coerceAtLeast(1),
+            android.graphics.Bitmap.Config.ARGB_8888)
+        val generation = ++captureGeneration
+        capturingFrame = true
+        fun finish() {
+            if (!destroyed && capturingFrame && generation == captureGeneration) {
+                capturingFrame = false
+                done()
+            }
+        }
+        val timeout = Runnable { finish() }
+        handler.postDelayed(timeout, 180)
+        try {
+            android.view.PixelCopy.request(surface, bitmap, { result ->
+                handler.removeCallbacks(timeout)
+                if (!destroyed && capturingFrame && generation == captureGeneration &&
+                    result == android.view.PixelCopy.SUCCESS) {
+                    tvHome.setLastFrame(bitmap)
+                } else bitmap.recycle()
+                finish()
+            }, handler)
+        } catch (_: IllegalArgumentException) {
+            handler.removeCallbacks(timeout)
+            bitmap.recycle()
+            finish()
+        }
     }
 
     private fun returnToHub() {
@@ -709,6 +774,7 @@ class StreamGuideController(
 
     fun close() {
         if (destroyed) return
+        clearLastFrame()
         destroyed = true
         searchScreen?.close()
         closeSports()

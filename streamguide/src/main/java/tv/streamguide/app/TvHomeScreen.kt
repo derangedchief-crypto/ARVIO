@@ -1,6 +1,7 @@
 package tv.streamguide.app
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -20,7 +21,13 @@ class TvHomeScreen(
     private val artwork: TvArtwork? = null,
 ) : FrameLayout(context) {
     val backdrop = FrameLayout(context)
-    private val banner = artwork?.let { TvArtView(context, it) }
+    private val lastFrame = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        contentDescription = "Last watched channel"
+    }
+    fun setLastFrame(bitmap: Bitmap?) {
+        if (bitmap == null) lastFrame.setImageDrawable(null) else lastFrame.setImageBitmap(bitmap)
+    }
     var onSports: () -> Unit = {}
     var onGuide: () -> Unit = {}
     var onHub: () -> Unit = {}
@@ -51,7 +58,7 @@ class TvHomeScreen(
         background = GradientDrawable(GradientDrawable.Orientation.BL_TR,
             intArrayOf(Color.BLACK, Color.rgb(20, 41, 54), Color.rgb(39, 77, 98)))
         addView(backdrop, LayoutParams(-1, -1))
-        banner?.let { addView(it, LayoutParams(-1, -1)) }
+        addView(lastFrame, LayoutParams(-1, -1))
         addView(View(context).apply {
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(0xED000000.toInt(), 0x99000000.toInt(), 0x22000000))
@@ -188,7 +195,6 @@ class TvHomeScreen(
     private fun highlight(channel: Channel) {
         selected = channel
         val programme = guide.now(channel, System.currentTimeMillis())
-        banner?.image = { artwork?.channelBackdrop(channel) { banner.invalidate() }.orEmpty() }
         channelName.text = "Watch on  ${channel.name}"
         title.text = programme?.title ?: channel.name
         description.text = programme?.description?.takeIf { it.isNotBlank() }

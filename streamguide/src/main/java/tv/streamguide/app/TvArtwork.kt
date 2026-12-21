@@ -25,24 +25,7 @@ class TvArtwork(private val metadata: ((String) -> String)? = null) {
     }
     private val failed = mutableSetOf<String>()
     private var closed = false
-    private var channelBackgrounds = ChannelBackgrounds.bundled
-    private var channelCatalogueLoaded = false
     @Volatile private var metadataUnavailable = false
-
-    fun channelBackdrop(channel: Channel, changed: () -> Unit): String {
-        if (!channelCatalogueLoaded && !closed) {
-            enqueue("channel-backgrounds", changed) {
-                val catalogue = runCatching {
-                    ChannelBackgrounds.parse(readUrl(ChannelBackgrounds.manifestUrl, 512 * 1024).decodeToString())
-                }.getOrNull()
-                return@enqueue {
-                    channelCatalogueLoaded = true
-                    if (catalogue != null) channelBackgrounds = catalogue
-                }
-            }
-        }
-        return channelBackgrounds[ChannelBackgrounds.key(channel.name)].orEmpty()
-    }
 
     fun programme(programme: Programme?, channel: Channel? = null, changed: () -> Unit): ProgrammeArt {
         if (programme == null) return ProgrammeArt()

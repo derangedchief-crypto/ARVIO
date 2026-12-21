@@ -229,6 +229,34 @@ class HubIntegrationTest {
         activity.pause().stop().destroy()
     }
 
+    @Test fun lastFrameIsClearedByGuideChannelChangeAndLeavingTv() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val controller = StreamGuideController(
+            activity.get(), credentials, "last-frame", { true }, {}, {},
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+        )
+        activity.get().setContentView(controller.view)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val home = descendants(controller.view).filterIsInstance<TvHomeScreen>().single()
+        val image = descendants(home).filterIsInstance<android.widget.ImageView>()
+            .single { it.contentDescription == "Last watched channel" }
+        val bitmap = android.graphics.Bitmap.createBitmap(960, 540, android.graphics.Bitmap.Config.ARGB_8888)
+        home.setLastFrame(bitmap)
+        assertSame(bitmap, (image.drawable as android.graphics.drawable.BitmapDrawable).bitmap)
+        home.onGuide()
+        assertNull(image.drawable)
+        home.setLastFrame(bitmap)
+        val guide = descendants(controller.view).filterIsInstance<GuideScreen>().single()
+        guide.grid.goToNow()
+        guide.onFullscreen()
+        assertNull(image.drawable)
+        home.setLastFrame(bitmap)
+        controller.close()
+        assertNull(image.drawable)
+        bitmap.recycle()
+        activity.pause().stop().destroy()
+    }
+
     @Test fun preferencesAreScopedAndHostFilesAreNotDeleted() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         val context = activity.get()
