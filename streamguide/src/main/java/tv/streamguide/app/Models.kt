@@ -33,6 +33,8 @@ class Guide(
 ) {
     private val byChannel = programmes.groupBy { it.channel }.mapValues { (_, value) -> value.sortedBy { it.start } }
     val count: Int = programmes.size
+    internal fun cachedProgrammes(): Sequence<Programme> = byChannel.values.asSequence().flatten()
+    internal fun cachedAliases(): Map<String, String> = aliases
 
     fun schedule(channel: Channel, now: Long): List<Programme> {
         val key = sequenceOf(channel.tvgId, channel.tvgName, channel.name)

@@ -2,6 +2,8 @@ package com.arflix.tv.ui.screens.tv.streamguide
 
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -9,6 +11,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -45,6 +49,14 @@ fun HubStreamGuideScreen(
     val exit by rememberUpdatedState(onNavigateToHome)
     val coroutineScope = rememberCoroutineScope()
     val fullscreen by rememberUpdatedState(onFullscreenChanged)
+    var voiceResult by remember { mutableStateOf<((String) -> Unit)?>(null) }
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val callback = voiceResult
+        voiceResult = null
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { callback?.invoke(it) }
+        }
+    }
     val binding = state.bindingRevision
     val credentials = remember(access, binding) {
         val url = access.canonicalConfig().m3uUrl.toHttpUrl()
@@ -71,6 +83,17 @@ fun HubStreamGuideScreen(
             onSignOut = { coroutineScope.launch { access.signOut() } },
             onFullscreenChanged = { fullscreen(it) },
             initialStreamUrl = initialStreamUrl,
+            onVoiceSearch = { callback ->
+                voiceResult = callback
+                try {
+                    voiceLauncher.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Search channels and programmes"))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    voiceResult = null
+                    android.widget.Toast.makeText(context, "Voice search is unavailable on this device. Use the search field.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            },
         )
     }
     ObservePrimaryPlayback { controller.revoke() }

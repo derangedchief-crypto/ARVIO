@@ -132,6 +132,29 @@ class GuideUiTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun twoLeftPressesReachHomeInTheNavigationRail() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val screen = GuideScreen(controller.get())
+        controller.get().setContentView(screen)
+        screen.grid.submit(DemoLibrary.channels(), Guide(emptyList()), emptySet(), null)
+        screen.grid.goToNow()
+        size(screen, 1920, 1080)
+        screen.grid.requestFocus()
+        press(screen.grid, KeyEvent.KEYCODE_DPAD_LEFT)
+        size(screen, 1920, 1080)
+        screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
+        fun descendants(view: View): List<View> = listOf(view) +
+            if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
+        val home = descendants(screen).single { it.contentDescription == "Home — return to Hub" }
+        assertTrue(home.isShown)
+        var returned = false
+        screen.onHome = { returned = true }
+        home.performClick()
+        assertTrue(returned)
+        controller.pause().stop().destroy()
+    }
+
     @Test fun remoteNavigationHighlightsWithoutTuningAndRendersGuide() {
         val controller = Robolectric.buildActivity(Activity::class.java)
         val activity = controller.get().apply { setTheme(R.style.AppTheme) }

@@ -196,6 +196,26 @@ class HubIntegrationTest {
         activity.pause().stop().destroy()
     }
 
+    @Test fun backFromSearchReturnsToGuideBeforeHub() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        var exits = 0
+        val controller = StreamGuideController(
+            activity.get(), credentials, "search-back", { true }, { exits++ }, {},
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+        )
+        activity.get().setContentView(controller.view)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val screen = descendants(controller.view).filterIsInstance<GuideScreen>().single()
+        screen.onSearch()
+        assertEquals(1, descendants(controller.view).filterIsInstance<SearchScreen>().count())
+        controller.onBackPressed()
+        assertEquals(0, descendants(controller.view).filterIsInstance<SearchScreen>().count())
+        assertEquals(0, exits)
+        controller.onBackPressed()
+        assertEquals(1, exits)
+        activity.pause().stop().destroy()
+    }
+
     private fun descendants(view: View): Sequence<View> = sequence {
         yield(view)
         if (view is ViewGroup) for (i in 0 until view.childCount) yieldAll(descendants(view.getChildAt(i)))

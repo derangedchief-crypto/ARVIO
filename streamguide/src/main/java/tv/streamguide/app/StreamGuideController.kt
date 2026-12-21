@@ -44,6 +44,7 @@ class StreamGuideController(
     private val initialStreamUrl: String? = null,
     private val providerClient: XtreamClient = XtreamClient(),
     private val executor: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor(),
+    private val onVoiceSearch: ((String) -> Unit) -> Unit = {},
 ) : ContextThemeWrapper(context, R.style.AppTheme) {
     private val handler = Handler(Looper.getMainLooper())
     private val logos = LogoStore()
@@ -69,6 +70,8 @@ class StreamGuideController(
     private var searchQuery = ""
     private var fullscreen = false
     private var backPressed = false
+    private var searchScreen: SearchScreen? = null
+    private var playbackFromSearch = false
     private var busy = false
     private var resumePlayback = false
     private var playbackState = "Ready"
@@ -251,21 +254,20 @@ class StreamGuideController(
     }
 
     private fun showSearch() {
-        val edit = EditText(this).apply {
-            setSingleLine(true)
-            hint = "Search channels"
-            setText(searchQuery)
+        if (searchScreen != null) return
+        searchScreen = SearchScreen(this, repository, logos, onVoiceSearch).apply {
+            onChannel = { channel ->
+                tune(channel)
+                playbackFromSearch = true
+                visibility = View.GONE
+                enterFullscreen()
+            }
+            onProgramme = { channel, programme -> showProgramme(channel, programme) }
+            submit(channels, guide)
+        }.also {
+            root.addView(it, FrameLayout.LayoutParams(-1, -1))
+            it.focusSearch()
         }
-        track(AlertDialog.Builder(this).setTitle("Search").setView(padded(edit))
-            .setNegativeButton("Cancel", null)
-            .setNeutralButton("Clear") { _, _ -> searchQuery = ""; filterChannels() }
-            .setPositiveButton("Search") { _, _ ->
-                searchQuery = edit.text.toString().trim()
-                group = null
-                filter = "all"
-                filterChannels()
-                screen.grid.requestFocus()
-            }.create()).show()
     }
 
     private fun sidePanel(title: String, items: List<Pair<String, () -> Unit>>, description: String? = null) {
@@ -352,6 +354,7 @@ class StreamGuideController(
         account = session.account
         channels = session.channels
         guide = session.guide
+        searchScreen?.submit(channels, guide)
         favorites = repository.favorites()
         rebuildLibrary()
         screen.status.text = session.guideWarning ?: libraryMessage()
@@ -360,21 +363,41 @@ class StreamGuideController(
     private fun signIn(credentials: ProviderCredentials) {
         if (busy || destroyed || !authorized(null)) return
         busy = true
-        screen.status.visibility = View.VISIBLE
-        screen.status.text = "Loading channels and guide…"
+        repository.cached(credentials)?.let {
+            applySession(it)
+            screen.grid.selectChannel(repository.lastChannel)
+        }
+        screen.status.visibility = if (channels.isEmpty()) View.VISIBLE else View.GONE
+        screen.status.text = "Loading channels…"
         executor.execute {
-            val result = runCatching { repository.signIn(credentials) }
+            val result = runCatching { repository.signIn(credentials) { available ->
+                handler.post {
+                    if (!destroyed && authorized(null)) {
+                        val first = channels.isEmpty()
+                        applySession(available)
+                        screen.status.visibility = View.GONE
+                        if (first) {
+                            screen.grid.selectChannel(repository.lastChannel)
+                            screen.grid.requestFocus()
+                        }
+                    }
+                }
+            } }
             handler.post {
                 if (destroyed || !authorized(null)) return@post
                 busy = false
                 result.onSuccess {
                     applySession(it)
                     screen.status.visibility = if (it.guideWarning == null) View.GONE else View.VISIBLE
-                    screen.grid.selectChannel(repository.lastChannel)
-                    screen.grid.requestFocus()
+                    if (searchScreen == null && !screen.hasFocus()) screen.grid.requestFocus()
                     initialStreamUrl?.let { url -> channels.firstOrNull { channel -> channel.url == url }?.let(::tune) }
                 }.onFailure {
                     screen.status.text = providerError(it)
+                    if (channels.isNotEmpty()) {
+                        screen.status.visibility = View.VISIBLE
+                        screen.status.text = "Using saved channels and guide. Refresh unavailable; try again in Settings."
+                        return@onFailure
+                    }
                     track(AlertDialog.Builder(this).setTitle("Provider unavailable")
                         .setMessage(providerError(it))
                         .setNegativeButton("Home") { _, _ -> onExit() }
@@ -448,11 +471,23 @@ class StreamGuideController(
         screen.previewSlot.addView(video, 0, FrameLayout.LayoutParams(-1, -1))
         screen.visibility = View.VISIBLE
         screen.closePanels()
+        if (playbackFromSearch) {
+            playbackFromSearch = false
+            searchScreen?.visibility = View.VISIBLE
+            searchScreen?.restoreResultFocus()
+        }
     }
 
     fun onBackPressed() {
         if (destroyed) return
         if (fullscreen) { exitFullscreen(); return }
+        searchScreen?.let {
+            it.close()
+            root.removeView(it)
+            searchScreen = null
+            screen.closePanels()
+            return
+        }
         if (screen.backFromPanels()) return
         returnToHub()
     }
@@ -474,6 +509,7 @@ class StreamGuideController(
             return true
         }
         if (account == null) return false
+        if (searchScreen?.visibility == View.VISIBLE) return false
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MENU -> { showChannelOptions(); return true }
@@ -515,6 +551,7 @@ class StreamGuideController(
     fun close() {
         if (destroyed) return
         destroyed = true
+        searchScreen?.close()
         handler.removeCallbacksAndMessages(null)
         dialogs.toList().forEach { it.dismiss() }
         dialogs.clear()
