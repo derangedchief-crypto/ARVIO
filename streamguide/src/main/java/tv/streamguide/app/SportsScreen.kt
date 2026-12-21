@@ -22,16 +22,28 @@ data class SportsEvent(
     val scores: List<String>, val networks: List<String>,
 ) {
     fun matchingChannels(channels: List<Channel>, guide: Guide): List<Channel> {
+        fun normalized(value: String) = value.lowercase(Locale.ROOT)
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        fun containsWords(text: String, phrase: String) = (" ${normalized(text)} ")
+            .contains(" ${normalized(phrase)} ")
         val aliases = teams.map { team ->
             listOf(team, team.substringAfterLast(' ')).filter { it.length >= 4 }
         }
         if (aliases.size < 2 || aliases.any { it.isEmpty() }) return emptyList()
-        return channels.filter { channel ->
+        val epgMatches = channels.filter { channel ->
             guide.schedule(channel, start).any { programme ->
                 programme.start < start + 4 * 3600000L && programme.end > start &&
                     aliases.all { names -> names.any { name -> programme.title.contains(name, true) } }
             }
         }
+        val teamChannels = channels.filter { channel ->
+            teams.any { team ->
+                containsWords(channel.name, team) ||
+                    (containsWords("${channel.group} ${channel.name}", league) &&
+                        aliases[teams.indexOf(team)].any { containsWords(channel.name, it) })
+            }
+        }
+        return (epgMatches + teamChannels).distinctBy { it.id }
     }
 }
 
@@ -70,7 +82,13 @@ internal object SportsFeed {
 }
 
 /** Event-first sports hub, backed by actual public schedules and provider EPG matches. */
-class SportsScreen(context: Context, private val art: TvArtwork) : FrameLayout(context) {
+class SportsScreen(context: Context, private val art: TvArtwork,
+    private val scheduleLoader: (String) -> String = {
+        TvArtwork.readUrl("https://site.api.espn.com/apis/site/v2/sports/$it/scoreboard").decodeToString()
+    },
+) : FrameLayout(context) {
+    private var lastEventFocus: View? = null
+    fun restoreEventFocus() { lastEventFocus?.requestFocus() }
     var onBack: () -> Unit = {}
     var onGuide: () -> Unit = {}
     var onEvent: (SportsEvent) -> Unit = {}
@@ -124,7 +142,7 @@ class SportsScreen(context: Context, private val art: TvArtwork) : FrameLayout(c
         content.addView(status,LinearLayout.LayoutParams(-1,-2))
         content.addView(ScrollView(context).apply { addView(rows);isVerticalScrollBarEnabled=false },LinearLayout.LayoutParams(-1,0,1f))
         for ((name,path) in SportsFeed.leagues) worker.execute {
-            val result=runCatching { SportsFeed.parse(TvArtwork.readUrl("https://site.api.espn.com/apis/site/v2/sports/$path/scoreboard").decodeToString(),name) }
+            val result=runCatching { SportsFeed.parse(scheduleLoader(path),name) }
             handler.post {
                 if (!closed) {
                     remaining--
@@ -155,7 +173,7 @@ class SportsScreen(context: Context, private val art: TvArtwork) : FrameLayout(c
             remaining>0 -> "Loading schedules…"
             failures==SportsFeed.leagues.size -> "Sports schedules unavailable. Open TV Guide to browse your sports channels."
             failures>0 -> "Some league schedules are unavailable. Scores and schedules: ESPN."
-            else -> "Scores and schedules: ESPN  •  Event availability is matched against your TV guide"
+            else -> "Scores and schedules: ESPN  •  Matches TV guide listings and dedicated team channels"
         }
         val current=items.filter { !it.finished }.sortedWith(compareByDescending<SportsEvent>{it.live}.thenBy{it.start})
         if(current.isNotEmpty())shelf("Live & Upcoming",current)
@@ -176,7 +194,7 @@ class SportsScreen(context: Context, private val art: TvArtwork) : FrameLayout(c
                 contentDescription="${event.title}, ${event.status}"
                 tag = event.id
                 setOnFocusChangeListener { _,focused -> if(focused)highlight(event) }
-                setOnClickListener { highlight(event);onEvent(event) }
+                setOnClickListener { lastEventFocus = this; highlight(event);onEvent(event) }
             }
             val badges=LinearLayout(context).apply { gravity=Gravity.CENTER }
             event.badges.take(2).forEachIndexed { i,url ->

@@ -150,6 +150,68 @@ class HubIntegrationTest {
         activity.pause().stop().destroy()
     }
 
+    @Test fun sportsPlaybackReturnsToSameSportsScreenAndGuideIsExplicit() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val controller = StreamGuideController(
+            activity.get(), credentials, "sports-back", { true }, {}, {},
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+            sportsScreenFactory = { ctx, art -> SportsScreen(ctx, art) { """{"events":[]}""" } },
+        )
+        activity.get().setContentView(controller.view)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val home = descendants(controller.view).filterIsInstance<TvHomeScreen>().single()
+        home.onSports()
+        val sports = descendants(controller.view).filterIsInstance<SportsScreen>().single()
+        val player = descendants(controller.view).filterIsInstance<PlayerView>().single().player!!
+        fun watch() {
+            sports.onEvent(SportsEvent("1", "NBA", "Fixture vs Other", System.currentTimeMillis(),
+                "Live", true, false, listOf("Fixture", "Other"), emptyList(), emptyList(), emptyList()))
+            val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+            dialog.listView.performItemClick(null, 0, 0)
+        }
+        watch()
+        assertEquals(1, player.mediaItemCount)
+        assertEquals(View.GONE, sports.visibility)
+        controller.onBackPressed()
+        assertEquals(0, player.mediaItemCount)
+        assertSame(sports, descendants(controller.view).filterIsInstance<SportsScreen>().single())
+        assertEquals(View.VISIBLE, sports.visibility)
+        assertEquals(View.GONE, home.visibility)
+        watch()
+        descendants(controller.view).filterIsInstance<PlaybackOverlay>().single().onGuide()
+        assertEquals(1, player.mediaItemCount)
+        assertTrue(player.playWhenReady)
+        assertFalse(descendants(controller.view).any { it is SportsScreen })
+        assertEquals(View.VISIBLE, descendants(controller.view).filterIsInstance<GuideScreen>().single().visibility)
+        controller.close()
+        activity.pause().stop().destroy()
+    }
+
+    @Test fun holdOkOffersFavoriteWithoutStartingPlayback() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val controller = StreamGuideController(
+            activity.get(), credentials, "hold-favorite", { true }, {}, {},
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+        )
+        activity.get().setContentView(controller.view)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val home = descendants(controller.view).filterIsInstance<TvHomeScreen>().single()
+        home.onGuide()
+        val grid = descendants(controller.view).filterIsInstance<GuideScreen>().single().grid
+        val player = descendants(controller.view).filterIsInstance<PlayerView>().single().player!!
+        grid.goToNow()
+        grid.onKeyDown(android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+            android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600))
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        descendants(dialog.window!!.decorView).filterIsInstance<android.widget.Button>()
+            .single { it.text == "Add to favorites" }.performClick()
+        assertEquals(0, player.mediaItemCount)
+        assertEquals(1, Repository(activity.get(), "hold-favorite").favorites().size)
+        controller.close()
+        activity.pause().stop().destroy()
+    }
+
     @Test fun preferencesAreScopedAndHostFilesAreNotDeleted() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         val context = activity.get()

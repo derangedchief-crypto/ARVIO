@@ -43,6 +43,9 @@ class TvHomeScreenTest {
         assertTrue(tabs.indexOfFirst { it.text == "Hub" } < tabs.indexOfFirst { it.text == "Home" })
         tabs.first { it.text == "Hub" }.performClick()
         assertTrue(returnedToHub)
+        val labels = descendants(home).filterIsInstance<android.widget.TextView>().map { it.text.toString() }
+        assertTrue(labels.indexOf("Favorites") >= 0)
+        assertTrue(labels.indexOf("Favorites") < labels.indexOf("On Now"))
         descendants(home).first { it.contentDescription?.startsWith("${channels.first().name},") == true }.performClick()
         assertEquals(channels.first(), watched)
         descendants(home).filterIsInstance<Button>().first { it.text == "Library" }.performClick()

@@ -68,6 +68,13 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
+- Home shows Favorites above On Now. Holding OK on a highlighted guide channel
+  opens Add/Remove favorites without tuning that channel.
+- Sports matching includes dedicated full-team-name channels without EPG, plus
+  nickname channels with matching league context. EPG matches remain first.
+  Back stops sports playback and restores the existing Sports screen; the
+  explicit Guide action opens the guide while retaining playback.
+
 - Categories occupies a dedicated side column, resizing the guide and video
   instead of covering listings. Mobile uses wrapped category labels and larger
   touch targets; compact split views prioritize listings over programme details.

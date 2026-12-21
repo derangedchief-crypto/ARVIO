@@ -211,9 +211,9 @@ class TvHomeScreen(
             })
             else -> {
                 val recent = history.mapNotNull { id -> channels.firstOrNull { it.id == id } }
+                shelf("Favorites", channels.filter { it.id in favorites })
                 shelf("On Now", onNow())
-                shelf(if (recent.isEmpty()) "Favorite Channels" else "Recently watched",
-                    recent.ifEmpty { channels.filter { it.id in favorites } })
+                if (recent.isNotEmpty()) shelf("Recently watched", recent)
             }
         }
     }

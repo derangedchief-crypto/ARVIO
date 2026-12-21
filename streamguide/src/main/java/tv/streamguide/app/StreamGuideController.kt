@@ -48,6 +48,7 @@ class StreamGuideController(
     private val mobileControls: Boolean? = null,
     private val brandLogo: android.graphics.drawable.Drawable? = null,
     artworkMetadata: ((String) -> String)? = null,
+    private val sportsScreenFactory: (Context, TvArtwork) -> SportsScreen = { ctx, art -> SportsScreen(ctx, art) },
 ) : ContextThemeWrapper(context, R.style.AppTheme) {
     private val handler = Handler(Looper.getMainLooper())
     private val logos = LogoStore()
@@ -167,6 +168,11 @@ class StreamGuideController(
             }
         }
         screen.grid.onFavorite = ::toggleFavorite
+        screen.grid.onLongPress = { channel ->
+            sidePanel(channel.name, listOf(
+                (if (channel.id in favorites) "Remove from favorites" else "Add to favorites") to { toggleFavorite(channel) },
+            ))
+        }
         video = (android.view.LayoutInflater.from(this).inflate(R.layout.player_surface, screen.previewSlot, false) as PlayerView).apply {
             player = this@StreamGuideController.player
             useController = false
@@ -241,23 +247,22 @@ class StreamGuideController(
 
     private fun showSports() {
         closeSports()
-        val sports = SportsScreen(this, artwork).apply {
+        val sports = sportsScreenFactory(this, artwork).apply {
             onBack = ::showTvHome
             onGuide = ::showTvGuide
             onEvent = { event ->
                 val matches = event.matchingChannels(channels, guide)
                 if (matches.isEmpty()) {
                     track(AlertDialog.Builder(this@StreamGuideController).setTitle(event.title)
-                        .setMessage("${event.status}\n${event.networks.joinToString(", ")}\n\nNo matching event listing was found in your TV guide.")
+                        .setMessage("${event.status}\n${event.networks.joinToString(", ")}\n\nNo matching guide listing or dedicated team channel was found.")
                         .setPositiveButton("TV Guide") { _, _ -> showTvGuide() }
                         .setNegativeButton("Close", null).show())
                 } else {
                     track(AlertDialog.Builder(this@StreamGuideController).setTitle(event.title)
                         .setItems(matches.map { it.name }.toTypedArray()) { _, index ->
                             val channel = matches[index]
-                            showTvGuide()
-                            screen.grid.selectChannel(channel.id)
-                            if (event.live) { tune(channel); enterFullscreen() }
+                             tune(channel)
+                             enterFullscreen()
                         }.setNegativeButton("Cancel", null).show())
                 }
             }
@@ -549,6 +554,7 @@ class StreamGuideController(
         (video.parent as? android.view.ViewGroup)?.removeView(video)
         tvHome.visibility = View.GONE
         screen.visibility = View.GONE
+        sportsScreen?.visibility = View.GONE
         root.addView(video, FrameLayout.LayoutParams(-1, -1))
         root.addView(overlay, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         showControls()
@@ -574,6 +580,10 @@ class StreamGuideController(
             playbackFromSearch = false
             searchScreen?.visibility = View.GONE
             showTvGuide()
+        } else if (sportsScreen != null) {
+            moveVideoTo(screen.previewSlot)
+            sportsScreen?.visibility = View.VISIBLE
+            sportsScreen?.restoreEventFocus()
         } else if (homeVisible) showTvHome() else showTvGuide()
         if (!openGuide && playbackFromSearch) {
             playbackFromSearch = false

@@ -23,6 +23,7 @@ class EpgGridView(context: Context) : View(context) {
     var onHighlight: (Channel, Programme?) -> Unit = { _, _ -> }
     var onActivate: (Channel, Programme?) -> Unit = { _, _ -> }
     var onFavorite: (Channel) -> Unit = {}
+    var onLongPress: (Channel) -> Unit = { onFavorite(it) }
     var onExitLeft: () -> Unit = {}
     var onExitUp: () -> Unit = {}
     var logos: LogoStore? = null
@@ -37,7 +38,7 @@ class EpgGridView(context: Context) : View(context) {
     private val holdOk = Runnable {
         heldChannel?.let {
             favoriteHandled = true
-            onFavorite(it)
+            onLongPress(it)
         }
     }
     private var firstRow = 0

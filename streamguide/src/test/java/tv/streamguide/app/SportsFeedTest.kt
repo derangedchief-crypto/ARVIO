@@ -9,6 +9,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SportsFeedTest {
+    @Test fun matchesTeamChannelsWithoutGuideAndAvoidsUnrelatedNames() {
+        val event = SportsEvent("1", "NBA", "Knicks at Cavaliers", 100000, "Live", true, false,
+            listOf("New York Knicks", "Cleveland Cavaliers"), emptyList(), emptyList(), emptyList())
+        val full = Channel("US | New York Knicks HD", "https://example.test/1")
+        val short = Channel("Cavaliers", "https://example.test/2", group = "NBA Teams")
+        val unrelated = Channel("New York News", "https://example.test/3")
+        val substring = Channel("KnicksExtra", "https://example.test/4", group = "NBA")
+        val wrongSport = Channel("Cavaliers", "https://example.test/5", group = "College Football")
+        assertEquals(listOf(full, short), event.matchingChannels(
+            listOf(full, short, unrelated, substring, wrongSport), Guide(emptyList())))
+    }
+
     @Test fun parsesRealFeedShapeAndSkipsIncompleteEvents() {
         val events = SportsFeed.parse("""
             {"events":[{"id":"game1","name":"New York Knicks at Cleveland Cavaliers",
