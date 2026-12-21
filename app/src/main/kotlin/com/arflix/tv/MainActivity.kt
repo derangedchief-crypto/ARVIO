@@ -772,17 +772,17 @@ fun ArflixApp(
         currentRoute == Screen.JellyfinGate.route
 
     // Hide bottom bar on player, profile selection, login, and onboarding screens.
-    // TV route shows the bottom bar on mobile (touch devices) for easy navigation;
-    // the fullscreen IPTV player uses BackHandler to return to the guide.
+    // StreamGuide owns the complete TV viewport, including touch navigation.
     val showBottomBar = isMobile && activeProfile != null &&
         currentRoute != null &&
-        !iptvFullscreen &&
+        !iptvFullscreen && currentRoute?.startsWith("tv") != true &&
         !isOnboardingGateRoute &&
         !currentRoute.contains("player") &&
         !currentRoute.contains("profile") &&
         !currentRoute.contains("login")
 
-    val isPlayerRoute = iptvFullscreen || currentRoute?.contains("player") == true
+    val isPlayerRoute = iptvFullscreen || currentRoute?.startsWith("tv") == true ||
+        currentRoute?.contains("player") == true
 
     val hostActivity = remember(context) { context.findActivity() }
     LaunchedEffect(isPlayerRoute, isMobile) {

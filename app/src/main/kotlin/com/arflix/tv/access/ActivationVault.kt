@@ -16,6 +16,12 @@ import javax.crypto.spec.GCMParameterSpec
  * Existing signing keys, management credentials and trial history are untouched. */
 internal class ActivationVault(context:Context,private val keyProvider:((Boolean)->SecretKey)?=null) {
     private val file=AtomicFile(File(context.noBackupFilesDir,"verified-primary-v1.enc"))
+    private val signedOut=File(context.noBackupFilesDir,"verified-primary-signed-out")
+    fun isSignedOut():Boolean = signedOut.exists()
+    fun signOut() {
+        signedOut.writeText("1")
+        file.delete()
+    }
     private fun key(create:Boolean):SecretKey {
         keyProvider?.let{return it(create)}
         val store=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
@@ -27,6 +33,7 @@ internal class ActivationVault(context:Context,private val keyProvider:((Boolean
         }.generateKey()
     }
     fun load():ActivationAnchor? {
+        if(isSignedOut())return null
         if(!file.baseFile.exists() && !File(file.baseFile.path+".bak").exists()){
             check(!File(file.baseFile.path+".new").exists()){"Interrupted primary activation write"}
             return null
@@ -40,7 +47,10 @@ internal class ActivationVault(context:Context,private val keyProvider:((Boolean
         val cipher=Cipher.getInstance("AES/GCM/NoPadding").apply{init(Cipher.ENCRYPT_MODE,key(true));updateAAD("verified-primary-v1".toByteArray())}
         val bytes=JSONObject().put("username",anchor.username).put("password",anchor.password).toString().toByteArray()
         val output=file.startWrite()
-        try{output.write(byteArrayOf(1)+cipher.iv+cipher.doFinal(bytes));file.finishWrite(output)}
+        try{
+            output.write(byteArrayOf(1)+cipher.iv+cipher.doFinal(bytes));file.finishWrite(output)
+            check(!signedOut.exists()||signedOut.delete()){"Could not finish activation"}
+        }
         catch(e:Throwable){file.failWrite(output);throw e}
     }
 }

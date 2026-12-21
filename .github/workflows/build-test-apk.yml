@@ -1,15 +1,22 @@
 name: Build Test APK
 
+# Manual artifact-only build. Never writes a release, update feed, or customer tag.
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  build-debug-apk:
-    name: Build sideload debug APK
+  build-test-apk:
+    name: Build signed internal-test APK
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
-      - name: Checkout
+      - name: Checkout selected branch
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -22,28 +29,59 @@ jobs:
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL: ${{ secrets.ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          APP_ANON_KEY: ${{ secrets.APP_ANON_KEY }}
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          TRAKT_CLIENT_SECRET: ${{ secrets.TRAKT_CLIENT_SECRET }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+          umask 077
           cp secrets.defaults.properties secrets.properties
-          if [ -n "$TMDB_API_KEY" ]; then
-            sed -i "s|^TMDB_API_KEY=.*|TMDB_API_KEY=$TMDB_API_KEY|" secrets.properties
-          else
-            echo "::warning::TMDB_API_KEY repo secret is not set — Trending/catalog rows will be empty in this build."
-          fi
-          # The manifest URL contains a literal '|', so sed substitution is unsafe here.
-          # Drop the placeholder line and append the real value instead.
-          if [ -n "$ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL" ]; then
-            sed -i '/^ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL=/d' secrets.properties
-            printf '%s\n' "ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL=$ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL" >> secrets.properties
-          else
-            echo "::notice::ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL not set — Cloud Stream entitlement disabled in this build."
-          fi
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          required = ['TMDB_API_KEY', 'ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL',
+                      'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'RELEASE_KEYSTORE_BASE64',
+                      'RELEASE_KEYSTORE_PASSWORD', 'RELEASE_KEY_ALIAS', 'RELEASE_KEY_PASSWORD']
+          for key in required:
+              value = os.environ.get(key, '')
+              if not value or value.startswith('your-'):
+                  raise SystemExit('Missing required repository secret: ' + key)
+          def prop(value):
+              return value.replace('\\', '\\\\').replace('\n', '\\n').replace('\r', '\\r')
+          with Path('secrets.properties').open('a') as out:
+              for key in ['TMDB_API_KEY', 'ENTITLEMENT_CLOUD_STREAM_MANIFEST_URL', 'SENTRY_DSN',
+                          'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'APP_ANON_KEY',
+                          'TRAKT_CLIENT_ID', 'TRAKT_CLIENT_SECRET']:
+                  value = os.environ.get(key, '')
+                  if value:
+                      out.write('\n' + key + '=' + prop(value) + '\n')
+          import base64
+          Path('app/release.keystore').write_bytes(base64.b64decode(os.environ['RELEASE_KEYSTORE_BASE64']))
+          Path('keystore.properties').write_text(
+              'storeFile=release.keystore\n' +
+              '\n'.join(key + '=' + prop(os.environ[env]) for key, env in [
+                  ('storePassword', 'RELEASE_KEYSTORE_PASSWORD'), ('keyAlias', 'RELEASE_KEY_ALIAS'),
+                  ('keyPassword', 'RELEASE_KEY_PASSWORD')]) + '\n')
+          print('Repository secrets configured for the internal-test build.')
+          PY
 
-      - name: Build debug APK
-        run: ./gradlew :app:assembleSideloadDebug --no-daemon
+      - name: Verify Live TV
+        run: ./gradlew :streamguide:testDebugUnitTest :streamguide:lintDebug --no-daemon --max-workers=2
 
-      - name: Upload APK artifact
+      - name: Build signed test APK
+        run: ./gradlew :app:assembleSideloadInternalTest --no-daemon --max-workers=2
+
+      - name: Upload APK artifact only
         uses: actions/upload-artifact@v4
         with:
-          name: arvio-test-debug-apk
-          path: app/build/outputs/apk/sideload/debug/*.apk
+          name: hub-tv-internal-test-${{ github.sha }}
+          path: app/build/outputs/apk/sideload/internalTest/*.apk
           retention-days: 14
+          if-no-files-found: error

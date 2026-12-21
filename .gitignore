@@ -137,6 +137,7 @@ supabase/functions/tv-auth-web/
 !**/drawable*/*.png
 !**/mipmap*/*.png
 !screenshots/*.png
+!streamguide/src/test/resources/tv-visual-refresh/*.png
 
 # Build logs and dev artifacts
 build_*.txt

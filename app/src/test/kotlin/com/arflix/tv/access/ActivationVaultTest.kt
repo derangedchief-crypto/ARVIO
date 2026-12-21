@@ -15,6 +15,20 @@ import javax.crypto.spec.SecretKeySpec
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @Config(sdk=[28],application=Application::class,manifest=Config.NONE)
 class ActivationVaultTest {
+    @Test fun explicitSignOutPersistsUntilVerifiedReactivation(){
+        val context=ApplicationProvider.getApplicationContext<Application>()
+        val key=SecretKeySpec(ByteArray(32){(it+1).toByte()},"AES")
+        val vault=ActivationVault(context){key}
+        val anchor=ActivationAnchor("customer","password")
+        vault.save(anchor)
+        vault.signOut()
+        val reopened=ActivationVault(context){key}
+        assertTrue(reopened.isSignedOut())
+        assertNull(reopened.load())
+        reopened.save(anchor)
+        assertFalse(reopened.isSignedOut())
+        assertEquals(anchor,reopened.load())
+    }
     @Test fun incompleteInitialWriteIsNotTreatedAsFreshActivation(){
         val context=ApplicationProvider.getApplicationContext<Application>()
         val pending=File(context.noBackupFilesDir,"verified-primary-v1.enc.new")

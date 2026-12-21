@@ -124,6 +124,17 @@ data class HomeCollectionRow(
     val items: List<CatalogConfig>
 )
 
+internal fun restoreHomeCategories(
+    current: List<Category>,
+    cached: List<Category>
+): List<Category> {
+    val cachedById = cached.associateBy { it.id }
+    val currentIds = current.mapTo(HashSet()) { it.id }
+    return current.map { row ->
+        if (row.items.any { !it.isPlaceholder }) row else cachedById[row.id] ?: row
+    } + cached.filter { it.id !in currentIds }
+}
+
 internal fun compactHomeCategoriesForCache(
     categories: List<Category>,
     maxItemsPerCategory: Int
@@ -1812,18 +1823,20 @@ class HomeViewModel @Inject constructor(
             try {
                 applyContentLanguageFromPrefs()
                 val cachedCategories = loadCategoriesCache()
-                if (cachedCategories.isNotEmpty() && _uiState.value.categories.isEmpty()) {
+                if (cachedCategories.isNotEmpty()) {
                     val heroItem = chooseInitialHero(cachedCategories)
                     val heroKey = heroItem?.let { "${it.mediaType}_${it.id}" }
                     val heroLogo = heroKey?.let { getCachedLogo(it) }
                     withContext(Dispatchers.Main) {
-                        if (_uiState.value.categories.isEmpty()) {
+                        val current = _uiState.value
+                        val restored = restoreHomeCategories(current.categories, cachedCategories)
+                        if (restored != current.categories) {
                             _uiState.value = _uiState.value.copy(
                                 isLoading = false,
                                 isInitialLoad = false,
-                                categories = cachedCategories,
-                                heroItem = heroItem,
-                                heroLogoUrl = heroLogo,
+                                categories = restored,
+                                heroItem = current.heroItem?.takeUnless { it.isPlaceholder } ?: heroItem,
+                                heroLogoUrl = current.heroLogoUrl ?: heroLogo,
                                 error = null
                             )
                         }
@@ -2375,7 +2388,12 @@ class HomeViewModel @Inject constructor(
                         earlySkeleton
                     }
                     if (requestId != loadHomeRequestId) return@loadHome
-                    if (initialSkeleton.isNotEmpty()) {
+                    // Disk restoration can finish while the preference reads above suspend.
+                    val restoredBase = _uiState.value.categories.any { row ->
+                        row.id != "continue_watching" && !row.id.startsWith("collection_row_") &&
+                            row.items.any { !it.isPlaceholder }
+                    }
+                    if (initialSkeleton.isNotEmpty() && !restoredBase) {
                         _uiState.value = _uiState.value.copy(
                             isLoading = true,
                             isInitialLoad = false,
