@@ -45,6 +45,8 @@ class StreamGuideController(
     private val providerClient: XtreamClient = XtreamClient(),
     private val executor: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor(),
     private val onVoiceSearch: ((String) -> Unit) -> Unit = {},
+    private val mobileControls: Boolean? = null,
+    private val brandLogo: android.graphics.drawable.Drawable? = null,
 ) : ContextThemeWrapper(context, R.style.AppTheme) {
     private val handler = Handler(Looper.getMainLooper())
     private val logos = LogoStore()
@@ -136,7 +138,8 @@ class StreamGuideController(
             setBackgroundColor(Color.BLACK)
             keepScreenOn = true
         }
-        screen = GuideScreen(this)
+        screen = if (mobileControls == null) GuideScreen(this, brandLogo = brandLogo)
+            else GuideScreen(this, mobileControls, brandLogo)
         screen.onHome = ::returnToHub
         screen.onSources = ::showSources
         screen.onSearch = ::showSearch

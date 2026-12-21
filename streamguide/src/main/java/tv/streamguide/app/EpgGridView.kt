@@ -31,6 +31,15 @@ class EpgGridView(context: Context) : View(context) {
     private var guide = Guide(emptyList())
     private var favorites = emptySet<String>()
     private var playingId: String? = null
+    private var heldChannel: Channel? = null
+    private var heldKey: Int? = null
+    private var favoriteHandled = false
+    private val holdOk = Runnable {
+        heldChannel?.let {
+            favoriteHandled = true
+            onFavorite(it)
+        }
+    }
     private var firstRow = 0
     private var selectedRow = 0
     private var selectedTime = clock()
@@ -144,6 +153,7 @@ class EpgGridView(context: Context) : View(context) {
     }
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+        if (!gainFocus) cancelHold()
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         if (gainFocus) notifyHighlight()
         invalidate()
@@ -248,6 +258,7 @@ class EpgGridView(context: Context) : View(context) {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_DPAD_CENTER && keyCode != KeyEvent.KEYCODE_ENTER) cancelHold()
         scroller.abortAnimation()
         if (selectedRow < firstRow || selectedRow >= firstRow + visibleRows) {
             selectedRow = firstRow.coerceAtMost(channels.lastIndex).coerceAtLeast(0)
@@ -278,7 +289,12 @@ class EpgGridView(context: Context) : View(context) {
                 selectedTime = active.end
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                if (event.repeatCount == 0) onActivate(channel, activeCell(channel).programme)
+                if (event.repeatCount == 0 && heldKey == null) {
+                    heldKey = keyCode
+                    heldChannel = channel
+                    favoriteHandled = false
+                    postDelayed(holdOk, ViewConfiguration.getLongPressTimeout().toLong())
+                }
                 return true
             }
             KeyEvent.KEYCODE_BOOKMARK -> { onFavorite(channel); return true }
@@ -288,6 +304,24 @@ class EpgGridView(context: Context) : View(context) {
         notifyHighlight()
         invalidate()
         return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+            val channel = heldChannel
+            val activate = heldKey == keyCode && !favoriteHandled && !event.isCanceled
+            cancelHold()
+            if (activate && channel != null) onActivate(channel, activeCell(channel).programme)
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun cancelHold() {
+        removeCallbacks(holdOk)
+        heldKey = null
+        heldChannel = null
+        favoriteHandled = false
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -364,6 +398,7 @@ class EpgGridView(context: Context) : View(context) {
     override fun performClick(): Boolean { super.performClick(); return true }
 
     override fun onDetachedFromWindow() {
+        cancelHold()
         scroller.abortAnimation()
         velocity?.recycle()
         velocity = null

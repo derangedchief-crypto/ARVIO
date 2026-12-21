@@ -135,7 +135,7 @@ class HubIntegrationTest {
         val home = descendants(controller.view).single {
             it.contentDescription == "Home — return to Hub"
         }
-        assertFalse(home.isShown)
+        assertTrue(home.isShown)
         menu.performClick()
         assertTrue(home.isShown)
         val playerView = descendants(controller.view).filterIsInstance<PlayerView>().single()

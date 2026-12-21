@@ -32,10 +32,13 @@ StreamGuide code.
   from the guide to Hub, without an exit/keep-watching prompt. Holding Back no
   longer sends the user into fullscreen. The original settings panel is preserved;
   Sign out clears Hub's primary activation and returns to its activation gate.
-- `GuideScreen.kt` has the requested Home controls added; the guide grid and
-  EPG implementation remain unchanged. `Models.kt` exposes existing guide
+- `GuideScreen.kt` adds Hub branding, a persistent icon rail with expanded
+  labels, mobile-only Menu and category focus retention. Remote Up/Down stays
+  within the rail through Settings. `EpgGridView.kt` adds hold-OK favourites;
+  short OK plays on release. EPG parsing remains unchanged.
+  `Models.kt` exposes existing guide
   entries/aliases for cache persistence without changing guide matching.
-  `UPSTREAM.sha256` covers the eight
+  `UPSTREAM.sha256` covers the seven
   unchanged implementation files.
 - Search is now a dedicated full-screen page based on the original TiviMate
   reference captures: search entry, voice action, history, horizontal channel

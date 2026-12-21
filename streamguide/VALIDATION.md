@@ -1,5 +1,31 @@
 # StreamGuide integration
 
+## Build 485 — Hub branding and collapsed navigation
+
+Version `2.0.144-beta` / code `485`.
+Local verification passed: 40 StreamGuide tests and lint, including normal
+image-baseline comparisons after the single-logo correction. Signed packaging
+is pending.
+
+- Hub supplies its existing Extreme Hub logo drawable and device-mode decision
+  to the integrated guide. Only the far-left rail contains the logo; the
+  category pane has no duplicate logo or StreamGuide label.
+- The touch Menu toolbar is restricted to mobile mode. The duplicate toolbar
+  Search action is removed; Search remains in the navigation rail.
+- Navigation stays visible as a narrow icon rail, expands to labels when
+  focused, and collapses when returning to categories or the guide.
+- Explicit Up/Down handling keeps remote navigation in the rail, including
+  Settings. Rail buttons also accept focus on touchscreen-reporting TV boxes.
+- Holding OK toggles the highlighted channel's favourite once without tuning;
+  short OK activates on release. Pending holds cancel on focus loss or detach.
+- `EpgGridView.kt` now intentionally differs for hold-OK handling; seven
+  unchanged implementation files remain covered by `UPSTREAM.sha256`.
+- Reference reviewed: original `groups.png` (icon rail) and `navigation.png`
+  (expanded navigation). Persistent icons intentionally change the closed
+  guide layout; its new reference captures are separate from preserved
+  StreamGuide 0.3.4 originals.
+- Build 484 completed independently from its committed source.
+
 ## Build 484 — category selection focus
 
 Version `2.0.143-beta` / code `484`.
@@ -11,7 +37,9 @@ Version `2.0.143-beta` / code `484`.
 - Local StreamGuide unit tests and lint passed, including a regression that
   selects two categories, verifies their channel/programme highlights while
   category focus remains, then checks Right restores the full-width guide.
-- Signed candidate packaging pending; physical TV confirmation remains needed.
+- Signed candidate packaging passed:
+  https://github.com/derangedchief-crypto/ARVIO/actions/runs/50839573915
+  Physical TV confirmation remains needed.
 
 ## Build 483 — search and retained library
 

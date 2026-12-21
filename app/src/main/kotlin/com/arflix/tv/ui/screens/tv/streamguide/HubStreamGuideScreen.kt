@@ -83,6 +83,8 @@ fun HubStreamGuideScreen(
             onSignOut = { coroutineScope.launch { access.signOut() } },
             onFullscreenChanged = { fullscreen(it) },
             initialStreamUrl = initialStreamUrl,
+            mobileControls = com.arflix.tv.util.detectDeviceType(context) != com.arflix.tv.util.DeviceType.TV,
+            brandLogo = androidx.core.content.ContextCompat.getDrawable(context, com.arflix.tv.R.drawable.arvio_loading_logo),
             onVoiceSearch = { callback ->
                 voiceResult = callback
                 try {

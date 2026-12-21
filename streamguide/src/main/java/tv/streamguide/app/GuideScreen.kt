@@ -12,7 +12,17 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class GuideScreen(context: Context) : LinearLayout(context) {
+class GuideScreen(
+    context: Context,
+    private val mobileControls: Boolean = context.packageManager.hasSystemFeature("android.hardware.touchscreen") &&
+        !context.packageManager.hasSystemFeature("android.software.leanback") &&
+        !context.packageManager.hasSystemFeature("android.hardware.type.television") &&
+        context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK !=
+        android.content.res.Configuration.UI_MODE_TYPE_TELEVISION,
+    brandLogo: android.graphics.drawable.Drawable? = null,
+) : LinearLayout(context) {
+    private val railButtons = mutableListOf<Triple<Button, String, String>>()
+    private var railExpanded = false
     var onHome: () -> Unit = {}
     var onSources: () -> Unit = {}
     var onSearch: () -> Unit = {}
@@ -31,7 +41,7 @@ class GuideScreen(context: Context) : LinearLayout(context) {
     private val title = TvStyle.text(context, "Your TV, in one place.", 23f)
     private val programmeTime = TvStyle.text(context, "", 13f, TvStyle.muted)
     private val description = TvStyle.text(context, "Choose a channel from your provider guide.", 13f, TvStyle.muted)
-    private val channelLabel = TvStyle.text(context, "STREAMGUIDE", 11f, TvStyle.accent)
+    private val channelLabel = TvStyle.text(context, "", 11f, TvStyle.accent)
     private val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 1000
         progressTintList = android.content.res.ColorStateList.valueOf(TvStyle.accent)
@@ -55,16 +65,29 @@ class GuideScreen(context: Context) : LinearLayout(context) {
             setPadding(context.dp(5), context.dp(16), context.dp(5), context.dp(12))
         }
         addView(rail, LayoutParams(context.dp(52), -1))
-        rail.addView(TvStyle.text(context, "s", 28f, TvStyle.accent, true).apply { gravity = Gravity.CENTER },
-            LayoutParams(-1, context.dp(44)))
+        rail.addView(ImageView(context).apply {
+            setImageDrawable(brandLogo?.constantState?.newDrawable() ?: brandLogo)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Extreme Hub"
+        }, LayoutParams(-1, context.dp(44)))
         rail.addView(Space(context), LayoutParams(1, 0, 1f))
         fun railButton(symbol: String, name: String, action: () -> Unit): Button {
             val button = TvStyle.button(context, symbol, action).apply {
                 contentDescription = name
+                isFocusable = true
+                isFocusableInTouchMode = true
                 textSize = 23f
                 gravity = Gravity.CENTER
                 setPadding(0, 0, 0, 0)
             }
+            val label = when (name) {
+                "Search channels" -> "Search"
+                "TV guide" -> "TV"
+                "Settings and sources" -> "Settings"
+                else -> name.substringBefore(" —")
+            }
+            railButtons += Triple(button, symbol, label)
+            button.setOnFocusChangeListener { _, focused -> if (focused) expandRail(true) }
             rail.addView(button, LayoutParams(-1, context.dp(46)).apply { bottomMargin = context.dp(5) })
             return button
         }
@@ -81,8 +104,6 @@ class GuideScreen(context: Context) : LinearLayout(context) {
             setPadding(context.dp(12), context.dp(22), context.dp(12), context.dp(14))
         }
         addView(sidebar, LayoutParams(context.dp(256), -1))
-        sidebar.addView(TvStyle.text(context, "StreamGuide", 18f).apply { setPadding(context.dp(8), 0, 0, 0) },
-            LayoutParams(-1, context.dp(34)))
         sidebar.addView(TvStyle.text(context, "YOUR PLAYLIST", 10f, TvStyle.muted).apply {
             letterSpacing = .08f
             setPadding(context.dp(8), 0, 0, 0)
@@ -94,7 +115,7 @@ class GuideScreen(context: Context) : LinearLayout(context) {
 
         main.setPadding(0, context.dp(12), 0, 0)
         addView(main, LayoutParams(0, -1, 1f))
-        if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)) {
+        if (mobileControls) {
             val touchBar = LinearLayout(context).apply { orientation = HORIZONTAL }
             touchBar.addView(TvStyle.button(context, "☰ Menu") {
                 if (sidebar.visibility == View.VISIBLE) closePanels()
@@ -103,7 +124,6 @@ class GuideScreen(context: Context) : LinearLayout(context) {
                     showGroups()
                 }
             }.apply { contentDescription = "Open or close navigation menu" }, LayoutParams(context.dp(116), -1))
-            touchBar.addView(TvStyle.button(context, "Search") { onSearch() }, LayoutParams(context.dp(96), -1))
             main.addView(touchBar, LayoutParams(-1, context.dp(48)))
         }
         previewSlot.background = TvStyle.shape(context, Color.BLACK, 5)
@@ -139,9 +159,15 @@ class GuideScreen(context: Context) : LinearLayout(context) {
         main.addView(grid, LayoutParams(-1, 0, 1f).apply { topMargin = context.dp(12) })
         status.visibility = View.GONE
         main.addView(status, LayoutParams(-1, context.dp(26)))
-        rail.visibility = View.GONE
+        rail.visibility = View.VISIBLE
         sidebar.visibility = View.GONE
         grid.onExitLeft = { showGroups() }
+        grid.setOnFocusChangeListener { _, focused ->
+            if (focused) {
+                expandRail(false)
+                sidebar.visibility = View.GONE
+            }
+        }
         grid.onExitUp = { previewSlot.requestFocus() }
         setGroups(emptyList())
         refreshClock()
@@ -209,19 +235,20 @@ class GuideScreen(context: Context) : LinearLayout(context) {
     fun setPreviewActive(active: Boolean) { previewHint.visibility = if (active) View.GONE else View.VISIBLE }
 
     fun closePanels() {
-        rail.visibility = View.GONE
+        expandRail(false)
         sidebar.visibility = View.GONE
         grid.requestFocus()
     }
 
     fun showGroups() {
+        expandRail(false)
         sidebar.visibility = View.VISIBLE
         (groupButtons[activeGroup] ?: groupButtons["all"])?.requestFocus()
     }
 
     fun backFromPanels(): Boolean {
-        if (rail.visibility == View.VISIBLE) {
-            rail.visibility = View.GONE
+        if (railExpanded) {
+            expandRail(false)
             showGroups()
             return true
         }
@@ -233,6 +260,19 @@ class GuideScreen(context: Context) : LinearLayout(context) {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && rail.hasFocus() &&
+            event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)) {
+            val index = railButtons.indexOfFirst { it.first.hasFocus() }
+            val next = (index + if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1)
+                .coerceIn(0, railButtons.lastIndex)
+            railButtons[next].first.requestFocus()
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && rail.hasFocus() &&
+            event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            showGroups()
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN && sidebar.hasFocus()) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -244,6 +284,17 @@ class GuideScreen(context: Context) : LinearLayout(context) {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun expandRail(expanded: Boolean) {
+        railExpanded = expanded
+        rail.layoutParams = rail.layoutParams.apply { width = context.dp(if (expanded) 220 else 52) }
+        railButtons.forEach { (button, icon, label) ->
+            button.text = if (expanded) "$icon   $label" else icon
+            button.textSize = if (expanded) 18f else 23f
+            button.gravity = if (expanded) Gravity.CENTER_VERTICAL or Gravity.START else Gravity.CENTER
+            button.setPadding(if (expanded) context.dp(12) else 0, 0, 0, 0)
+        }
     }
 
     fun refreshClock(time: Long = System.currentTimeMillis()) {
