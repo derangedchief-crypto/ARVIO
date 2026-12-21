@@ -21,11 +21,12 @@ data class SportsEvent(
     val live: Boolean, val finished: Boolean, val teams: List<String>, val badges: List<String>,
     val scores: List<String>, val networks: List<String>,
 ) {
+    companion object {
+        private val separators = Regex("[^\\p{L}\\p{N}]+")
+        private fun normalized(value: String) =
+            " " + value.lowercase(Locale.ROOT).replace(separators, " ").trim() + " "
+    }
     fun matchingChannels(channels: List<Channel>, guide: Guide): List<Channel> {
-        fun normalized(value: String) = value.lowercase(Locale.ROOT)
-            .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
-        fun containsWords(text: String, phrase: String) = (" ${normalized(text)} ")
-            .contains(" ${normalized(phrase)} ")
         val aliases = teams.map { team ->
             listOf(team, team.substringAfterLast(' ')).filter { it.length >= 4 }
         }
@@ -36,12 +37,14 @@ data class SportsEvent(
                     aliases.all { names -> names.any { name -> programme.title.contains(name, true) } }
             }
         }
+        val teamNames = teams.map(::normalized)
+        val nicknames = aliases.flatten().map(::normalized)
+        val leagueName = normalized(league)
         val teamChannels = channels.filter { channel ->
-            teams.any { team ->
-                containsWords(channel.name, team) ||
-                    (containsWords("${channel.group} ${channel.name}", league) &&
-                        aliases[teams.indexOf(team)].any { containsWords(channel.name, it) })
-            }
+            val name = normalized(channel.name)
+            teamNames.any(name::contains) ||
+                ((name.contains(leagueName) || normalized(channel.group).contains(leagueName)) &&
+                    nicknames.any(name::contains))
         }
         return (epgMatches + teamChannels).distinctBy { it.id }
     }
@@ -92,6 +95,9 @@ class SportsScreen(context: Context, private val art: TvArtwork,
     var onBack: () -> Unit = {}
     var onGuide: () -> Unit = {}
     var onEvent: (SportsEvent) -> Unit = {}
+    var onPreviewEvent: (SportsEvent) -> Unit = {}
+    fun showMatching() { status.text = "Finding available channels…" }
+    fun finishMatching() { status.text = "Scores and schedules: ESPN  •  Matches TV guide listings and dedicated team channels" }
     private val handler = Handler(Looper.getMainLooper())
     private val worker = Executors.newFixedThreadPool(3)
     private var closed = false
@@ -155,6 +161,7 @@ class SportsScreen(context: Context, private val art: TvArtwork,
         header.getChildAt(0).requestFocus()
     }
     private fun highlight(event: SportsEvent) {
+        onPreviewEvent(event)
         selectedId = event.id
         title.text=event.title
         val whenText=SimpleDateFormat("EEE, MMM d  •  h:mm a",Locale.getDefault()).format(Date(event.start))

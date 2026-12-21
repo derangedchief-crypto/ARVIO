@@ -49,6 +49,7 @@ class StreamGuideController(
     private val brandLogo: android.graphics.drawable.Drawable? = null,
     artworkMetadata: ((String) -> String)? = null,
     private val sportsScreenFactory: (Context, TvArtwork) -> SportsScreen = { ctx, art -> SportsScreen(ctx, art) },
+    private val sportsMatcher: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor(),
 ) : ContextThemeWrapper(context, R.style.AppTheme) {
     private val handler = Handler(Looper.getMainLooper())
     private val logos = LogoStore()
@@ -247,23 +248,61 @@ class StreamGuideController(
 
     private fun showSports() {
         closeSports()
-        val sports = sportsScreenFactory(this, artwork).apply {
+        val matchCache = mutableMapOf<SportsEvent, List<Channel>>()
+        val pending = mutableMapOf<SportsEvent, MutableList<(List<Channel>) -> Unit>>()
+        var cachedChannels = channels
+        var cachedGuide = guide
+        var selection = 0
+        lateinit var sports: SportsScreen
+        fun findMatches(event: SportsEvent, ready: (List<Channel>) -> Unit) {
+            if (cachedChannels !== channels || cachedGuide !== guide) {
+                matchCache.clear()
+                cachedChannels = channels
+                cachedGuide = guide
+            }
+            matchCache[event]?.let { ready(it); return }
+            pending[event]?.let { it.add(ready); return }
+            pending[event] = mutableListOf(ready)
+            val lineup = channels
+            val listings = guide
+            sportsMatcher.execute {
+                val matches = event.matchingChannels(lineup, listings)
+                handler.post {
+                    val callbacks = pending.remove(event).orEmpty()
+                    if (!destroyed && sportsScreen === sports) {
+                        if (channels === lineup && guide === listings) {
+                            matchCache[event] = matches
+                            callbacks.forEach { it(matches) }
+                        } else {
+                            callbacks.forEach { findMatches(event, it) }
+                        }
+                    }
+                }
+            }
+        }
+        sports = sportsScreenFactory(this, artwork).apply {
             onBack = ::showTvHome
             onGuide = ::showTvGuide
+            onPreviewEvent = { event -> findMatches(event) {} }
             onEvent = { event ->
-                val matches = event.matchingChannels(channels, guide)
-                if (matches.isEmpty()) {
-                    track(AlertDialog.Builder(this@StreamGuideController).setTitle(event.title)
-                        .setMessage("${event.status}\n${event.networks.joinToString(", ")}\n\nNo matching guide listing or dedicated team channel was found.")
-                        .setPositiveButton("TV Guide") { _, _ -> showTvGuide() }
-                        .setNegativeButton("Close", null).show())
-                } else {
-                    track(AlertDialog.Builder(this@StreamGuideController).setTitle(event.title)
-                        .setItems(matches.map { it.name }.toTypedArray()) { _, index ->
-                            val channel = matches[index]
-                             tune(channel)
-                             enterFullscreen()
-                        }.setNegativeButton("Cancel", null).show())
+                val request = ++selection
+                showMatching()
+                findMatches(event) { matches ->
+                    if (request == selection) {
+                        finishMatching()
+                        if (matches.isEmpty()) {
+                            track(AlertDialog.Builder(this@StreamGuideController).setTitle(event.title)
+                                .setMessage("${event.status}\n${event.networks.joinToString(", ")}\n\nNo matching guide listing or dedicated team channel was found.")
+                                .setPositiveButton("TV Guide") { _, _ -> showTvGuide() }
+                                .setNegativeButton("Close", null).show())
+                        } else {
+                            track(AlertDialog.Builder(this@StreamGuideController).setTitle(event.title)
+                                .setItems(matches.map { it.name }.toTypedArray()) { _, index ->
+                                    tune(matches[index])
+                                    enterFullscreen()
+                                }.setNegativeButton("Cancel", null).show())
+                        }
+                    }
                 }
             }
         }
@@ -681,6 +720,7 @@ class StreamGuideController(
         player.release()
         logos.close()
         executor.shutdownNow()
+        sportsMatcher.shutdownNow()
         onFullscreenChanged(false)
     }
 

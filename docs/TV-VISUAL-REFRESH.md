@@ -68,6 +68,11 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
+- Sports channel matching runs on a dedicated worker, prefetches highlighted
+  events, and reuses matches while the lineup/guide is unchanged. Matching
+  normalizes each channel name once and reuses a compiled separator pattern,
+  avoiding repeated regex construction across large lineups on the UI thread.
+
 - Home shows Favorites above On Now. Holding OK on a highlighted guide channel
   opens Add/Remove favorites without tuning that channel.
 - Sports matching includes dedicated full-team-name channels without EPG, plus

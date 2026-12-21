@@ -152,10 +152,21 @@ class HubIntegrationTest {
 
     @Test fun sportsPlaybackReturnsToSameSportsScreenAndGuideIsExplicit() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val matchTasks = java.util.ArrayDeque<Runnable>()
+        val matchingExecutor = object : AbstractExecutorService() {
+            private var stopped = false
+            override fun execute(command: Runnable) { matchTasks.add(command) }
+            override fun shutdown() { stopped = true }
+            override fun shutdownNow(): MutableList<Runnable> { stopped = true; return mutableListOf() }
+            override fun isShutdown() = stopped
+            override fun isTerminated() = stopped
+            override fun awaitTermination(timeout: Long, unit: TimeUnit) = stopped
+        }
         val controller = StreamGuideController(
             activity.get(), credentials, "sports-back", { true }, {}, {},
             providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
             sportsScreenFactory = { ctx, art -> SportsScreen(ctx, art) { """{"events":[]}""" } },
+            sportsMatcher = matchingExecutor,
         )
         activity.get().setContentView(controller.view)
         shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -163,9 +174,15 @@ class HubIntegrationTest {
         home.onSports()
         val sports = descendants(controller.view).filterIsInstance<SportsScreen>().single()
         val player = descendants(controller.view).filterIsInstance<PlayerView>().single().player!!
+        val event = SportsEvent("1", "NBA", "Fixture vs Other", System.currentTimeMillis(),
+            "Live", true, false, listOf("Fixture", "Other"), emptyList(), emptyList(), emptyList())
+        sports.onPreviewEvent(event)
+        assertEquals("Matching must be queued, not run on the UI thread", 1, matchTasks.size)
+        matchTasks.remove().run()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
         fun watch() {
-            sports.onEvent(SportsEvent("1", "NBA", "Fixture vs Other", System.currentTimeMillis(),
-                "Live", true, false, listOf("Fixture", "Other"), emptyList(), emptyList(), emptyList()))
+            sports.onEvent(event)
+            assertTrue("Cached event must not scan the lineup again", matchTasks.isEmpty())
             val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
             dialog.listView.performItemClick(null, 0, 0)
         }

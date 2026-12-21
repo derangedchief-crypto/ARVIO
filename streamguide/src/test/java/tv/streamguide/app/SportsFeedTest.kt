@@ -9,6 +9,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SportsFeedTest {
+    @Test fun matchesLargeLineupWithoutLosingTeamOrEpgResults() {
+        val event = SportsEvent("large", "NBA", "Knicks at Cavaliers", 100000, "Live", true, false,
+            listOf("New York Knicks", "Cleveland Cavaliers"), emptyList(), emptyList(), emptyList())
+        val lineup = (1..30000).map { Channel("Channel $it", "https://example.test/$it", group = "General") }
+        val dedicated = Channel("NBA | Cleveland Cavaliers", "https://example.test/team")
+        val epg = lineup.last()
+        val listings = Guide(listOf(Programme(epg.name, "Knicks vs Cavaliers", 100000, 200000)))
+        val started = System.nanoTime()
+        assertEquals(listOf(epg, dedicated), event.matchingChannels(lineup + dedicated, listings))
+        println("30,001-channel sports match: ${(System.nanoTime() - started) / 1_000_000}ms")
+    }
     @Test fun matchesTeamChannelsWithoutGuideAndAvoidsUnrelatedNames() {
         val event = SportsEvent("1", "NBA", "Knicks at Cavaliers", 100000, "Live", true, false,
             listOf("New York Knicks", "Cleveland Cavaliers"), emptyList(), emptyList(), emptyList())
