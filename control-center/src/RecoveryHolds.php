@@ -20,7 +20,15 @@ final class RecoveryHolds {
         $restrictedPage=Input::page($input['restricted_page']??1);$restrictedOffset=($restrictedPage-1)*25;
         $restrictedTotal=(int)$this->db->query("SELECT COUNT(*) FROM devices d WHERE $scope AND d.policy IN ('blocked','suspended','removed')",$args)->fetchColumn();
         $restricted=$this->db->all("SELECT d.id,d.label,d.model,d.policy,d.app_version FROM devices d WHERE $scope AND d.policy IN ('blocked','suspended','removed') ORDER BY d.last_seen_at DESC,d.id LIMIT 25 OFFSET $restrictedOffset",$args);
-        return ['items'=>$items,'restricted_devices'=>$restricted,'restricted_pagination'=>['page'=>$restrictedPage,'pages'=>max(1,(int)ceil($restrictedTotal/25)),'total'=>$restrictedTotal],'page'=>$page,'pages'=>max(1,(int)ceil($total/25)),'total'=>$total];
+        $args=[];$scope=$this->scope($actor,$args);
+        $recent=$this->db->all("SELECT r.id,r.installation_id,r.device_id,r.model,r.app_package,r.app_version,r.last_request_at,r.confirmed_at,d.last_seen_at,d.policy,u.username AS line_username,
+            CASE WHEN d.installation_id<>r.installation_id THEN 'superseded'
+                 WHEN r.confirmed_at IS NOT NULL AND d.last_seen_at>=r.confirmed_at THEN 'connected'
+                 WHEN r.confirmed_at IS NOT NULL THEN 'awaiting_checkin' ELSE 'awaiting_delivery' END AS connection_stage
+            FROM enrollment_requests r JOIN managed_accounts a ON a.account_ref=r.account_ref JOIN devices d ON d.id=r.device_id LEFT JOIN verified_line_usernames u ON u.account_ref=r.account_ref
+            WHERE $scope AND r.status='approved' AND r.recovery_state='recovered' AND r.last_request_at>DATE_SUB(UTC_TIMESTAMP(),INTERVAL 7 DAY)
+            ORDER BY r.last_request_at DESC,r.id LIMIT 20",$args);
+        return ['items'=>$items,'recent_recoveries'=>$recent,'restricted_devices'=>$restricted,'restricted_pagination'=>['page'=>$restrictedPage,'pages'=>max(1,(int)ceil($restrictedTotal/25)),'total'=>$restrictedTotal],'page'=>$page,'pages'=>max(1,(int)ceil($total/25)),'total'=>$total];
     }
     private function review(array $actor,string $id):array {
         $args=[Input::id($id)];$scope=$this->scope($actor,$args);
@@ -83,7 +91,9 @@ final class RecoveryHolds {
                 $this->db->query("UPDATE devices SET policy='active' WHERE id=?",[$target]);
                 $this->auth->audit($actor,'device.restored_for_recovery',$target,$r['bound_tenant'],['request_id'=>$id,'previous_policy'=>'removed']);
             }
-            if($device['hint_hash']===null)$this->db->query('INSERT INTO device_recovery_hints (device_id,account_ref,app_package,panel_reseller_id,hint_hash) VALUES (?,?,?,?,?)',[$target,$r['account_ref'],$r['app_package'],$r['panel_reseller_id'],$r['recovery_hint_hash']]);
+            // An operator association is not a device heartbeat. Preserve the
+            // actual last activity so approval does not create a false busy hold.
+            if($device['hint_hash']===null)$this->db->query("INSERT INTO device_recovery_hints (device_id,account_ref,app_package,panel_reseller_id,hint_hash,updated_at) VALUES (?,?,?,?,?,COALESCE(?,'1970-01-01 00:00:01'))",[$target,$r['account_ref'],$r['app_package'],$r['panel_reseller_id'],$r['recovery_hint_hash'],$device['last_seen_at']]);
             $this->db->query("UPDATE enrollment_requests SET recovery_state='owner_authorized',reviewed_by=? WHERE id=?",[$actor['id'],$id]);
             $this->auth->audit($actor,'recovery_hold.allowed',$id,$r['bound_tenant'],['device_id'=>$target,'requires_fresh_signed_retry'=>true]);
             return ['state'=>'awaiting_signed_retry','device_id'=>$target];

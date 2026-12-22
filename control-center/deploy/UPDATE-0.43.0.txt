@@ -1,0 +1,27 @@
+Control Center 0.43.0 — recovery lifecycle
+
+The recovery page now separates operator approval, waiting for the TV's signed
+retry, credential delivery, and the first confirmed device check-in. It refreshes
+every ten seconds, preserves the selected page, stops refreshing after navigation,
+and keeps recent recovery outcomes visible for seven days (latest twenty).
+Already-authorized requests no longer show misleading duplicate approval actions.
+
+Owner/reseller recovery association no longer counts as device activity.
+Previously inserting a hint at approval time caused inspect() to hold the next
+signed retry as busy for five minutes. Both recovery review paths now preserve
+the actual device last-seen timestamp. Genuine device activity still prevents
+replacement. Signature verification, ownership, restrictions, slot allocation,
+and credential rotation are unchanged.
+
+Validation: 29 isolated MariaDB recovery cases passed, including immediate
+reconnection without artificially aging the newly approved hint, and delivery,
+confirmation, and first-check-in stage transitions. UI tests cover conflicting
+candidates, role isolation, and approved requests without duplicate approval.
+
+Deploy using install-recovery-0421.py included with this version. It backs up and
+updates both recovery services, merges the active portal bundle, and assigns a
+new 0.43.0 script URL. No database migration.
+
+The separate Android change completes an owner-authorized retry in the same
+network cycle. It requires a tested APK rollout; deploying this website does not
+update installed apps. A server approval cannot make an offline TV contact it.

@@ -49,16 +49,19 @@ def main():
     source = Path(__file__).resolve().parents[1]
     site = Path(args.site)
     version = (source / 'VERSION').read_text().strip()
-    if version not in ('0.42.1', '0.42.2'):
+    if version not in ('0.42.1', '0.42.2', '0.43.0'):
         raise SystemExit('Unexpected update version.')
-    if (site / 'VERSION').read_text().strip() not in ('0.42.0', '0.42.1', '0.42.2'):
+    if (site / 'VERSION').read_text().strip() not in ('0.42.0', '0.42.1', '0.42.2', '0.43.0'):
         raise SystemExit('Unexpected installed version; review before updating.')
-    paths = ['src/RecoveryHolds.php', 'public/assets/app.js', 'VERSION']
+    paths = ['src/RecoveryHolds.php', 'public/assets/app.js', 'src/DeviceRecovery.php', 'VERSION']
     original = {name: (site / name).read_bytes() for name in paths}
     updates = {name: (source / name).read_bytes() for name in paths}
     backend_hash = hashlib.sha256(original[paths[0]]).hexdigest()
-    if backend_hash not in ('f136483a004d37f6a2f2fcd4f69a668f4a79eadaf60319da35da5875e6b9ee6c', '65d817a44c460bf844c25d404d0a0125f82165b72a99d3d231dd952c61d1ee5e') and original[paths[0]] != updates[paths[0]]:
+    if backend_hash not in ('f136483a004d37f6a2f2fcd4f69a668f4a79eadaf60319da35da5875e6b9ee6c', '65d817a44c460bf844c25d404d0a0125f82165b72a99d3d231dd952c61d1ee5e', '2744646f2804a3b52288e83efc8aa7fa02bdc4d9b2c3a10464dc700e5fef5f03') and original[paths[0]] != updates[paths[0]]:
         raise SystemExit('Recovery backend changed; refused to overwrite it.')
+    recovery = 'src/DeviceRecovery.php'
+    if hashlib.sha256(original[recovery]).hexdigest() != 'f028072d2b4c3d96c4ff041bcc5f721fc79c5695e94792b7245e62f6db3d3325' and original[recovery] != updates[recovery]:
+        raise SystemExit('Device recovery service changed; refused to overwrite it.')
     updates[paths[1]] = merge_ui(original[paths[1]].decode(), updates[paths[1]].decode()).encode()
     # aaPanel releases may load an immutable portal bundle, not assets/app.js.
     # Repair the actual entry script and give it a new URL to avoid stale caches.
@@ -94,6 +97,7 @@ def main():
     updates['public/index.html'] = html.replace(url, new_url).encode()
     paths = paths[:-1] + [asset, 'public/index.html', 'VERSION']
     subprocess.run([args.php, '-n', '-l', str(source / paths[0])], check=True)
+    subprocess.run([args.php, '-n', '-l', str(source / recovery)], check=True)
     backup = Path('/root/control-recovery-backups') / datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     backup.mkdir(parents=True, mode=0o700)
     for name in paths:

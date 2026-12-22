@@ -187,7 +187,7 @@ function deviceRecoveryCases(array &$tests,ControlCenter\Application $app,Contro
         same('awaiting_signed_retry',$holds->decide($actor,$pending['request_id'],$input)['state']);same($total,$count());
         // Approval is an association, not credential delivery or a claim of completion.
         same('pending',$poll($pending)['status']);same($old['device_id'],$app->commands->deviceIdentity($old['credential'])['id']);
-        $quiet($old['device_id']);$reconnected=$poll($register($b,$hint));same($old['device_id'],$reconnected['device_id']);same($total,$count());
+        $reconnected=$poll($register($b,$hint));same($old['device_id'],$reconnected['device_id']);same($total,$count());
         same('active',$app->commands->checkIn($reconnected['credential'],[],'127.0.0.91')['policy']);
     };
     $tests['reseller rejection does not revoke an existing device and cannot be undone by repeated registration']=function()use($app,$config,$identity,$legacyRegister,$register,$poll,&$actor):void{
@@ -226,9 +226,14 @@ function deviceRecoveryCases(array &$tests,ControlCenter\Application $app,Contro
         same($total,$count());same('pending',$poll($pending)['status']);
         problem(401,fn()=> $app->commands->deviceIdentity($old['credential']));
         check($app->db->one("SELECT id FROM audit_events WHERE action='device.restored_for_recovery' AND resource_id=?",[$old['device_id']])!==null);
-        $quiet($old['device_id']);$new=$poll($register($b,$hint));
+        $delivery=$register($b,$hint);$new=$poll($delivery);
         same('approved',$new['status']);same($old['device_id'],$new['device_id']);same($total,$count());
+        $stage=function()use($holds,$owner,$delivery){foreach($holds->listing($owner,[])['recent_recoveries'] as $r)if($r['id']===$delivery['request_id'])return $r['connection_stage'];return null;};
+        same('awaiting_delivery',$stage());
+        $app->enrollment->poll(['request_id'=>$delivery['request_id'],'poll_token'=>$delivery['poll_token']],'127.0.0.91',true);
+        same('awaiting_checkin',$stage());
         same('active',$app->commands->checkIn($new['credential'],[],'127.0.0.91')['policy']);
+        same('connected',$stage());
     };
     $tests['recovery preview identifies incompatible known hints without exposing them']=function()use($app,$config,$owner,$identity,$legacyRegister,$register,$poll,$quiet):void{
         $holds=new ControlCenter\RecoveryHolds($app->db,$config,$app->auth,$app->management);

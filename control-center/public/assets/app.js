@@ -819,8 +819,11 @@ async function reviewLegacyRecovery(request,refresh){
     el('p','An account match is not proof of the same physical TV. Authorize only a recovery you approve. This preserves the existing device record and requires a fresh signed app retry. It does not unblock a restricted device.','notice'));
 }
 async function recoveryHolds(epoch) {
-  const main=$('main');main.replaceChildren(heading('Recovery holds','Review blocked connections without creating duplicate device records.'));
-  const results=panel('Pending recovery');main.append(results);
+  const main=$('main');main.replaceChildren(heading('Recovery holds','Track each connection from review through approval, credential delivery and the first device check-in.'));
+  const results=panel('Recovery progress');main.append(results);
+  let currentPage=1,currentRestrictedPage=1,loading=false;
+  const refresh=button('Refresh status',()=>load(currentPage,currentRestrictedPage).catch(e=>toast(e.message)));
+  main.append(refresh);
   async function review(request,action){
     const p=await api('/api/recovery-holds/'+request.id);if(epoch!==state.epoch)return;
     if(action==='reject'){
@@ -842,17 +845,42 @@ async function recoveryHolds(epoch) {
     ],async values=>{
       if(!values.device_id||values.confirmation!=='yes')throw new Error('Select and confirm the existing device.');
       await api('/api/recovery-holds/'+request.id,{action:restoring?'restore_allow':action,device_id:values.device_id,expected_revision:p.expected_revision,confirm:true});
-      toast('Allowed. Keep the app open and retry connection. Completion requires a fresh signed check-in.');await load();
+      toast('Approval saved — waiting for the TV. Keep its app open and press Retry connection. This page will track completion.');await load();
     },restoring?'Restore and allow':'Allow reconnection');
     $('modal-form').prepend(el('p',recommended?'Matching device selected automatically: '+recommended.label+'. Its recovery hint matches within this account and app. Confirm below to reconnect the existing record.':'No unique verified match. Select the actual existing device; matching names or models alone are not enough.','notice'));
     $('modal-form').prepend(el('p',`Requesting device: ${p.model||request.model||'Unknown model'} · ${p.installation_id||request.installation_id}`,'notice'));
   }
   async function load(page=1,restrictedPage=1){
+    if(loading||epoch!==state.epoch)return;
+    loading=true;
+    try{
     const data=await api('/api/recovery-holds?page='+page+'&restricted_page='+restrictedPage);if(epoch!==state.epoch)return;
-    results.replaceChildren(el('h2',`Pending recovery (${data.total})`),el('p','Review the account and reconnect the same physical TV. Separate devices enroll independently.','hint'));
-    for(const r of data.items){const row=el('article',null,'recovery-row'),identity=el('div'),details=el('details',null,'inline-help'),actions=el('div',null,'actions');identity.append(el('h3',r.line_username||'Verified account'),el('p',[r.label,r.model].filter(Boolean).join(' · ')),el('span','Requested '+date(r.last_request_at),'scope-label'));details.append(el('summary','Installation details'),detailRows([['Installation',r.installation_id],['App',r.app_package],['Version',r.app_version],['Recovery reason',r.recovery_state]]));identity.append(details);actions.append(button('Allow',()=>review(r,'allow').catch(e=>toast(e.message)),'primary'));if(state.user.role==='owner')actions.append(button('Restore removed device',()=>review(r,'restore_allow').catch(e=>toast(e.message))));actions.append(button('Reject',()=>review(r,'reject').catch(e=>toast(e.message)),'quiet'));row.append(identity,actions);results.append(row);}
+    currentPage=page;currentRestrictedPage=restrictedPage;
+    results.replaceChildren(el('h2',`Recovery in progress (${data.total})`),el('p','Approval is not yet a connection. Status refreshes every 10 seconds; keep the TV app open.','hint'));
+    for(const r of data.items){
+      const approved=r.recovery_state==='owner_authorized';
+      const stage=approved?'Approved — waiting for TV retry':r.recovery_state==='busy'?'Waiting — previous installation recently active':r.recovery_state==='restricted'?'Access restricted — policy review required':'Needs device review';
+      const row=el('article',null,'recovery-row'),identity=el('div'),details=el('details',null,'inline-help'),actions=el('div',null,'actions');
+      identity.append(el('h3',r.line_username||'Verified account'),el('p',[r.label,r.model].filter(Boolean).join(' · ')),el('strong',stage),el('p','Last signed request: '+date(r.last_request_at),'scope-label'));
+      if(approved)identity.append(el('p','Approval is saved. On this TV, open the app and press Retry connection. No second approval is needed.','notice'));
+      details.append(el('summary','Installation details'),detailRows([['Installation',r.installation_id],['App',r.app_package],['Version',r.app_version],['Recovery reason',r.recovery_state]]));identity.append(details);
+      if(!approved){
+        actions.append(button('Allow',()=>review(r,'allow').catch(e=>toast(e.message)),'primary'));
+        if(state.user.role==='owner')actions.append(button('Restore removed device',()=>review(r,'restore_allow').catch(e=>toast(e.message))));
+        actions.append(button('Reject',()=>review(r,'reject').catch(e=>toast(e.message)),'quiet'));
+      }
+      row.append(identity,actions);results.append(row);
+    }
     if(!data.items.length)results.append(el('p','No pending recovery holds.','empty'));
     results.append(pagination(data,load));
+    const recent=panel('Recent recovery outcomes');
+    const stages={awaiting_delivery:'Reconnected — waiting for credential delivery',awaiting_checkin:'Credential received — waiting for first check-in',connected:'Connection confirmed',superseded:'Replaced by a later installation'};
+    for(const r of data.recent_recoveries||[]){
+      const row=el('article',null,'recovery-row'),link=el('a',r.model||r.device_id,'workspace-tool-link');link.href='#device/'+r.device_id;
+      row.append(link,el('strong',stages[r.connection_stage]||'Checking connection'),detailRows([['Account',r.line_username||'Verified account'],['Last device check-in',date(r.last_seen_at)],['Current policy',r.policy],['Installation',r.installation_id]]));recent.append(row);
+    }
+    if(!data.recent_recoveries?.length)recent.append(el('p','Completed handshakes from the last seven days will appear here.','subtle'));
+    results.append(recent);
     const blocked=panel('Blocked or suspended devices',el('p','Policy restrictions remain attached to the existing device. Open its controls to reactivate where your role permits; owner blocks require the owner.','subtle'));
     for(const d of data.restricted_devices){
       const row=el('div',null,'actions');const a=el('a',`${d.label} · ${d.model||''} · ${d.policy}`,'workspace-tool-link');a.href='#device/'+d.id;row.append(a);
@@ -865,9 +893,16 @@ async function recoveryHolds(epoch) {
     if(!data.restricted_devices.length)blocked.append(el('p','No restricted devices.','subtle'));
     if(data.restricted_pagination)blocked.append(pagination(data.restricted_pagination,p=>load(page,p)));
     results.append(blocked);
+    }finally{loading=false;}
   }
   $('section-name').textContent='Recovery holds';document.title='Recovery holds · Extreme Control';
   await load();
+  async function refreshProgress(){
+    if(epoch!==state.epoch)return;
+    try{await load(currentPage,currentRestrictedPage);}catch(e){toast('Recovery status refresh failed: '+e.message);}
+    if(epoch===state.epoch)setTimeout(refreshProgress,10000);
+  }
+  setTimeout(refreshProgress,10000);
 }
 async function enrollments(epoch) {
   const main = $('main'); main.replaceChildren(heading('Website settings', ''));
