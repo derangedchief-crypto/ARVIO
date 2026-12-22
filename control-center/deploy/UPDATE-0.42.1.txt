@@ -1,0 +1,31 @@
+Control Center 0.42.1 — owner recovery of removed device records
+
+Recovery holds now provides an owner-only "Restore removed device" action.
+Select the actual previous device for the same verified account and app,
+confirm the physical device, then choose "Restore and allow".
+Keep the app online and use Retry connection for its fresh signed enrollment.
+
+This reuses the selected record and preserves its saved settings. Old revoked
+credentials stay revoked. Account/app ownership, revision checks, hint-conflict
+checks, freshness, active-device checks and workspace allocation still apply.
+Resellers cannot restore owner-removed records. Blocked and suspended records
+continue to use their existing policy controls.
+
+An old removed record with no recovery hint previously caused a dead end:
+ordinary approval excluded removed devices and device policy editing refused
+to restore them. The explicit owner action closes that gap without guessing
+identity from device names or creating duplicate records.
+
+Targeted update files:
+  src/RecoveryHolds.php
+  public/assets/app.js
+  VERSION
+
+Use deploy/install-recovery-0421.py for an existing aaPanel installation.
+It backs up changed files, preserves unrelated UI changes, detects the active
+script referenced by public/index.html (including versioned portal bundles),
+and installs /assets/control-recovery-0.42.1.js with a new cache-safe URL.
+It updates the HTML entry point and writes VERSION last. Copying only
+public/assets/app.js is insufficient when a portal bundle is in use.
+
+Reload the site after updating. No database migration or APK release is required.
