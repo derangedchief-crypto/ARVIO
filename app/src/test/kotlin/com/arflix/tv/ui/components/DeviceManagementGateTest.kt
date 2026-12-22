@@ -28,6 +28,17 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DeviceManagementGateTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun removedDeviceCanRequestAnApprovalCheckWithoutExposingPlayback() {
+        var retries = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalDeviceManagementCheckIn provides { retries++ }) {
+                DeviceManagementGate(DeviceManagementState(false, "test-id", policy="removed"), {}) { Text("Player") }
+            }
+        }
+        compose.onNodeWithText("Retry connection").performClick()
+        compose.runOnIdle { assertEquals(1, retries) }
+        compose.onNodeWithText("Player").assertDoesNotExist()
+    }
     @Test fun pendingRecoveryHasItsOwnMessageAndCannotExposePlaybackUntilAuthenticated(){
         val state=mutableStateOf(DeviceManagementState(false,policy="suspended",recoveryPending=true))
         compose.setContent{DeviceManagementGate(state.value,{}){Text("Recovered app content")}}

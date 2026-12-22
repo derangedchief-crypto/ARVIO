@@ -4,6 +4,52 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ManagementCheckInScheduleTest {
+    @Test fun updateDuringRenewalPollsBeforeAcknowledgingTheReplacement() = kotlinx.coroutines.runBlocking {
+        val installed = ManagementSession("a".repeat(64), "b".repeat(32), credential="old", policy="active")
+        var session = installed
+        var polls = 0
+        suspend fun cycle() = resumeManagementDelivery({ session }, { fail("Unexpected re-enrollment") }, {
+            polls++
+            session = session.copy(credential="replacement", requestId=null, pollToken=null)
+            false
+        })
+        cycle()
+        assertEquals(0, polls)
+        session = installed.copy(requestId="request", pollToken="delivery")
+        cycle()
+        assertEquals(1, polls)
+        assertEquals(installed.copy(credential="replacement"), session)
+    }
+
+    @Test fun interruptedApprovalKeepsDeliveryAndResumesWithoutAnotherManualRetry() = kotlinx.coroutines.runBlocking {
+        val held = ManagementSession("a".repeat(64), "b".repeat(32), requestId="request", pollToken="delivery",
+            policy="suspended", recoveryPending=true, recoveryRetryAtMs=1_300_000)
+        val gson = com.google.gson.Gson()
+        var session = gson.fromJson(gson.toJson(held), ManagementSession::class.java)
+        val deadline = session.recoveryDeadline(1_030_000, 200)
+        assertEquals(270_200L, deadline)
+        assertFalse(managementRecoveryRetryDue("unidentified", true, 200, deadline))
+        var attempts = 0
+        suspend fun cycle() = resumeManagementDelivery({ session }, {
+            if (++attempts == 1) throw java.io.IOException("Network lost")
+            session = session.copy(pollToken="replacement")
+        }, {
+            if (session.pollToken == "delivery") managementRecoveryRetryDue("owner_authorized", true, 200, deadline)
+            else {
+                session = approvedRecoveryPolicy(session.copy(credential="new", pollToken=null, requestId=null),
+                    "approved", "recovered", "active")
+                false
+            }
+        })
+        try { cycle(); fail("Expected interruption") } catch (_: java.io.IOException) {}
+        assertEquals(held, session)
+        cycle()
+        assertEquals("active", session.policy)
+        assertEquals(held.installationId, session.installationId)
+        assertFalse(session.recoveryPending)
+        assertEquals(2, attempts)
+    }
+
     @Test fun oldServerCannotPutVisibleAppOnFiveMinutePolling() {
         assertEquals(15_000L, managementCheckInDelay(300, false))
         assertEquals(30_000L, managementCheckInDelay(300, true))

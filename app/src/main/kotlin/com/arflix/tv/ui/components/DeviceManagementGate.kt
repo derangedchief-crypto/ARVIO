@@ -46,10 +46,14 @@ fun DeviceManagementGate(state: DeviceManagementState, onDismissMessage: (String
                 Text(if(recovering)"Reconnecting this device" else when (state.policy) { "suspended" -> "Service suspended"; "blocked" -> "Device blocked"; "removed" -> "Device enrollment removed"; else -> "Checking device status" },
                     color = Color.White, fontSize = 28.sp, textAlign = TextAlign.Center)
                 if (state.restricted) {
-                    Text(if(recovering)"We’re checking the previous device record. Provider approval may be required. Do not reinstall or clear data. After your provider approves recovery, keep the app online and retry the connection." else "Contact your provider. Your login, profiles and saved favourites have not been erased.", color = Color(0xFFD5DBE5), fontSize = 18.sp, textAlign = TextAlign.Center)
+                    Text(when {
+                        recovering -> "Keep the app open and online. We’ll reconnect automatically after approval. If you need help, give your provider the Device ID below. Don’t reinstall or clear app data."
+                        state.policy == "removed" -> "Ask your provider to restore this device using the Device ID below. Keep the app open and online. Don’t reinstall or clear app data."
+                        else -> "Contact your provider. Your login, profiles and saved favourites have not been erased."
+                    }, color = Color(0xFFD5DBE5), fontSize = 18.sp, textAlign = TextAlign.Center)
                     Text("Device ID: ${state.installationId}", color = Color(0xFF9AA8BC), fontSize = 13.sp, textAlign = TextAlign.Center)
                     Text(state.status, color = Color(0xFF9AA8BC), fontSize = 13.sp, textAlign = TextAlign.Center)
-                    if(recovering)TextButton(onClick=retryCheckIn){Text("Retry connection")}
+                    if(recovering || state.policy == "removed")TextButton(onClick=retryCheckIn){Text("Retry connection")}
                 } else CircularProgressIndicator()
             }
         }

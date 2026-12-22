@@ -108,7 +108,13 @@ function deviceRecoveryCases(array &$tests,ControlCenter\Application $app,Contro
     };
     $tests['removed records stay removed with no new credential or duplicate']=function()use($app,$owner,$identity,$register,$poll,$quiet,$count):void{
         $a=$identity();$hint=hash('sha256',$a['install']);$old=$poll($register($a,$hint));$app->management->updateDevice($owner,$old['device_id'],['policy'=>'removed']);$quiet($old['device_id']);$total=$count();
-        $new=$register($identity($a['account']),$hint);same('pending',$new['status']);same('removed',$new['recovery_policy']);same(false,$new['recovery_retry']);
+        $replacement=$identity($a['account']);
+        $new=$register($replacement,$hint);same('pending',$new['status']);same('removed',$new['recovery_policy']);same(false,$new['recovery_retry']);
+        same(false,$poll($new)['recovery_retry']);
+        $app->db->query('UPDATE enrollment_requests SET last_request_at=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 16 MINUTE) WHERE id=?',[$new['request_id']]);
+        $stale=$poll($new);same(true,$stale['recovery_retry']);same('removed',$stale['recovery_policy']);check(!isset($stale['credential']));
+        $fresh=$register($replacement,$hint);same($new['request_id'],$fresh['request_id']);
+        same(false,$poll($fresh)['recovery_retry']);
         check(!isset($poll($new)['credential']));same($total,$count());same('removed',$app->db->one('SELECT policy FROM devices WHERE id=?',[$old['device_id']])['policy']);
     };
     $tests['duplicate hints are held outside device list instead of selecting first record']=function()use($app,$owner,$window,$identity,$register,$poll,$quiet,$count):void{

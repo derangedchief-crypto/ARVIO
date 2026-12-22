@@ -64,8 +64,11 @@ jobs:
           test "$certificate_sha" = 3273d0b0294a689565ab4b0c8ef7e1887e2ca680240718f5521628b5c46328b7
       - name: Verify StreamGuide source and integration
         run: |
-          (cd streamguide && sha256sum -c UPSTREAM.sha256)
-          ./gradlew :streamguide:testDebugUnitTest :streamguide:lintDebug :app:testSideloadDebugUnitTest --tests com.arflix.tv.access.ActivationVaultTest --no-daemon --max-workers=2
+          (cd streamguide && sha256sum -c UPSTREAM.sha256 HUB-ADAPTATIONS.sha256)
+          ./gradlew :streamguide:testDebugUnitTest :streamguide:lintDebug :app:testSideloadDebugUnitTest \
+            --tests com.arflix.tv.access.ActivationVaultTest --tests 'com.arflix.tv.management.*' \
+            --tests com.arflix.tv.ui.components.DeviceManagementGateTest --tests 'com.arflix.tv.updater.*' \
+            --no-daemon --max-workers=2
       - name: Build artifact only
         run: ./gradlew :app:assembleSideloadStaging --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4

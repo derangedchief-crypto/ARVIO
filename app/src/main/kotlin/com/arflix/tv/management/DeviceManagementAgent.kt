@@ -64,7 +64,7 @@ class DeviceManagementAgent @Inject constructor(
         val liveIdentity = MutableStateFlow(managementLiveIdentity(session))
         var status = "Connecting to control center"
         var heartbeat = 60
-        var recoveryRetryAt = 0L
+        var recoveryRetryAt = session.recoveryDeadline(System.currentTimeMillis(), SystemClock.elapsedRealtime())
         var nextRenew = 0L
         var nextBackup = 0L
         var recoveryHintsSupported = false
@@ -221,8 +221,10 @@ class DeviceManagementAgent @Inject constructor(
         }
         val id = result.getString("request_id").also { require(it.matches(Regex("[a-f0-9]{32}"))) }
         val token = result.getString("poll_token").also { require(it.matches(Regex("[a-f0-9]{64}"))) }
-        current.recoveryRetryAt=SystemClock.elapsedRealtime()+result.optInt("retry_after_seconds",300).coerceIn(60,900)*1000L
-        change(current) { it.copy(requestId = id, pollToken = token, unmanagedUntilMs = 0) }
+        val delayMs = result.optInt("retry_after_seconds",300).coerceIn(60,900)*1000L
+        current.recoveryRetryAt = SystemClock.elapsedRealtime() + delayMs
+        change(current) { it.copy(requestId = id, pollToken = token, unmanagedUntilMs = 0,
+            recoveryRetryAtMs = System.currentTimeMillis() + delayMs) }
     }
     private fun delivery(session: ManagementSession) = JSONObject().put("schema_version", 1).put("request_id", session.requestId).put("poll_token", session.pollToken)
     private suspend fun recoveryPolicy(current:Active,result:JSONObject){
@@ -232,7 +234,7 @@ class DeviceManagementAgent @Inject constructor(
     }
     private suspend fun poll(current: Active): Boolean {
         val session = current.session
-        var retryApprovedRecovery = false
+        var retryRecovery = false
         try {
             val result = api.control("/api/device/enrollment/poll", delivery(session))
             require(result.getInt("schema_version") == 1 && result.getString("request_id") == session.requestId && result.getString("installation_id") == session.installationId)
@@ -242,10 +244,8 @@ class DeviceManagementAgent @Inject constructor(
                     if(result.optString("recovery_state").isNotBlank()){
                         current.status=managementRecoveryStatus(result.optString("recovery_state"))
                         current.heartbeat=300
-                        if(managementRecoveryRetryDue(result.optString("recovery_state"),result.optBoolean("recovery_retry"),SystemClock.elapsedRealtime(),current.recoveryRetryAt)){
-                            retryApprovedRecovery=result.optString("recovery_state")=="owner_authorized"
-                            change(current){it.copy(requestId=null,pollToken=null)}
-                        }
+                        retryRecovery = managementRecoveryRetryDue(result.optString("recovery_state"),
+                            result.optBoolean("recovery_retry"), SystemClock.elapsedRealtime(), current.recoveryRetryAt)
                     }else { current.status = "Awaiting provider approval"; current.heartbeat = 60 }
                 }
                 "rejected" -> { current.status = "Enrollment declined — contact your provider"; current.heartbeat = 300 }
@@ -263,7 +263,7 @@ class DeviceManagementAgent @Inject constructor(
             if (error.status == 401 || error.status == 409) change(current) { it.copy(requestId = null, pollToken = null) } else throw error
         }
         publish(current)
-        return retryApprovedRecovery
+        return retryRecovery
     }
     private suspend fun confirm(current: Active) {
         val session = current.session
@@ -278,29 +278,17 @@ class DeviceManagementAgent @Inject constructor(
     }
     private suspend fun cycle(current: Active) {
         val session = current.session
-        if (session.credential == null) {
-            if (session.pollToken == null && session.unmanagedUntilMs - System.currentTimeMillis() in 1..86400_000L) {
-                current.status = "Device management is not enabled for this reseller"; current.heartbeat = 300; publish(current); return
-            }
-            if (session.pollToken == null) enroll(current)
-            if (current.session.pollToken == null) return
-            val retryApprovedRecovery=poll(current)
-            // Finish an approved recovery in this cycle, rather than sleeping
-            // for another scheduler cycle after learning of approval.
-            // One additional handshake only: a remaining hold returns to the
-            // normal bounded scheduler, never a recursive registration loop.
-            if(retryApprovedRecovery&&current.session.credential==null){
-                enroll(current)
-                if(current.session.pollToken!=null)poll(current)
-            }
-            if (current.session.credential == null) return
+        if (session.credential == null && session.pollToken == null &&
+            session.unmanagedUntilMs - System.currentTimeMillis() in 1..86400_000L) {
+            current.status = "Device management is not enabled for this reseller"; current.heartbeat = 300; publish(current); return
         }
-        confirm(current)
+        resumeManagementDelivery({ current.session }, { enroll(current) }, { poll(current) })
+        if (current.session.credential == null) return
         // Renew in advance, but a temporarily unavailable proof worker must not
         // stop existing authenticated policy checks while the token is still valid.
-        if (current.session.credentialExpiresAtMs > 0 && current.session.credentialExpiresAtMs - System.currentTimeMillis() < 7L * 86400_000 && SystemClock.elapsedRealtime() >= current.nextRenew) {
+        if (current.session.pollToken == null && current.session.credentialExpiresAtMs > 0 && current.session.credentialExpiresAtMs - System.currentTimeMillis() < 7L * 86400_000 && SystemClock.elapsedRealtime() >= current.nextRenew) {
             current.nextRenew = SystemClock.elapsedRealtime() + 3600_000
-            try { enroll(current); poll(current) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { /* retain usable credential */ }
+            try { enroll(current); if (current.session.pollToken != null) poll(current) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { /* retain usable credential */ }
         }
         val storage = StatFs(context.filesDir.absolutePath)
         val report = JSONObject().put("schema_version", 1).put("model", "${Build.MANUFACTURER} ${Build.MODEL}".take(120))

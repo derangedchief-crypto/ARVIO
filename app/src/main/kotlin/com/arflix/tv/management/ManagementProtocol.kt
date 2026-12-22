@@ -121,6 +121,7 @@ internal data class ManagementSession(
     val favouritesSync: Map<String,String>? = null,
     val lastReopenAtMs: Long = 0,
     val recoveryPending: Boolean = false,
+    val recoveryRetryAtMs: Long = 0,
 ) {
     override fun toString() = "ManagementSession([redacted])"
 }

@@ -1014,7 +1014,7 @@
     <string name="update_install_manual_confirm">Update install requires manual confirmation. Please install from Downloads.</string>
     <string name="update_install_cancelled">Update cancelled.</string>
     <string name="update_install_blocked">Update blocked by system policy.</string>
-    <string name="update_install_conflict">Update conflicts with installed version. Try uninstalling first.</string>
+    <string name="update_install_conflict">This update is incompatible. Keep the app installed and do not clear its data. Ask your provider for the correct update.</string>
     <string name="update_install_incompatible">Update not compatible with this device.</string>
     <string name="update_install_invalid">Update package is invalid or corrupted.</string>
     <string name="update_install_storage">Not enough storage to install update.</string>
@@ -1183,7 +1183,7 @@
     <string name="addon_http_local_scraper_description">HTTP local scraper bundle (%1$d HTTP providers)</string>
     <string name="update_error_download_http">Download failed: HTTP %1$d</string>
     <string name="update_error_empty_download_body">Empty download body</string>
-    <string name="update_error_signature_conflict">Signature conflict detected. The installed version was signed with a different key.\n\nTo update, please uninstall the current version first:\nSettings &gt; Apps &gt; %1$s &gt; Uninstall\n\nThen install the new version. Your cloud-synced data (watchlist, progress) will be restored after login.</string>
+    <string name="update_error_signature_conflict">This update has a different signature. Keep %1$s installed and do not clear its data. Ask your provider for a matching update.</string>
     <string name="update_error_github_api">GitHub API error: %1$d</string>
     <string name="update_error_empty_release_response">Empty GitHub release response</string>
     <string name="update_error_draft_prerelease">Latest release is draft/prerelease</string>

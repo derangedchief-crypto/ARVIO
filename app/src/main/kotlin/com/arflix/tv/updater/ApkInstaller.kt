@@ -47,12 +47,15 @@ object ApkInstaller {
         try {
             val pm = context.packageManager
 
+            @Suppress("DEPRECATION")
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
             // Get the signing info of the APK to install
             val apkInfo: PackageInfo? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
             } else {
                 @Suppress("DEPRECATION")
-                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
+                pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
             }
 
             val apkPackage = apkInfo?.packageName ?: return null
@@ -71,28 +74,22 @@ object ApkInstaller {
                     pm.getPackageInfo(apkPackage, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
                 } else {
                     @Suppress("DEPRECATION")
-                    pm.getPackageInfo(apkPackage, PackageManager.GET_SIGNATURES)
+                    pm.getPackageInfo(apkPackage, flags)
                 }
             } catch (_: PackageManager.NameNotFoundException) {
                 return null // Not installed, no conflict possible
             }
 
-            // Compare signatures
-            val installedSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                installedInfo?.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentHashCode() } ?: emptyList()
-            } else {
-                @Suppress("DEPRECATION")
-                installedInfo?.signatures?.map { it.toByteArray().contentHashCode() } ?: emptyList()
-            }
-
-            val apkSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                apkInfo.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentHashCode() } ?: emptyList()
-            } else {
-                @Suppress("DEPRECATION")
-                apkInfo.signatures?.map { it.toByteArray().contentHashCode() } ?: emptyList()
-            }
-
-            if (installedSigs.isNotEmpty() && apkSigs.isNotEmpty() && installedSigs != apkSigs) {
+            @Suppress("DEPRECATION")
+            fun signers(info: PackageInfo?) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                info?.signingInfo?.apkContentsSigners.orEmpty().toSet() else info?.signatures.orEmpty().toSet()
+            val installedSigs = signers(installedInfo)
+            val apkSigs = signers(apkInfo)
+            // Android makes the final decision for a verified signing lineage.
+            val rotated = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                installedSigs.size == 1 && apkSigs.size == 1 &&
+                apkInfo.signingInfo?.signingCertificateHistory?.contains(installedSigs.single()) == true
+            if (installedSigs.isNotEmpty() && apkSigs.isNotEmpty() && installedSigs != apkSigs && !rotated) {
                 return context.getString(
                     R.string.update_error_signature_conflict,
                     context.applicationInfo.loadLabel(pm)
@@ -102,14 +99,6 @@ object ApkInstaller {
             // Can't check — proceed with install attempt
         }
         return null
-    }
-
-    /**
-     * Build an intent to uninstall the current app (user must confirm).
-     */
-    fun buildUninstallIntent(context: Context): Intent {
-        return Intent(Intent.ACTION_DELETE, Uri.parse("package:${context.packageName}"))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
     suspend fun launchInstall(context: Context, apkFile: File): Boolean = withContext(Dispatchers.IO) {

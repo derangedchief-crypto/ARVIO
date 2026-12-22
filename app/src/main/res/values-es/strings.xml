@@ -896,7 +896,7 @@
     <string name="update_install_manual_confirm">La instalación de la actualización requiere confirmación manual. Por favor, instala desde Descargas.</string>
     <string name="update_install_cancelled">Actualización cancelada.</string>
     <string name="update_install_blocked">Actualización bloqueada por la política del sistema.</string>
-    <string name="update_install_conflict">La actualización entra en conflicto con la versión instalada. Prueba a desinstalar primero.</string>
+    <string name="update_install_conflict">Esta actualización no es compatible. Mantén la aplicación instalada y no borres sus datos. Pide a tu proveedor la actualización correcta.</string>
     <string name="update_install_incompatible">La actualización no es compatible con este dispositivo.</string>
     <string name="update_install_invalid">El paquete de actualización no es válido o está corrupto.</string>
     <string name="update_install_storage">No hay suficiente espacio para instalar la actualización.</string>
@@ -1057,7 +1057,7 @@
     <string name="addon_http_local_scraper_description">Paquete de scraper local HTTP (%1$d proveedores HTTP)</string>
     <string name="update_error_download_http">La descarga falló: HTTP %1$d</string>
     <string name="update_error_empty_download_body">Cuerpo de descarga vacío</string>
-    <string name="update_error_signature_conflict">Conflicto de firma detectado. La versión instalada fue firmada con una clave diferente.\n\nPara actualizar, por favor desinstala la versión actual primero:\nAjustes &gt; Aplicaciones &gt; %1$s &gt; Desinstalar\n\nLuego instala la nueva versión. Tus datos sincronizados en la nube (lista, progreso) se restaurarán tras iniciar sesión.</string>
+    <string name="update_error_signature_conflict">Esta actualización tiene una firma diferente. Mantén %1$s instalada y no borres sus datos. Pide a tu proveedor una actualización compatible.</string>
     <string name="update_error_github_api">Error de la API de GitHub: %1$d</string>
     <string name="update_error_empty_release_response">Respuesta de lanzamiento de GitHub vacía</string>
     <string name="update_error_draft_prerelease">El último lanzamiento es un borrador/prelanzamiento</string>

@@ -220,7 +220,11 @@ final class Enrollment
         // A held identity cannot bypass a prior restriction by behaving like a
         // brand-new unmanaged installation. Do not alter the OLD device policy.
         if($row['status']==='pending'&&($policy===null||$policy==='active'))$policy='suspended';
-        return ['recovery_state'=>$row['recovery_state'],'recovery_retry'=>$row['status']==='pending'&&$row['recovery_state']!=='restricted','recovery_policy'=>$policy,'retry_after_seconds'=>300];
+        // Restore requires a signed proof less than 15 minutes old. Polling
+        // alone is not proof. Refresh at ten minutes without lifting removal.
+        $refreshRemoved=$row['recovery_state']==='restricted'&&$policy==='removed'
+            &&!empty($row['refresh_removed_proof'])&&!empty($row['recovery_hint_hash']);
+        return ['recovery_state'=>$row['recovery_state'],'recovery_retry'=>$row['status']==='pending'&&($row['recovery_state']!=='restricted'||$refreshRemoved),'recovery_policy'=>$policy,'retry_after_seconds'=>300];
     }
     /** Called only inside the proof-consuming transaction. No app ownership fields
      * or workspace display-name comparisons are authorization. */
@@ -267,7 +271,7 @@ final class Enrollment
         $id=Input::id($input['request_id']??null); $token=EnrollmentProof::hex($input['poll_token']??null,64);
         $this->auth->limit('enrollment-poll-ip',$ip,300,60);
         return $this->db->transaction(function () use($id,$token,$confirm):array {
-            $row=$this->db->one('SELECT * FROM enrollment_requests WHERE id=? AND poll_expires_at>UTC_TIMESTAMP() FOR UPDATE',[$id]);
+            $row=$this->db->one('SELECT *,last_request_at<=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 10 MINUTE) AS refresh_removed_proof FROM enrollment_requests WHERE id=? AND poll_expires_at>UTC_TIMESTAMP() FOR UPDATE',[$id]);
             if(!$row||!hash_equals($row['poll_hash'],hash('sha256',$token))) throw new Problem(401,'Enrollment delivery expired or is not authorized.');
             if($confirm) {
                 if($row['status']!=='approved'||!$row['device_id']) throw new Problem(409,'Enrollment has not been approved.');

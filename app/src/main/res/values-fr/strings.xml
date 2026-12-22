@@ -870,7 +870,7 @@
     <string name="update_install_manual_confirm">L’installation de la mise à jour nécessite une confirmation manuelle. Installez-la depuis Téléchargements.</string>
     <string name="update_install_cancelled">Mise à jour annulée.</string>
     <string name="update_install_blocked">Mise à jour bloquée par la politique du système.</string>
-    <string name="update_install_conflict">La mise à jour entre en conflit avec la version installée. Essayez d’abord de la désinstaller.</string>
+    <string name="update_install_conflict">Cette mise à jour est incompatible. Gardez l’application installée et ne supprimez pas ses données. Demandez la bonne mise à jour à votre fournisseur.</string>
     <string name="update_install_incompatible">Mise à jour incompatible avec cet appareil.</string>
     <string name="update_install_invalid">Le paquet de mise à jour est invalide ou corrompu.</string>
     <string name="update_install_storage">Espace de stockage insuffisant pour installer la mise à jour.</string>
@@ -1035,7 +1035,7 @@
     <string name="addon_http_local_scraper_description">Bundle de scrapers HTTP locaux (%1$d fournisseurs HTTP)</string>
     <string name="update_error_download_http">Échec du téléchargement : HTTP %1$d</string>
     <string name="update_error_empty_download_body">Corps de téléchargement vide</string>
-    <string name="update_error_signature_conflict">Conflit de signature détecté. La version installée a été signée avec une clé différente.\n\nPour mettre à jour, désinstallez d’abord la version actuelle :\nParamètres &gt; Applications &gt; %1$s &gt; Désinstaller\n\nPuis installez la nouvelle version. Vos données synchronisées dans le cloud (liste, progression) seront restaurées après connexion.</string>
+    <string name="update_error_signature_conflict">La signature de cette mise à jour est différente. Gardez %1$s installé et ne supprimez pas ses données. Demandez une mise à jour compatible à votre fournisseur.</string>
     <string name="update_error_github_api">Erreur de l’API GitHub : %1$d</string>
     <string name="update_error_empty_release_response">Réponse de release GitHub vide</string>
     <string name="update_error_draft_prerelease">La dernière release est un brouillon/préversion</string>

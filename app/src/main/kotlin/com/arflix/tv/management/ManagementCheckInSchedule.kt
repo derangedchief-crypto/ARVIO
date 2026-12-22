@@ -15,6 +15,27 @@ internal fun managementCheckInRemaining(now: Long, lastStart: Long): Long =
 internal fun managementRecoveryRetryDue(state: String, allowed: Boolean, now: Long, retryAt: Long): Boolean =
     allowed && (state == "owner_authorized" || now >= retryAt)
 
+/** Persist the waiting interval across process updates, but never let a clock
+ * correction strand an installation beyond the server's maximum interval. */
+internal fun ManagementSession.recoveryDeadline(wallNow: Long, elapsedNow: Long): Long =
+    elapsedNow + (recoveryRetryAtMs - wallNow).coerceIn(0L, 900_000L)
+
+/** A successful renewal can revoke the old credential before delivery. On
+ * restart, poll first; only confirm a credential actually received and saved. */
+internal suspend fun resumeManagementDelivery(
+    session: () -> ManagementSession,
+    enroll: suspend () -> Unit,
+    poll: suspend () -> Boolean,
+) {
+    if (session().pollToken == null && session().credential == null) enroll()
+    if (session().pollToken == null) return
+    if (poll()) {
+        // Retain the previous delivery token until registration succeeds.
+        enroll()
+        if (session().pollToken != null) poll()
+    }
+}
+
 internal fun managementRetryAfterSeconds(header: String?): Int =
     header?.toLongOrNull()?.coerceIn(60,3600)?.toInt() ?: 60
 

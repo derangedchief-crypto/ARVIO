@@ -27,6 +27,32 @@ import java.io.OutputStream
 @Config(sdk=[28],application=com.arflix.tv.SentryRegressionTestApplication::class,manifest=Config.NONE)
 class ApkInstallerThreadingTest {
     @After fun cleanup(){unmockkAll()}
+    @Test fun androidNineDetectsIncompatibleUpdatesBeforeOpeningInstaller() {
+        val context = mockk<Context>()
+        val pm = mockk<PackageManager>()
+        val file = File("/fixture/upgrade.apk")
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES
+        val current = android.content.pm.Signature(byteArrayOf(1, 2, 3))
+        val other = android.content.pm.Signature(byteArrayOf(4, 5, 6))
+        fun info(signer: android.content.pm.Signature) = android.content.pm.PackageInfo().apply {
+            packageName = "fixture.package"
+            signingInfo = mockk<android.content.pm.SigningInfo> {
+                every { apkContentsSigners } returns arrayOf(signer)
+                every { signingCertificateHistory } returns arrayOf(signer)
+            }
+        }
+        val installed = info(current)
+        val archive = info(other)
+        every { context.packageManager } returns pm
+        every { context.packageName } returns installed.packageName
+        every { context.applicationInfo } returns mockk { every { loadLabel(pm) } returns "Fixture" }
+        every { context.getString(com.arflix.tv.R.string.update_error_signature_conflict, "Fixture") } returns "Mismatch"
+        every { pm.getPackageInfo(installed.packageName, flags) } returns installed
+        every { pm.getPackageArchiveInfo(file.absolutePath, flags) } returns archive
+        assertEquals("Mismatch", ApkInstaller.checkSignatureConflict(context, file))
+        every { archive.signingInfo!!.signingCertificateHistory } returns arrayOf(current, other)
+        assertNull(ApkInstaller.checkSignatureConflict(context, file))
+    }
     private fun fixture(writeFailure:Exception?=null,closeFailure:Boolean=false,cancel:Boolean=false)=runBlocking {
         val context=mockk<Context>(relaxed=true)
         val pm=mockk<PackageManager>(relaxed=true)
