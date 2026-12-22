@@ -25,22 +25,34 @@
     box.append(chart,legend(items.map(([label,value],i)=>[label+' · '+value,colors[i]])));return box;
   }
   async function render(epoch){
-    const main=$('main');main.classList.add('dashboard-page');const head=el('div',null,'page-heading dashboard-toolbar'),intro=el('div');intro.append(el('span','WORKSPACE OVERVIEW','welcome-label'),el('h1','Everything, connected.'),el('p','Your customers, devices and requests in one workspace.'));head.append(intro,button('Find a customer',()=>{location.hash='customers';},'primary'));main.replaceChildren(head);scopePicker(main);
+    const main=$('main');main.classList.add('dashboard-page');const head=el('div',null,'page-heading dashboard-toolbar'),intro=el('div');intro.append(el('span','YOUR SERVICE, SIMPLIFIED','welcome-label'),el('h1','Welcome back, '+(state.user.display_name||'there').split(' ')[0]+'.'),el('p','Start with a customer. We’ll put the right tools in front of you.'));head.append(intro,button('Find a customer',()=>WorkspaceSearch.open(),'primary'));main.replaceChildren(head);scopePicker(main);
     const loading=el('p','Loading workspace activity…','hint');main.append(loading);
     const stats=await api('/api/overview?'+scopeQuery().slice(1));if(epoch!==state.epoch)return;loading.remove();
-    const cards=el('div',null,'dashboard-metrics');cards.append(card('Online devices',stats.connected,'Of '+stats.total+' devices · Latest check-ins','devices','mint','Online','devices/online'),card('Customers',stats.customers,'Accounts in this workspace','customers','cyan','Customers','customers'),card('Needs attention',stats.recovery_holds+stats.payment_review,'Recovery requests and payment reviews','refresh','rose','Review','recovery-holds'),card('Total devices',stats.total,'Visible customer devices','devices','violet','Fleet','devices'));main.append(cards);
-    const strip=el('div',null,'metric-strip');for(const[label,value,hash]of [['Pending app actions',stats.pending_commands,'devices'],['Awaiting enrollment',stats.not_enrolled,'devices'],['Restricted devices',stats.restricted,'devices'],['Payments to review',stats.payment_review,'renewals/payments']]){const link=el('a');link.href='#'+hash;link.append(el('strong',String(value)),el('span',label));strip.append(link);}main.append(strip);
-    const charts=el('div',null,'analytics-grid');charts.append(activityChart(stats.activity));main.append(charts);
-    const queue=panel('Needs Your Attention');queue.classList.add('dashboard-queue');
+    const start=el('section',null,'start-workspace');start.setAttribute('aria-label','Start a task');
+    for(const [title,note,label,hash,glyph]of [
+      ['Help a customer','Find their account, check their devices, and solve the problem.','Find customer','customers','customers'],
+      ['Connect a device','See what’s waiting, approve the right device, and follow it online.','Open connections','recovery-holds','devices'],
+      ['Grow your service','Manage trial contacts and get new customers started.','Manage trials','trials/contacts','profiles'],
+    ]){
+      const task=el('a',null,'start-task');task.href='#'+hash;const symbol=el('span',null,'start-task-symbol');symbol.append(icon(glyph));task.append(symbol,el('h2',title),el('p',note),el('span',label+' →','start-task-action'));start.append(task);
+    }main.append(start);
+    const queue=panel('Your next actions');queue.classList.add('dashboard-queue');
     function row(title,note,label,hash){const item=el('div',null,'summary-row'),text=el('div');text.append(el('h3',title),el('p',note));item.append(text,button(label,()=>{location.hash=hash;},'review-button'));queue.append(item);}
-    for(const request of stats.recovery_requests)row(request.label||'Device reconnection',[request.model,'Recovery requested'].filter(Boolean).join(' · '),'Review','recovery-holds');
+    for(const request of stats.recovery_requests)row(request.label||'Device connection',[request.model,'Connection in progress'].filter(Boolean).join(' · '),'Open connection','recovery-holds');
     if(stats.recovery_holds>stats.recovery_requests.length)row('More recovery requests',stats.recovery_holds+' pending across this scope','View all','recovery-holds');
     if(stats.payment_review)row('Payment & renewal review',stats.payment_review+' order(s) require review. Open the appropriate payment workspace.','Open payments','renewals/payments');
-    if(!stats.recovery_holds&&!stats.payment_review)row('No recovery or payment reviews pending','Find a customer to manage devices and support.','Find customer','customers');
-    charts.append(queue);
-    const lower=el('div',null,'analytics-grid');const tools=panel('Workspace tools');
-    for(const [title,note,hash] of [['App branding','Your identity, artwork and app releases','branding'],['Setup library','Saved layouts and device preferences','library'],['Customers','Find a customer and manage their devices','customers']]){const link=el('a',null,'dashboard-tool');link.href='#'+hash;link.append(el('strong',title),el('span',note));tools.append(link);}
-    const fleet=panel('Your devices');fleet.append(el('p','Open a device to manage it.','hint'));lower.append(fleet,tools);main.append(lower,el('p','Online reflects latest authenticated app contact. App actions require a confirmed response.','dashboard-footnote'));
+    if(!stats.recovery_holds&&!stats.payment_review){
+      const clear=el('div',null,'queue-clear');clear.append(el('span','✓','queue-clear-symbol'),el('h3','You’re caught up.'),el('p','No device connections or payments are waiting for review.','subtle'));queue.append(clear);
+    }
+    const activity=panel('At a glance'),metrics=el('div',null,'workspace-pulse');
+    for(const[label,value,hash,note]of [['Customers',stats.customers,'customers','Verified accounts'],['Devices connected',stats.connected,'devices/online','Recent app contact'],['Open connections',stats.recovery_holds,'recovery-holds','Review or reconnection pending'],['Payments to review',stats.payment_review,'renewals/payments','Orders that need your attention']]){
+      const item=el('a');item.href='#'+hash;item.append(el('strong',String(value)),el('span',label),el('small',note));metrics.append(item);
+    }activity.append(metrics);
+    const work=el('div',null,'home-work-grid');work.append(queue,activity);main.append(work);
+    const lower=el('div',null,'analytics-grid');const tools=panel('Shape your service');
+    for(const [title,note,hash] of [['Your app, your brand','Artwork, download links and app releases','branding'],['Set up once. Use it again.','Reusable channel layouts and device preferences','library'],['Make renewals easier','Manage plans, prices and payment options','renewals/plans']]){const link=el('a',null,'dashboard-tool');link.href='#'+hash;link.append(el('strong',title),el('span',note));tools.append(link);}
+    const fleet=panel('Pick up with a device');fleet.append(el('p','Open a device to see its status and available support tools.','hint'));lower.append(fleet,tools);main.append(lower);
+    const trends=el('details',null,'home-trends');trends.append(el('summary','Explore device activity'),activityChart(stats.activity));main.append(trends,el('p','A connected device has recently contacted the service. A requested action is complete only after the app confirms it.','dashboard-footnote'));
     try {const data=await api('/api/devices?page=1'+scopeQuery());if(epoch!==state.epoch)return;fleet.append(table(['Device / customer','Status',''],data.items.slice(0,4).map(d=>{const name=el('div');name.append(el('strong',d.label||d.model||'Device'),el('div',d.customer_name||d.line_username||'','cell-sub'));return [name,badge(d.presence),button('Manage →',()=>{location.hash='device/'+d.id;},'quiet')];})));}catch(e){if(epoch===state.epoch)fleet.append(el('p',e.message,'error'));}
   }
   root.ControlDashboard={render};

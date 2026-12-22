@@ -19,7 +19,7 @@ iconPaths.refresh='M20 7v5h-5 M4 17v-5h5 M6 7a7 7 0 0 1 12-1l2 6 M4 12l2 6a7 7 0
 const drawerMedia=window.matchMedia('(max-width:1000px)');let navOpen=false;
 function setNavOpen(open,restoreFocus=true){navOpen=!!open&&drawerMedia.matches&&!$('shell').hidden;document.body.classList.toggle('nav-open',navOpen);$('nav-toggle').setAttribute('aria-expanded',String(navOpen));$('nav-toggle').setAttribute('aria-label',navOpen?'Close navigation':'Open navigation');$('nav-scrim').hidden=!navOpen;$('workspace').inert=navOpen;$('sidebar').inert=drawerMedia.matches&&!navOpen;if(drawerMedia.matches){$('sidebar').setAttribute('aria-hidden',String(!navOpen));if(navOpen){$('sidebar').setAttribute('role','dialog');$('sidebar').setAttribute('aria-modal','true');$('nav-close').focus();}else{$('sidebar').removeAttribute('role');$('sidebar').removeAttribute('aria-modal');if(restoreFocus&&!$('shell').hidden)$('nav-toggle').focus();}}else{$('sidebar').removeAttribute('aria-hidden');$('sidebar').removeAttribute('role');$('sidebar').removeAttribute('aria-modal');}}
 function applyTheme(theme){document.documentElement.dataset.theme=theme;const next=theme==='dark'?'light':'dark';$('theme-toggle').replaceChildren(icon(next==='light'?'sun':'moon'),el('span',next==='light'?'Light':'Dark','theme-text'));$('theme-toggle').setAttribute('aria-label','Switch to '+next+' theme');document.querySelector('meta[name="theme-color"]').setAttribute('content',theme==='light'?'#f5f3f8':'#100e15');}
-let savedTheme='dark';try{const stored=localStorage.getItem('extreme-control-theme');if(['light','dark'].includes(stored))savedTheme=stored;}catch{}applyTheme(savedTheme);
+let savedTheme='light';try{const stored=localStorage.getItem('extreme-control-theme');if(['light','dark'].includes(stored))savedTheme=stored;}catch{}applyTheme(savedTheme);
 $('theme-toggle').addEventListener('click',()=>{const next=document.documentElement.dataset.theme==='light'?'dark':'light';applyTheme(next);try{localStorage.setItem('extreme-control-theme',next);}catch{}});
 $('nav-toggle').replaceChildren(icon('menu'));$('nav-close').replaceChildren(icon('close'));$('password-button').prepend(icon('key'));$('logout-button').prepend(icon('logout'));
 $('nav-toggle').addEventListener('click',()=>setNavOpen(!navOpen));$('nav-close').addEventListener('click',()=>setNavOpen(false));$('nav-scrim').addEventListener('click',()=>setNavOpen(false));drawerMedia.addEventListener('change',()=>setNavOpen(false,false));setNavOpen(false,false);
@@ -122,7 +122,7 @@ function modal(title, schema, save, label = 'Save') {
   $('modal').showModal();
 }
 $('modal').addEventListener('close',()=>{$('modal-form').querySelectorAll('input[type="password"], textarea[name="guides"]').forEach(input=>{input.value='';});});
-function signedOut() { window.TrialWorkspace?.clear();window.AppBranding?.clear();window.DeviceWorkspace?.clear();window.WorkspaceLibrary?.clear();state.user = null; state.csrf = ''; state.tenants = []; state.workspaceSelf=null;state.workspaceScope='';state.toolWorkspace=null;state.deviceTab = null; state.layoutEditors.clear(); state.favouritesSelection.clear(); state.sourceEditors.clear(); state.preferenceEditors.clear(); state.epoch++; requestKeys.clear(); if ($('modal').open) $('modal').close(); $('modal-form').replaceChildren(); $('main').replaceChildren(); $('navigation').replaceChildren(); $('account-name').textContent = ''; $('workspace-name').textContent = ''; $('shell').hidden = true; $('entry').hidden = false; loginForm(); }
+function signedOut() { window.WorkspaceSearch?.close();window.TrialWorkspace?.clear();window.AppBranding?.clear();window.DeviceWorkspace?.clear();window.WorkspaceLibrary?.clear();state.user = null; state.csrf = ''; state.tenants = []; state.workspaceSelf=null;state.workspaceScope='';state.toolWorkspace=null;state.deviceTab = null; state.layoutEditors.clear(); state.favouritesSelection.clear(); state.sourceEditors.clear(); state.preferenceEditors.clear(); state.epoch++; requestKeys.clear(); if ($('modal').open) $('modal').close(); $('modal-form').replaceChildren(); $('main').replaceChildren(); $('navigation').replaceChildren(); $('account-name').textContent = ''; $('workspace-name').textContent = ''; $('shell').hidden = true; $('entry').hidden = false; loginForm(); }
 function entryCard(title, description) { const card = el('div', null, 'entry-card'); card.append(el('div','EXTREME / CONTROL','entry-wordmark'), el('h1', title), el('p', description, 'subtle')); const intro=el('aside',null,'entry-intro');intro.append(el('span','RESELLER WORKSPACE','eyebrow'),el('h2','Everything behind your service.'),el('p','Customers. Devices. Your app.'),el('div','One workspace for everyday operations.','entry-caption'));$('entry').replaceChildren(intro,card); return card; }
 function loginForm(ownerLogin=false) {
   viewTabs.clear();disclosureViews.clear();
@@ -148,12 +148,18 @@ async function enter() {
   workspaceTitle();
   const nav = $('navigation'); nav.replaceChildren();
   const groups = [
-    ['Daily work', [['overview','Dashboard','overview'],['customers','Customers','customers'],['devices','Devices','devices'],['recovery-holds','Recovery holds','enrollments'],['trials','Trials & contacts','profiles'],['renewals','Customer renewals','key']]],
-    ['App setup', [['branding','My app','profiles'],['library','Saved setups','layouts'],['addons','Add-ons','key']]],
+    ['Your workspace', [['overview','Home','overview'],['customers','Customers','customers'],['devices','Devices','devices'],['recovery-holds','Connections','enrollments']]],
+    ['Grow your service', [['trials','Trials & contacts','profiles'],['renewals','Payments & renewals','key'],['branding','Your app','profiles']]],
+    ['Make it yours', [['library','Device setups','layouts'],['addons','Add-ons','key']]],
     ...(state.user.role==='owner'?[['Administration',[['resellers','Resellers','resellers'],['enrollments','Website settings','enrollments']]]]:[]),
-    ['Account', [['audit','Activity','audit'],['more','Tools','more']]]
+    ['Account', [['audit','Activity history','audit'],['more','All tools','more']]]
   ];
   groups.forEach(([title,links],index)=>{const group=el('section',null,'nav-group');const label=el('div',title,'nav-group-title');label.id='nav-group-'+index;group.setAttribute('aria-labelledby',label.id);group.append(label);links.forEach(([key,text,glyph])=>{const link=el('a');link.append(icon(glyph),el('span',text));link.href='#'+(key==='trials'?'trials/contacts':key);link.dataset.page=key;group.append(link);});nav.append(group);});setNavOpen(false,false);
+  if(!$('workspace-search-button')){
+    const search=button('',()=>WorkspaceSearch.open(),'workspace-search-trigger');search.id='workspace-search-button';search.setAttribute('aria-label','Search customers and devices');search.setAttribute('aria-haspopup','dialog');
+    search.append(icon('customers'),el('span','Find a customer or device…'),el('kbd','⌘ / Ctrl K'));
+    document.querySelector('.workspace header').insertBefore(search,document.querySelector('.account'));
+  }
   await route();
 }
 function rememberWorkspace(t){if(!t||!t.id)return;const index=state.tenants.findIndex(w=>w.id===t.id);if(index<0)state.tenants.push(t);else state.tenants[index]={...state.tenants[index],...t};}
@@ -767,7 +773,40 @@ async function audit(epoch) {
   const load = async (page = 1) => { const result = await api('/api/audit?view=current&page=' + page+scopeQuery()); if (epoch !== state.epoch) return; box.replaceChildren(table(['Action','When','Details'],result.items.map(r=>{const details=el('details',null,'inline-help');details.append(el('summary','View details'),detailRows([['Event',r.action],['Record',r.resource_id||'—'],['Details',r.metadata||'—']]));return[activityLabel(r.action),date(r.created_at),details];})),pagination(result,load)); };
   await load();
 }
-async function morePage(epoch){const main=$('main');main.replaceChildren(heading('Workspace','Every tool, in one place.'));const groups=[['Manage customers',[['Devices','devices','App access, playback and support'],['Recovery holds','recovery-holds','Reconnect an existing installation'],['Customer renewals','renewals','Payments, plans and gateways'],['Trials & contacts','trials/contacts','Trial setup and customer follow-up']]],['Build your service',[['My app','branding','Artwork, builds and downloads'],['Saved setups','library','Channel layouts and device defaults'],['Add-ons','addons','Workspace features'],['Activity log','audit','Recent actions and history']]],...(state.user.role==='owner'?[['Administration',[['Resellers','resellers','Workspace access and allocation'],['Website settings','enrollments','Enrollment and site controls']]]]:[])];const grid=el('div',null,'tools-grid');for(const[title,links]of groups){const box=panel(title);for(const[label,hash,note]of links){const a=el('a',null,'workspace-tool-link'),text=el('span');a.href='#'+hash;text.append(el('strong',label),el('span',note,'cell-sub'));a.append(text,el('span','→'));box.append(a);}grid.append(box);}main.append(grid,panel('Your account',el('p',state.user.display_name,'subtle'),button('Update sign-in password',()=>$('password-button').click()),button('Change appearance',()=>$('theme-toggle').click())));}
+async function morePage(epoch){
+  const main=$('main');main.replaceChildren(heading('All tools','What would you like to do?'));
+  const groups=[
+    ['Help your customers',[
+      ['Find a customer','customers','Open their account and see all their devices.'],
+      ['Manage a device','devices','Playback, channels, playlists and support.'],
+      ['Resolve a connection','recovery-holds','Review a request and follow the device online.'],
+      ['Review a payment','renewals/payments','Track payments and finish pending renewals.'],
+    ]],
+    ['Grow your service',[
+      ['Follow up on a trial','trials/contacts','Find contacts and check their trial status.'],
+      ['Build and share your app','branding','Your artwork, app releases and download links.'],
+      ['Prepare device setups','library','Save channel layouts and reusable preferences.'],
+      ['Manage add-ons','addons','Additional features for your workspace.'],
+    ]],
+    ['Keep things organized',[
+      ['Review activity','audit','See who changed what and when.'],
+      ['Set renewal prices','renewals/plans','Choose what customers pay for their plan.'],
+      ...(state.user.role==='owner'?[
+        ['Manage resellers','resellers','Workspace access and device allowances.'],
+        ['Manage the website','enrollments','Site updates and enrollment controls.'],
+      ]:[]),
+    ]],
+  ];
+  const grid=el('div',null,'tools-grid');
+  for(const[title,links]of groups){
+    const box=panel(title);
+    for(const[label,hash,note]of links){
+      const a=el('a',null,'workspace-tool-link'),text=el('span');a.href='#'+hash;
+      text.append(el('strong',label),el('span',note,'cell-sub'));a.append(text,el('span','→'));box.append(a);
+    }grid.append(box);
+  }
+  main.append(grid,panel('Your account',el('p',state.user.display_name,'subtle'),button('Update sign-in password',()=>$('password-button').click()),button('Change appearance',()=>$('theme-toggle').click())));
+}
 function downloadText(filename, content) {
   const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
   const a = el('a'); a.href = url; a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -967,20 +1006,22 @@ async function addonsPage(epoch){
   if(owner){const rollout=panel('Rollout',badge(data.policy.enforced?'enforcement on':'enforcement off'),el('p','Compatible client update required. Older APKs cannot enforce the device-side lock.','notice'));rollout.append(button(data.policy.enforced?'Turn enforcement off':'Turn enforcement on',async()=>{if(!confirm('Change Extra Playlists enforcement? Confirm the compatible client has been tested. Older clients remain unable to enforce this locally.'))return;await api('/api/addons/policy',{enforced:!data.policy.enforced,expected_revision:data.policy.revision,confirmed:true});if(epoch===state.epoch)await route();}));main.append(rollout);}
 }
 async function route() {
-  $('main').classList.remove('fleet-page','dashboard-page');
+  $('main').classList.remove('fleet-page','dashboard-page','customer-hub-page','connections-page');
   if (!state.user||!state.workspaceSelf) return; const epoch = ++state.epoch; const hash = location.hash.slice(1) || 'overview'; const section = hash.startsWith('device/')||hash.startsWith('devices/') ? 'devices' : hash.startsWith('library')||hash==='presets'?'library':hash.startsWith('branding')?'branding':hash.startsWith('trials')?'trials':['resellers','enrollments','audit'].includes(hash)?'more':hash;
   workspaceTitle();
   const navKey=hash.startsWith('customer/')||hash.startsWith('devices/customer/')?'customers':hash==='presets'||hash.startsWith('library')?'library':hash.startsWith('renewals')?'renewals':['resellers','enrollments','audit'].includes(hash)?hash:section;
    document.querySelectorAll('#navigation a').forEach(a => a.classList.toggle('active', a.dataset.page === navKey));
    document.querySelectorAll('#top-nav a').forEach(a=>{const key=a.hash.slice(1),active=key===navKey||(key==='more'&&!['overview','customers','devices'].includes(navKey));a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
   document.querySelectorAll('#bottom-nav a').forEach(a=>{const key=a.getAttribute('href').slice(1),active=key===navKey||(key==='more'&&!['overview','customers','recovery-holds'].includes(navKey));a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
-   document.querySelectorAll('#navigation a').forEach(a=>{if(a.dataset.page===navKey)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});const titles={addons:'Add-ons',overview:'Dashboard',devices:'Devices',customers:'Customers',library:'Saved setups',more:'Workspace',presets:'Saved setups',resellers:'Resellers',enrollments:'Website settings',audit:'Activity log',renewals:'Customer renewals',trials:'Trials & contacts',branding:'My app','recovery-holds':'Recovery holds'};$('section-name').textContent=hash.startsWith('device/')?'Device details':hash.startsWith('customer/')?'Customer workspace':titles[hash]||titles[navKey]||'Workspace';document.title=$('section-name').textContent+' · Extreme Control';
+   document.querySelectorAll('#navigation a').forEach(a=>{if(a.dataset.page===navKey)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});const titles={addons:'Add-ons',overview:'Home',devices:'Devices',customers:'Customers',library:'Device setups',more:'All tools',presets:'Device setups',resellers:'Resellers',enrollments:'Website settings',audit:'Activity history',renewals:'Payments & renewals',trials:'Trials & contacts',branding:'Your app','recovery-holds':'Connections'};$('section-name').textContent=hash.startsWith('device/')?'Device support':hash.startsWith('customer/')?'Customer workspace':titles[hash]||titles[navKey]||'Workspace';document.title=$('section-name').textContent+' · Extreme Control';
   try {
     $('main').setAttribute('aria-busy','true');
     if (hash === 'overview') await overview(epoch);
     else if(hash==='addons')await addonsPage(epoch);
-    else if (hash === 'devices/online') await fleetPage(epoch,null,'online');
-    else if (hash === 'devices' || hash === 'customers') await records(hash, epoch);
+    else if (hash === 'devices/online') await CustomerHub.devices(epoch,null,'online');
+    else if (hash === 'devices') await CustomerHub.devices(epoch);
+    else if (hash === 'customers') await CustomerHub.customers(epoch);
+    else if (hash === 'devices/administration'&&state.user.role==='owner') await fleetPage(epoch);
     else if (hash === 'resellers' && state.user.role === 'owner') await resellers(epoch);
     else if (hash === 'audit') await audit(epoch);
     else if (hash === 'presets'||hash.startsWith('library')) {if(window.WorkspaceLibrary)await WorkspaceLibrary.render(hash,epoch);else await presetsPage(epoch);}
@@ -988,9 +1029,9 @@ async function route() {
     else if(hash==='branding'||/^branding\/[a-f0-9]{32}$/.test(hash)){document.title='My app brand · Extreme Control';await AppBranding.render(epoch,hash.split('/')[1]);}
     else if(/^renewals(?:\/(?:payments|plans|gateways|settings))?$/.test(hash)){document.title='Customer renewals · Extreme Control';await Renewals.render(epoch,hash.split('/')[1]);}
     else if(/^trials(?:\/[a-f0-9]{32})?(?:\/(?:contacts|approvals))?$/.test(hash)){document.title='Trials & contacts · Extreme Control';const part=hash.split('/')[1];await TrialWorkspace.render(epoch,/^[a-f0-9]{32}$/.test(part||'')?part:undefined);}
-    else if(/^devices\/customer\/[a-f0-9]{32}$/.test(hash))await records('devices',epoch,hash.split('/')[2]);
-    else if(/^customer\/[a-f0-9]{32}$/.test(hash))await fleetPage(epoch,hash.split('/')[1]);
-    else if (hash === 'recovery-holds') await recoveryHolds(epoch);
+    else if(/^devices\/customer\/[a-f0-9]{32}$/.test(hash))await CustomerHub.devices(epoch,hash.split('/')[2]);
+    else if(/^customer\/[a-f0-9]{32}$/.test(hash))await CustomerHub.devices(epoch,hash.split('/')[1]);
+    else if (hash === 'recovery-holds') await ConnectionCenter.render(epoch);
     else if (hash === 'enrollments' && state.user.role === 'owner') await enrollments(epoch);
     else if (/^device\/[a-f0-9]{32}$/.test(hash)) await devicePage(hash.split('/')[1], epoch);
     else location.hash = 'overview';

@@ -49,12 +49,21 @@
   function calm(container){
     container.querySelectorAll('p.subtle').forEach(node=>{if(node.textContent.length<210)return;const d=advanced('Details',node.cloneNode(true));node.replaceWith(d);});
   }
-  async function summary(c){const d=c.device;const main=panel('Device at a glance',detailRows([['Line username',d.customer_name],['Nickname',d.label],['Model',d.model],['App version',d.app_version],['App access',d.policy],['Connection',d.presence],['Last check-in',date(d.last_seen_at)]]));c.body.append(main);
+  async function summary(c){const d=c.device;
+    const main=el('section',null,'device-support-home'),health=el('div',null,'device-health'),copy=el('div');
+    const connected=['online','idle'].includes(d.presence),allowed=d.policy==='active';
+    copy.append(el('span','DEVICE STATUS','eyebrow'),el('h2',!allowed?'App access is '+d.policy:connected?'Your device is connected':'Waiting for this device'),el('p',!allowed?'Review access controls below to see the available next step.':connected?'Choose what this customer needs help with. Changes are confirmed by the app.':'Ask the customer to open the app. Saved information is available while you wait.'));
+    health.append(copy,badge(d.presence));main.append(health);
+    const facts=el('div',null,'device-quick-facts');
+    for(const[label,value]of [['Customer',d.customer_name],['Device',d.label||d.model],['Last contact',date(d.last_seen_at)]]){const fact=el('div');fact.append(el('span',label),el('strong',value||'Not reported'));facts.append(fact);}main.append(facts);
+    const tasks=el('div',null,'device-help-tasks');
+    for(const[title,note,section]of [['Fix playback','Buffering, language and playback preferences','Playback'],['Organize channels','Channel order, categories and favourites','Channels & favourites'],['Manage playlists','Sources and programme guide','Playlists & guide'],['Troubleshoot a problem','Diagnostics, app requests and recent results','Help & activity']]){
+      const action=button('',()=>select(c,section),'device-help-task');action.append(el('strong',title),el('span',note),el('span','→','task-arrow'));tasks.append(action);
+    }main.append(tasks);c.body.append(main);
     if(typeof d.recovery_ready==='boolean')main.append(detailRows([['Recovery matching',d.recovery_ready?'Recovery association recorded':'Not ready — legacy/reset recovery may require owner review']]));
     if(d.recovery_ready===false)main.append(el('p','Do not clear app data to troubleshoot. A device can be active without a saved recovery association. Keep the updated app online for signed recovery backfill; a legacy reset without a match needs explicit owner review.','notice'));
-    const actions=el('div',null,'actions');actions.append(button('Playback settings',()=>select(c,'Playback'),'primary'),button('Organize channels',()=>select(c,'Channels & favourites')),button('Help this customer',()=>select(c,'Help & activity')));main.append(actions);
     const notes=panel('Customer notes',el('p',d.notes||'No notes yet.','notes'),button('Edit notes',()=>modal('Device details',[{key:'label',label:'Device nickname',value:d.label},{key:'notes',label:'Private notes',type:'textarea',value:d.notes,required:false}],v=>api('/api/devices/'+d.id,v))));c.body.append(notes);
-    c.body.append(advanced('Technical details',detailRows([['Installation record',d.id],['OS version',d.os_version],['Reported IP',d.last_ip],['Supported capabilities',d.capabilities.join(', ')||'Not reported']])));
+    c.body.append(advanced('Technical details',detailRows([['Installation record',d.id],['Model',d.model],['App version',d.app_version],['OS version',d.os_version],['Reported IP',d.last_ip],['Supported capabilities',d.capabilities.join(', ')||'Not reported']])));
     const access=panel('Device access');const removals=el('div',null,'actions');
     if(state.user.role==='owner'){
       if(!d.reseller_detached&&d.tenant_id!==state.workspaceSelf?.id)removals.append(button('Remove from reseller — keep app working',async()=>{if(!confirm('Remove the reseller assignment and keep the app working? This moves the device to owner-only Unassigned devices and cancels the former reseller’s commands. The IPTV subscription, login and saved data are not erased.'))return;await api(`/api/devices/${d.id}/detach-reseller`,{});await route();}));
