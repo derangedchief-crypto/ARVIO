@@ -5,6 +5,7 @@ import com.arflix.tv.data.repository.IptvRepository
 import com.arflix.tv.data.repository.ManagedCategoryGroup
 import com.arflix.tv.data.repository.ManagedCategorySource
 import com.arflix.tv.data.repository.ManagedCategoryState
+import com.arflix.tv.data.repository.ManagedCategoryPatch
 import com.arflix.tv.data.repository.ProfileManager
 import com.google.gson.Gson
 import io.mockk.coEvery
@@ -18,6 +19,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ManagementCategoriesTest {
+    private val tv=mockk<ManagementStreamGuide>()
     private val account=ManagementAccount("fixture","private-password")
     private val source=ManagedCategorySource("list_1","Playlist 1","https://provider.test/get.php?password=private-password",(1..60).map {
         ManagedCategoryGroup("list_1|Category $it","Category $it",it)
@@ -69,24 +71,26 @@ class ManagementCategoriesTest {
     @Test fun actionChecksRevisionAndKnownCategoryBeforeAnyWrite() = runTest {
         val repository=mockk<IptvRepository>();val profiles=mockk<ProfileManager>()
         coEvery { profiles.getProfileId() } returns "profile"
-        coEvery { repository.readManagedCategories("profile",any()) } coAnswers {
-            assertTrue(arg<(IptvConfig)->Boolean>(1)(config));state
-        }
-        val actions=ManagementCategoryActions(repository,profiles,"ab".repeat(32))
+        coEvery { tv.categories("profile",account.scope) } returns state
+        val actions=ManagementCategoryActions(mockk(),repository,profiles,"ab".repeat(32),tv)
         val base=mapOf("profile_ref" to managementHash("profile"),"source_ref" to protocol.sourceRef(state,source),"expected_revision" to protocol.revision(state,source),"operation" to "hide","category_ref" to protocol.groupRef(state,source,source.groups.first().key))
         assertEquals("failed",actions.execute("id","set_categories",account.scope,base+mapOf("expected_revision" to "0".repeat(64))).status)
         assertEquals("failed",actions.execute("id","set_categories",account.scope,base+mapOf("category_ref" to "0".repeat(64))).status)
         coVerify(exactly=0) { repository.applyManagedCategoryPatch(any(),any(),any(),any(),any()) }
-        coEvery { repository.applyManagedCategoryPatch(state,"list_1","hide",source.groups.first().key,any()) } returns true
+        coVerify(exactly=0) { tv.categoriesUpdate(any(),any(),any(),any()) }
+        coEvery { tv.categoriesUpdate(state,account.scope,"list_1",any()) } coAnswers {
+            val patch=arg<(ManagedCategoryState,ManagedCategorySource)->ManagedCategoryPatch?>(3)(state,source)!!
+            assertTrue(source.groups.first().key in patch.hidden); true
+        }
         val result=actions.execute("id","set_categories",account.scope,base)
         assertEquals("succeeded",result.status);assertNull(result.catalog)
-        coVerify(exactly=1) { repository.applyManagedCategoryPatch(state,"list_1","hide",source.groups.first().key,any()) }
+        coVerify(exactly=1) { tv.categoriesUpdate(state,account.scope,"list_1",any()) }
     }
     @Test fun unavailableOrChangedSourcesFailWithoutMutating() = runTest {
         val repository=mockk<IptvRepository>();val profiles=mockk<ProfileManager>()
         coEvery { profiles.getProfileId() } returns "profile"
-        coEvery { repository.readManagedCategories("profile",any()) } returns state
-        val actions=ManagementCategoryActions(repository,profiles,"ab".repeat(32))
+        coEvery { tv.categories("profile",account.scope) } returns state
+        val actions=ManagementCategoryActions(mockk(),repository,profiles,"ab".repeat(32),tv)
         assertEquals("failed",actions.execute("id","get_categories",account.scope,mapOf("profile_ref" to managementHash("other"),"source_ref" to "a".repeat(64))).status)
         assertEquals("failed",actions.execute("id","get_categories",account.scope,mapOf("profile_ref" to managementHash("profile"),"source_ref" to "a".repeat(64))).status)
         val page=actions.execute("id","get_categories",account.scope,emptyMap())
@@ -97,16 +101,16 @@ class ManagementCategoriesTest {
         val repository=mockk<IptvRepository>();val profiles=mockk<ProfileManager>();var current="profile"
         coEvery { profiles.getProfileId() } coAnswers { current }
         every { repository.observeConfig() } returns flowOf(config)
-        coEvery { repository.readManagedCategories("profile",any()) } coAnswers { current="other";state }
-        val result=ManagementActions(mockk(),repository,profiles,"ab".repeat(32)).execute("id","get_categories",account.scope)
+        coEvery { tv.categories("profile",account.scope) } coAnswers { current="other";state }
+        val result=ManagementActions(mockk(),repository,profiles,"ab".repeat(32),tv).execute("id","get_categories",account.scope)
         assertEquals("failed",result.status);assertNull(result.catalog)
     }
     @Test fun waitingForACatalogCannotHoldTheManagementLoopIndefinitely() = runTest {
         val repository=mockk<IptvRepository>();val profiles=mockk<ProfileManager>()
         coEvery { profiles.getProfileId() } returns "profile"
         every { repository.observeConfig() } returns flowOf(config)
-        coEvery { repository.readManagedCategories("profile",any()) } coAnswers { awaitCancellation() }
-        val result=ManagementActions(mockk(),repository,profiles,"ab".repeat(32)).execute("id","get_categories",account.scope)
+        coEvery { tv.categories("profile",account.scope) } coAnswers { awaitCancellation() }
+        val result=ManagementActions(mockk(),repository,profiles,"ab".repeat(32),tv).execute("id","get_categories",account.scope)
         assertEquals("failed",result.status);assertTrue(result.summary.contains("timed out"));assertNull(result.catalog)
     }
     @Test fun completeCatalogIncludesPortableNamesAndProviderPositionsButNeverPretendsAPageIsComplete() {
@@ -122,15 +126,20 @@ class ManagementCategoriesTest {
     @Test fun wholeLayoutIsOneGuardedRepositoryCallAndPartialListsNeverWrite() = runTest {
         val repository=mockk<IptvRepository>();val profiles=mockk<ProfileManager>()
         coEvery { profiles.getProfileId() } returns "profile"
-        coEvery { repository.readManagedCategories("profile",any()) } returns state
-        val actions=ManagementCategoryActions(repository,profiles,"ab".repeat(32));val order=source.groups.reversed().map { protocol.groupRef(state,source,it.key) }
+        coEvery { tv.categories("profile",account.scope) } returns state
+        val actions=ManagementCategoryActions(mockk(),repository,profiles,"ab".repeat(32),tv);val order=source.groups.reversed().map { protocol.groupRef(state,source,it.key) }
         val payload=mapOf("profile_ref" to managementHash("profile"),"source_ref" to protocol.sourceRef(state,source),"expected_revision" to protocol.revision(state,source),"order" to Gson().toJson(order),"hidden" to Gson().toJson(order.take(3)),"provider_order" to "false")
         assertEquals("failed",actions.execute("id","apply_category_layout",account.scope,payload+mapOf("order" to Gson().toJson(order.drop(1)))).status)
         coVerify(exactly=0) { repository.applyManagedCategoryLayout(any(),any(),any(),any(),any(),any()) }
-        coEvery { repository.applyManagedCategoryLayout(state,"list_1",source.groups.reversed().map { it.key },source.groups.reversed().take(3).map { it.key },false,any()) } returns true
+        coVerify(exactly=0) { tv.categoriesUpdate(any(),any(),any(),any()) }
+        coEvery { tv.categoriesUpdate(state,account.scope,"list_1",any()) } coAnswers {
+            val patch=arg<(ManagedCategoryState,ManagedCategorySource)->ManagedCategoryPatch?>(3)(state,source)!!
+            assertEquals(source.groups.reversed().map { it.key },patch.order)
+            assertEquals(source.groups.reversed().take(3).map { it.key },patch.hidden);true
+        }
         val result=actions.execute("id","apply_category_layout",account.scope,payload)
         assertEquals("succeeded",result.status);assertNull(result.catalog)
-        coVerify(exactly=1) { repository.applyManagedCategoryLayout(any(),any(),any(),any(),any(),any()) }
+        coVerify(exactly=1) { tv.categoriesUpdate(any(),any(),any(),any()) }
         coVerify(exactly=0) { repository.applyManagedCategoryPatch(any(),any(),any(),any(),any()) }
     }
 }

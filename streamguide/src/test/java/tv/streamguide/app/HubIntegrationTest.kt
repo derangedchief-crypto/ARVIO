@@ -50,6 +50,37 @@ class HubIntegrationTest {
         override fun awaitTermination(timeout: Long, unit: TimeUnit) = stopped
     }
 
+    @Test fun remoteLayoutAndFavouriteChangesReachTheMountedStagingTvScreen() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val scope = streamGuideScope("managed-profile", credentials.username)
+        val controller = StreamGuideController(activity.get(),credentials,scope,{true},{},{},
+            providerClient=XtreamClient(Fixture()),executor=ImmediateExecutor())
+        activity.get().setContentView(controller.view)
+        val main = shadowOf(android.os.Looper.getMainLooper())
+        main.idle()
+        val guide = descendants(controller.view).filterIsInstance<GuideScreen>().single()
+        val store = GuideManagement(activity.get(),scope)
+        fun hasNews() = descendants(guide).filterIsInstance<android.widget.Button>().any { it.text == "News" }
+        assertTrue(hasNews())
+        assertTrue(store.update(store.read(),hidden=listOf("News")))
+        main.idle()
+        assertFalse(hasNews())
+        val channel = Repository(activity.get(),scope).saved(credentials)!!.channels.single()
+        assertTrue(store.update(store.read(),hidden=emptyList(),favorites=listOf(channel.id)))
+        main.idle()
+        assertTrue(hasNews())
+        guide.grid.goToNow()
+        assertTrue(descendants(guide).filterIsInstance<android.widget.TextView>().any { it.text.toString().startsWith("★") })
+        controller.updateHostSettings("name",5,mapOf("default_audio_language" to "French","default_subtitle" to "English"))
+        val player = descendants(controller.view).filterIsInstance<PlayerView>().single().player!!
+        assertEquals(listOf("fr"),player.trackSelectionParameters.preferredAudioLanguages)
+        assertEquals(listOf("en"),player.trackSelectionParameters.preferredTextLanguages)
+        controller.close()
+        assertTrue(store.update(store.read(),hidden=listOf("News")))
+        main.idle() // A closed view is no longer an observer and cannot restart its executor/player.
+        activity.pause().stop().destroy()
+    }
+
     @Test fun hubCredentialsLoadStreamGuideChannelsAndEpgWithoutLoginAndReleaseOnExit() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         val fixture = Fixture()

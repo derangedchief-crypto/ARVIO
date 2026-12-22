@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 
 /** Cache-owner APIs only. Deliberately NO file/directory traversal or source purge. */
 internal suspend fun clearManagementExpendableCache(context: Context): ManagementCacheReport = withContext(Dispatchers.IO) {
+    withContext(Dispatchers.Main) { tv.streamguide.app.GuideImageCaches.clear() }
     clearManagementCacheOwners(
         images = { (context.applicationContext as? ArflixApplication)?.clearManagedImageCaches() ?: error("Unavailable") },
         http = { OkHttpProvider.clearExpendableHttpResponses() }

@@ -140,7 +140,7 @@ final class DeviceRecovery {
             // another owner review or a competing signed recovery attempt.
             $v=$this->legacyCandidate($id,true);$r=$v['request'];$d=$v['device'];
             if(!hash_equals($v['revision'],$expected))throw new Problem(409,'Recovery review is stale. Refresh and review again.');
-            $this->db->query('INSERT INTO device_recovery_hints (device_id,account_ref,app_package,panel_reseller_id,hint_hash) VALUES (?,?,?,?,?)',[$d['id'],$r['account_ref'],$r['app_package'],$r['panel_reseller_id'],$r['recovery_hint_hash']]);
+            $this->db->query('INSERT INTO device_recovery_hints (device_id,account_ref,app_package,panel_reseller_id,hint_hash,updated_at) VALUES (?,?,?,?,?,?)',[$d['id'],$r['account_ref'],$r['app_package'],$r['panel_reseller_id'],$r['recovery_hint_hash'],$d['last_seen_at']]);
             $this->db->query("UPDATE enrollment_requests SET recovery_state='owner_authorized' WHERE id=?",[$id]);
             $this->auth->audit($actor,'device.recovery_owner_authorized',$d['id'],$d['tenant_id'],['request_id'=>$r['id'],'method'=>'explicit legacy recovery review; signed retry required']);
             return ['request_id'=>$id,'device_id'=>$d['id'],'state'=>'awaiting_signed_retry'];

@@ -10,6 +10,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ManagementFavouritesTest {
+    private val tv=mockk<ManagementStreamGuide>()
     private val account=ManagementAccount("fixture","password")
     private val a=ManagedFavouriteKey("channel","list_1:xtream:1")
     private val b=ManagedFavouriteKey("channel","list_1:xtream:2")
@@ -28,24 +29,25 @@ class ManagementFavouritesTest {
     @Test fun previewAfterWipeDoesNotWriteAndRestoresAvailableFavouritesInOneCall() = runTest {
         val repository=mockk<IptvRepository>();val profiles=mockk<ProfileManager>();coEvery { profiles.getProfileId() } returns "profile"
         val wiped=original.copy(channels=emptyList(),groups=emptyList(),channelsRaw="[]",groupsRaw="[]")
-        coEvery { repository.readManagedFavourites("profile",any(),any()) } returns wiped
-        val actions=ManagementFavouriteActions(repository,profiles,"ab".repeat(32));val backupId="a".repeat(32)
+        coEvery { tv.favourites("profile",account.scope,any()) } returns wiped
+        val actions=ManagementFavouriteActions(mockk(),repository,profiles,"ab".repeat(32),tv);val backupId="a".repeat(32)
         val result=actions.execute("preview","preview_favourites_restore",account.scope,mapOf("backup_id" to backupId),backup,null)
         val preview=result.favouritesPreview!!;assertEquals(2,preview.matched_channels);assertEquals(1,preview.matched_groups)
         coVerify(exactly=0) { repository.restoreManagedFavourites(any(),any(),any(),any()) }
-        coEvery { repository.restoreManagedFavourites(wiped,listOf(a,b,g),"merge",any()) } returns true
+        coVerify(exactly=0) { tv.restore(any(),any(),any(),any()) }
+        coEvery { tv.restore(wiped,account.scope,listOf(a,b,g),"merge") } returns true
         val restored=actions.execute("restore","restore_favourites",account.scope,mapOf("backup_id" to backupId,"mode" to "merge"),backup,preview)
         assertEquals("succeeded",restored.status)
-        coVerify(exactly=1) { repository.restoreManagedFavourites(wiped,listOf(a,b,g),"merge",any()) }
+        coVerify(exactly=1) { tv.restore(wiped,account.scope,listOf(a,b,g),"merge") }
     }
     @Test fun stalePreviewDifferentProfileAndChangedSourcesNeverWrite() = runTest {
         val repository=mockk<IptvRepository>();val profiles=mockk<ProfileManager>();coEvery { profiles.getProfileId() } returns "profile"
-        coEvery { repository.readManagedFavourites("profile",any(),any()) } returns original
-        val actions=ManagementFavouriteActions(repository,profiles,"ab".repeat(32));val id="b".repeat(32)
+        coEvery { tv.favourites("profile",account.scope,any()) } returns original
+        val actions=ManagementFavouriteActions(mockk(),repository,profiles,"ab".repeat(32),tv);val id="b".repeat(32)
         val preview=actions.execute("p","preview_favourites_restore",account.scope,mapOf("backup_id" to id),backup,null).favouritesPreview!!
-        coEvery { repository.readManagedFavourites("profile",any(),any()) } returns original.copy(channelsRaw="local edit")
+        coEvery { tv.favourites("profile",account.scope,any()) } returns original.copy(channelsRaw="local edit")
         assertEquals("failed",actions.execute("r","restore_favourites",account.scope,mapOf("backup_id" to id,"mode" to "merge"),backup,preview).status)
-        coEvery { repository.readManagedFavourites("profile",any(),any()) } returns original.copy(privateSourceIdentity="changed provider")
+        coEvery { tv.favourites("profile",account.scope,any()) } returns original.copy(privateSourceIdentity="changed provider")
         assertEquals("failed",actions.execute("p","preview_favourites_restore",account.scope,mapOf("backup_id" to id),backup,null).status)
         coEvery { profiles.getProfileId() } returns "other"
         assertEquals("failed",actions.execute("p","preview_favourites_restore",account.scope,mapOf("backup_id" to id),backup,null).status)
@@ -54,13 +56,13 @@ class ManagementFavouritesTest {
     @Test fun missingChannelsAreReportedAndCannotClearCurrentFavouritesThroughReplace() = runTest {
         val repository=mockk<IptvRepository>();val profiles=mockk<ProfileManager>();coEvery { profiles.getProfileId() } returns "profile"
         val state=original.copy(items=original.items.map { if(it.key==b)it.copy(available=false)else it })
-        coEvery { repository.readManagedFavourites("profile",any(),any()) } returns state
-        val actions=ManagementFavouriteActions(repository,profiles,"ab".repeat(32));val id="c".repeat(32)
+        coEvery { tv.favourites("profile",account.scope,any()) } returns state
+        val actions=ManagementFavouriteActions(mockk(),repository,profiles,"ab".repeat(32),tv);val id="c".repeat(32)
         val p=actions.execute("p","preview_favourites_restore",account.scope,mapOf("backup_id" to id),backup,null).favouritesPreview!!
         assertEquals(1,p.missing_refs.size)
         assertEquals("failed",actions.execute("r","restore_favourites",account.scope,mapOf("backup_id" to id,"mode" to "replace"),backup,p).status)
         coVerify(exactly=0) { repository.restoreManagedFavourites(any(),any(),any(),any()) }
-        coEvery { repository.restoreManagedFavourites(state,listOf(a,g),"merge",any()) } returns true
+        coEvery { tv.restore(state,account.scope,listOf(a,g),"merge") } returns true
         assertEquals("succeeded",actions.execute("r","restore_favourites",account.scope,mapOf("backup_id" to id,"mode" to "merge"),backup,p).status)
     }
 }

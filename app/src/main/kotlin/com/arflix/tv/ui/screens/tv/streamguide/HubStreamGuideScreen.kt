@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,6 +46,15 @@ fun HubStreamGuideScreen(
     val state by access.state.collectAsStateWithLifecycle()
     if (!state.primaryAllowed) return // Hub's primary activation gate owns recovery.
     val context = LocalContext.current
+    val repository = remember(context) {
+        dagger.hilt.android.EntryPointAccessors.fromApplication(context.applicationContext,
+            com.arflix.tv.di.RepositoryAccessEntryPoint::class.java).iptvRepository()
+    }
+    val config by repository.observeConfig().collectAsStateWithLifecycle(initialValue = com.arflix.tv.data.repository.IptvConfig())
+    val prebuffer by repository.observeLivePrebufferSeconds().collectAsStateWithLifecycle(initialValue = 0)
+    val preferences by remember(repository,currentProfile?.id) {
+        repository.observeTvPreferences(currentProfile?.id.orEmpty())
+    }.collectAsStateWithLifecycle(initialValue = emptyMap())
     val owner = LocalLifecycleOwner.current
     val exit by rememberUpdatedState(onNavigateToHome)
     val coroutineScope = rememberCoroutineScope()
@@ -66,15 +76,21 @@ fun HubStreamGuideScreen(
         )
     }
     val scope = remember(currentProfile?.id, credentials) {
-        MessageDigest.getInstance("SHA-256")
-            .digest("${currentProfile?.id.orEmpty()}\u0000${credentials.username}".toByteArray())
-            .joinToString("") { "%02x".format(it) }
+        tv.streamguide.app.streamGuideScope(currentProfile?.id.orEmpty(),credentials.username)
     }
     val controller = remember(context, scope, binding) {
         StreamGuideController(
             context = context,
             credentials = credentials,
             preferenceScope = scope,
+            onPlaybackEvent = { event ->
+                com.arflix.tv.management.ManagementEvents.record(when(event) {
+                    "tune" -> com.arflix.tv.management.ManagementEventCode.LIVE_TUNE_REQUEST
+                    "started" -> com.arflix.tv.management.ManagementEventCode.LIVE_FAST_STARTED
+                    "stop" -> com.arflix.tv.management.ManagementEventCode.LIVE_STOP
+                    else -> com.arflix.tv.management.ManagementEventCode.LIVE_RECOVERY
+                })
+            },
             authorized = { url ->
                 access.state.value.bindingRevision == binding &&
                     access.primaryAllowed() && (url == null || access.permitsIptvUrl(url))
@@ -120,6 +136,9 @@ fun HubStreamGuideScreen(
                 }
             },
         )
+    }
+    LaunchedEffect(controller,config.sortOrder,prebuffer,preferences) {
+        controller.updateHostSettings(config.sortOrder,prebuffer,preferences)
     }
     ObservePrimaryPlayback { controller.revoke() }
     BackHandler { controller.onBackPressed() }

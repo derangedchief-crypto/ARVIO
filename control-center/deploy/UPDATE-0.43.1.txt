@@ -1,0 +1,24 @@
+Control Center 0.43.1 — verified enrollment continuation budgets
+
+After verifying the account proof and installation signing key, registration
+identifies an exact unexpired pending/approved installation. Its continuation
+uses a separate bounded 20/hour request budget rather than consuming the
+account's new-device admission budget. New identities still share the existing
+account admission limit, and the IP limit remains enforced for all requests.
+
+This prevents an approved TV from being stranded by previous enrollment retries
+for its account. Expired/rejected or different-key/package/account requests do
+not qualify as continuations. Normal account, policy, signature, challenge and
+allocation checks still run.
+
+Regression: exhausted new-device budget rejects a new installation while the
+already-approved recovery completes immediately, delivers credentials, confirms,
+and checks in. Exhausting the continuation's own budget still returns HTTP 429.
+All 29 isolated recovery cases passed.
+
+Includes the 0.43.0 progress dashboard and approval activity-timestamp correction.
+Use the included install-recovery-0421.py; it now also checks and updates
+src/Enrollment.php. No database migration.
+
+The affected live Onn installation completed recovery into its original record;
+the server subsequently confirmed an active check-in on the existing app version.

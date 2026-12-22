@@ -30,7 +30,7 @@ internal class LibraryCache(context: Context, scope: String) {
             JsonReader(file.openRead().bufferedReader()).use { input ->
                 input.beginArray()
                 val version = input.nextInt()
-                require(version in 1..2)
+                require(version in 1..3)
                 val username = input.nextString()
                 if (username != login.username) return null
                 val loaded = input.nextLong()
@@ -48,8 +48,9 @@ internal class LibraryCache(context: Context, scope: String) {
                     val tvgId = input.nextString()
                     val tvgName = input.nextString()
                     val logo = input.nextString()
+                    val number = if (version >= 3) input.nextInt().takeIf { it > 0 } else channels.size + 1
                     input.endArray()
-                    channels += Channel(name, XtreamProvider.stream(login, id, format), group, tvgId, tvgName, logo)
+                    channels += Channel(name, XtreamProvider.stream(login, id, format), group, tvgId, tvgName, logo, number)
                 }
                 input.endArray()
                 onChannels(ProviderSession(ProviderAccount(username, status, expiry, format), channels, Guide(emptyList()), null))
@@ -69,7 +70,7 @@ internal class LibraryCache(context: Context, scope: String) {
                 input.endObject()
                 input.endArray()
                 CachedLibrary(ProviderSession(ProviderAccount(username, status, expiry, format), channels, Guide(programmes, aliases), null),
-                    if (version < 2) 0 else loaded)
+                    if (version < 3) 0 else loaded)
                     .also { latest = Triple(name, username, it) }
             }
         }.getOrNull()
@@ -85,12 +86,12 @@ internal class LibraryCache(context: Context, scope: String) {
         try {
             val session = cached.session
             val writer = JsonWriter(output.bufferedWriter())
-            writer.beginArray().value(2).value(login.username).value(cached.loadedAt)
+            writer.beginArray().value(3).value(login.username).value(cached.loadedAt)
                 .value(session.account.status).value(session.account.expiresAt ?: 0).value(session.account.format)
             writer.beginArray()
             session.channels.forEach { channel ->
                 writer.beginArray().value(streamId(channel)).value(channel.name).value(channel.group)
-                    .value(channel.tvgId).value(channel.tvgName).value(channel.logo).endArray()
+                    .value(channel.tvgId).value(channel.tvgName).value(channel.logo).value(channel.number ?: 0).endArray()
             }
             writer.endArray().beginArray()
             session.guide.cachedProgrammes().forEach {

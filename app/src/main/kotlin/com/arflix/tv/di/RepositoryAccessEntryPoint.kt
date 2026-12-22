@@ -13,6 +13,7 @@ import dagger.hilt.components.SingletonComponent
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface RepositoryAccessEntryPoint {
+    fun iptvRepository(): com.arflix.tv.data.repository.IptvRepository
     fun streamRepository(): StreamRepository
     fun mediaRepository(): MediaRepository
     fun profileRepository(): ProfileRepository

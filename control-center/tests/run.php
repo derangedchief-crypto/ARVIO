@@ -171,13 +171,16 @@ panelNotesCases($tests,$app,$config,$owner);
 require __DIR__.'/master-layout.php';
 masterLayoutCases($tests,$config,$owner,$alpha);
 require __DIR__.'/device-recovery.php';
-deviceRecoveryCases($tests,$app,$config,$owner,$beta,$fixture);
+$recoveryTests=[];
+deviceRecoveryCases($recoveryTests,$app,$config,$owner,$beta,$fixture);
+$tests+=$recoveryTests;
 require __DIR__.'/rampex-contract.php';
 rampexContractCases($tests);
 require __DIR__.'/renewal-staging.php';
 renewalStagingCases($tests,$app,$config,$owner,$alpha,$beta,$tenantA,$tenantB);
 require __DIR__.'/card-gateways.php';
 cardGatewayCases($tests,$app,$config,$owner,$alpha,$beta,$tenantA);
+if(getenv('CONTROL_TEST_GROUP')==='recovery')$tests=$recoveryTests;
 $passed=0; $failures=[]; $started=microtime(true);
 try {
     foreach($tests as $label=>$test) {

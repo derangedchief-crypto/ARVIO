@@ -90,14 +90,15 @@ internal fun managedLayoutUpdate(payload: Map<String,String>): ManagementLayoutU
     ManagementLayoutUpdate(order,hidden,payload["provider_order"]=="true")
 }.getOrNull()
 
-internal class ManagementCategoryActions(private val repository: IptvRepository,private val profiles: ProfileManager,private val secret: String) {
+internal class ManagementCategoryActions(context: android.content.Context,private val repository: IptvRepository,private val profiles: ProfileManager,private val secret: String,
+    private val tv: ManagementStreamGuide = ManagementStreamGuide(context,repository,profiles)) {
     suspend fun execute(id: String,kind: String,accountScope: String,payload: Map<String,String>): CommandReceipt {
         val layout=if(kind=="apply_category_layout")managedLayoutUpdate(payload) else null
         if(if(kind=="apply_category_layout")layout==null else !validCategoryPayload(kind,payload))return CommandReceipt(id,"failed","Invalid category action")
         val profile=profiles.getProfileId()
         if(payload["profile_ref"]?.let { it!=managementHash(profile) }==true)return CommandReceipt(id,"failed","Active profile changed; request its current categories")
         return try {
-            val state=repository.readManagedCategories(profile) { managementAccount(it)?.scope==accountScope }
+            val state=tv.categories(profile,accountScope)
             val protocol=ManagementCategoryProtocol(secret,accountScope)
             val source=if(payload["source_ref"]==null)state.sources.firstOrNull { it.groups.isNotEmpty() } else state.sources.firstOrNull { protocol.sourceRef(state,it)==payload["source_ref"] }
             if(source==null)return CommandReceipt(id,"failed","Source changed or no cached categories are available; open Live TV or reload the playlist first")
@@ -110,12 +111,16 @@ internal class ManagementCategoryActions(private val repository: IptvRepository,
                 if(layout!=null) {
                     val refs=source.groups.associateBy { protocol.groupRef(state,source,it.key) }
                     if(layout.order.size!=refs.size || layout.order.toSet()!=refs.keys)return CommandReceipt(id,"failed","Complete layout no longer matches this source; read/rebase before pushing")
-                    val applied=repository.applyManagedCategoryLayout(state,source.id,layout.order.map { refs.getValue(it).key },layout.hidden.map { refs.getValue(it).key },layout.providerOrder){managementAccount(it)?.scope==accountScope}
+                    val applied=tv.categoriesUpdate(state,accountScope,source.id) { current,target ->
+                        com.arflix.tv.data.repository.planManagedCategoryLayout(current,target,layout.order.map { refs.getValue(it).key },layout.hidden.map { refs.getValue(it).key },layout.providerOrder)
+                    }
                     return if(applied)CommandReceipt(id,"succeeded","Entire source layout applied in one transaction; other sources, favourites and guides unchanged") else CommandReceipt(id,"failed","Layout conflict; your website draft is retained. Refresh and explicitly rebase before pushing again")
                 }
                 val key=payload["category_ref"]?.let { ref -> source.groups.firstOrNull { protocol.groupRef(state,source,it.key)==ref }?.key }
                 if(payload["operation"]!="reset_order"&&key==null)return CommandReceipt(id,"failed","Category no longer belongs to the selected source")
-                val applied=repository.applyManagedCategoryPatch(state,source.id,payload.getValue("operation"),key) { managementAccount(it)?.scope==accountScope }
+                val applied=tv.categoriesUpdate(state,accountScope,source.id) { current,target ->
+                    com.arflix.tv.data.repository.planManagedCategoryPatch(current,target,payload.getValue("operation"),key)
+                }
                 if(applied)CommandReceipt(id,"succeeded","Category ${payload.getValue("operation")} applied to the selected source only; request a fresh snapshot to confirm")
                 else CommandReceipt(id,"failed","Profile, source, catalog or preferences changed; request a fresh snapshot (legacy ordering may need local migration)")
             }

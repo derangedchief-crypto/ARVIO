@@ -78,4 +78,5 @@ class LogoStore {
         handler.removeCallbacksAndMessages(null)
         cache.evictAll()
     }
+    fun clearCache() { cache.evictAll(); failed.clear() }
 }

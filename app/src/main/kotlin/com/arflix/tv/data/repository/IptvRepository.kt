@@ -1047,6 +1047,11 @@ class IptvRepository @Inject constructor(
     // Installation-local: never part of source signatures or cross-device Cloud sync.
     private val livePrebufferKey = stringPreferencesKey("iptv_device_live_prebuffer_seconds")
     suspend fun livePrebufferSeconds(): Int = normalizedLivePrebuffer(context.settingsDataStore.data.first()[livePrebufferKey])
+    fun observeLivePrebufferSeconds(): Flow<Int> = context.settingsDataStore.data.map { normalizedLivePrebuffer(it[livePrebufferKey]) }.distinctUntilChanged()
+    internal fun managedTvBindingRevision() = primaryAccess.state.value.bindingRevision
+    internal fun managedTvAllowed() = primaryAccess.primaryAllowed()
+    internal fun observeTvPreferences(profile: String): Flow<Map<String,String>> =
+        context.settingsDataStore.data.map { readManagedPreferences(it,profileManager,profile).values }.distinctUntilChanged()
 
     suspend fun compareAndSetManagedLivePrebuffer(profileId: String, expected: Int, requested: Int, accountMatches: (IptvConfig) -> Boolean): Boolean {
         require(requested in listOf(0, 2, 5, 10))

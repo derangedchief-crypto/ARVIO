@@ -1,7 +1,7 @@
 'use strict';
 window.Renewals={async render(epoch,section){
   const main=$('main'),tenant=toolWorkspace(),valid=()=>epoch===state.epoch&&!!state.user;
-  main.replaceChildren(heading('Customer renewals','Payments, paid plans and gateway settings.',[button('Refresh',route)]));
+  main.replaceChildren(heading('Payments & renewals','See what was paid, what renewed, and what needs your help.',[button('Refresh',route)]));
   workspacePicker(main,'Payment workspace',tenant,async id=>{await chooseWorkspace(id);route();},{activeOnly:true});workspaceTitle(tenant);
   const loading=el('p','Loading payments…','hint');main.append(loading);
   try{
@@ -16,7 +16,7 @@ window.Renewals={async render(epoch,section){
     const metrics=el('div',null,'stats payment-metrics');for(const[label,value,note]of [['Recent orders',orders?orders.items.length:'—','Up to 50 latest orders'],['Needs attention',orders?attention.length:'—','Verification or renewal review'],['Renewals fulfilled',orders?orders.items.filter(o=>o.fulfilment_state==='fulfilled').length:'—','Within recent orders'],['Enabled gateways',connections.filter(c=>c.checkout_enabled!==false).length,'Configured availability']]){const card=el('div',null,'stat');card.append(el('div',label,'stat-label'),el('strong',String(value)),el('span',note));metrics.append(card);}
     const attentionBox=el('div');main.append(attentionBox);
     const tabs=sectionTabs(main,'Renewals:'+tenant,[['payments','Payments'],['plans','Plans & pricing'],['gateways','Gateways'],['settings','Settings']],section,id=>history.replaceState(null,'','#renewals/'+id));
-    const payments=tabs.panes.get('payments'),plans=tabs.panes.get('plans'),gateways=tabs.panes.get('gateways'),settings=tabs.panes.get('settings');payments.append(metrics);
+    const payments=tabs.panes.get('payments'),plans=tabs.panes.get('plans'),gateways=tabs.panes.get('gateways'),settings=tabs.panes.get('settings');
     if(data.catalogue_only)attentionBox.append(el('p','Catalogue-only connection: payments and renewal writes remain OFF. Package prices can still be prepared.','notice warning'));
     if(!data.prices.some(p=>p.enabled))attentionBox.append(el('p','No active customer prices are configured. Set plan pricing before accepting payments.','notice warning'));
     const unverified=connections.filter(c=>c.checkout_enabled!==false&&!c.webhook_verified_at);
@@ -29,14 +29,28 @@ window.Renewals={async render(epoch,section){
     const toolbar=el('div',null,'section-toolbar'),results=el('div');toolbar.append(search,filter);payments.append(toolbar,results);
     function drawPayments(){if(!orders){results.replaceChildren(panel('Payments could not load',el('p',orderResult.reason.message,'error'),button('Retry',route)));return;}
       const rows=orders.items.filter(o=>(!search.value||o.id.toLowerCase().includes(search.value.toLowerCase().trim()))&&(filter.value==='all'||filter.value==='attention'&&needsAttention(o)||o.payment_state===filter.value));page=Math.max(1,Math.min(page,Math.ceil(rows.length/10)||1));
-      results.replaceChildren(table(['Order','Amount','Payment','Renewal','Actions'],rows.slice((page-1)*10,page*10).map(o=>{const a=el('div',null,'actions');
+      const list=el('div',null,'payment-inbox');
+      for(const o of rows.slice((page-1)*10,page*10)){const a=el('div',null,'actions');
         if(o.mode==='mock'&&orders.simulation_allowed)a.append(button('Simulate payment',async()=>{await api('/api/renewals/orders/'+o.id+'/simulate',{});if(state.user.role==='owner')await api('/api/renewals/process-demo',{});route();}));
         if(o.payment_state==='paid'&&o.fulfilment_state!=='fulfilled'&&!Number(o.checkout_superseded))a.append(button('Retry same renewal',async()=>{await api('/api/renewals/orders/'+o.id+'/retry',{});toast('Same order queued. No new charge.');route();}));
         if(['review','verification_pending'].includes(o.payment_state)&&o.fulfilment_state!=='fulfilled'&&!Number(o.checkout_superseded))a.append(button('Recheck same payment',async()=>{await api('/api/renewals/orders/'+o.id+'/retry',{});toast('Original payment evidence queued. No new charge.');route();}));
-        const ref=el('details');ref.append(el('summary',o.id.slice(0,8)+'…'),el('code',o.id));return[cellName('',null),money(o),badge(o.payment_state),cellName(o.fulfilment_state.replaceAll('_',' '),Number(o.checkout_superseded)?'Superseded · reconcile late funds':o.mode==='sandbox'||o.mode==='mock'?'TEST ONLY — no real account renewal':''),a].map((v,i)=>i===0?ref:v);
-      })),pagination({page,pages:Math.max(1,Math.ceil(rows.length/10)),total:rows.length},p=>{page=p;drawPayments();}),el('p','Up to 50 recent orders. A paid order is never charged again to repair fulfilment.','hint'));
+        const card=el('article',null,'payment-case'),head=el('div',null,'payment-case-heading'),copy=el('div');
+        const complete=o.fulfilment_state==='fulfilled',paid=o.payment_state==='paid';
+        copy.append(el('h2',complete?'Renewal complete':needsAttention(o)?'This order needs your attention':paid?'Payment received':'Payment '+o.payment_state.replaceAll('_',' ')));
+        copy.append(el('p',complete?'The renewal has been applied.':paid?'Payment is recorded. The renewal still needs to finish.':needsAttention(o)?'Check the original payment before taking another payment.':'Waiting for the payment provider to confirm the result.','subtle'));
+        head.append(copy,el('strong',money(o),'payment-amount'));card.append(head);
+        const states=el('div',null,'payment-stages');
+        for(const [label,value]of [['Payment',o.payment_state],['Renewal',o.fulfilment_state]]){const step=el('div');step.append(el('span',label,'eyebrow'),badge(value));states.append(step);}
+        card.append(states);
+        if(Number(o.checkout_superseded))card.append(el('p','A newer checkout replaced this one. Review any late payment before applying a renewal.','notice warning'));
+        if(o.mode==='sandbox'||o.mode==='mock')card.append(el('p','Test order — no real account renewal.','hint'));
+        const footer=el('div',null,'payment-case-footer'),ref=el('details');ref.append(el('summary','Order '+o.id.slice(0,8)+'…'),el('code',o.id));footer.append(ref,a);card.append(footer);list.append(card);
+      }
+      if(!rows.length){const empty=el('div',null,'hub-empty');empty.append(el('h2',filter.value==='attention'?'No payments need review':'No matching payments'),el('p',filter.value==='attention'?'There are no orders needing attention in the latest 50 orders.':'Try another order reference or payment status.'));list.append(empty);}
+      results.replaceChildren(list,pagination({page,pages:Math.max(1,Math.ceil(rows.length/10)),total:rows.length},p=>{page=p;drawPayments();}),el('p','Showing up to 50 recent orders. Retrying a renewal uses the original payment; it does not create another charge.','hint'));
     }
     search.oninput=()=>{page=1;drawPayments();};filter.onchange=()=>{page=1;drawPayments();};drawPayments();
+    payments.append(disclosure('Payment summary',metrics));
     const conversion=data.trial_conversion||{enabled:false,package_id:null,revision:0},selected=catalog?.packages.find(p=>p.id===conversion.package_id);
     const conversionBox=panel('Trial conversions',el('p',conversion.enabled?(selected?'Default paid plan: '+selected.name:catalog?'Configured plan is no longer offered — conversion unavailable':'Configured plan details could not load'):'Trial conversions are disabled.','hint'));
     if(conversion.enabled&&catalog&&!selected)attentionBox.append(el('p','The configured trial conversion plan is no longer offered. Review Plans & pricing; no replacement plan is chosen automatically.','notice warning'));

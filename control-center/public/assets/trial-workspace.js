@@ -82,7 +82,19 @@
       if(contact.contact_available)view.append(button('Remove contact details here',async()=>{if(!confirm('Remove this name and phone from the control system? Panel notes remain unchanged, and trial eligibility is NOT reset.'))return;await api('/api/trial-contacts/'+id+'/redact',{confirmed:true});if(dialogTurn===formCounter&&$('modal').open)$('modal').close();if(valid())await load();},'danger'));
       form.prepend(view);
     }
-    async function load(page=1){const data=await api('/api/trial-contacts?tenant_id='+tenant+'&page='+page);if(!valid())return;const records=table(['Customer','Phone','Status','Trial expiry','Actions'],data.items.map(c=>[c.first_name,c.phone||'Removed',labels[c.state]||'Unknown',c.trial_expires_at?date(c.trial_expires_at):'Not yet confirmed',button('View contact',()=>showContact(c.id))]));records.classList.add('mobile-records');results.replaceChildren(records,pagination(data,load),el('p',`Control-system contact retention: ${data.retention_days} days after the known trial expiry, or creation while expiry is unknown. Removal here does not change IPTV panel notes. Minimal trial eligibility history is kept separately.`,'hint'));}
+    async function load(page=1){
+      const data=await api('/api/trial-contacts?tenant_id='+tenant+'&page='+page);if(!valid())return;
+      const records=el('div',null,'trial-contact-directory');
+      for(const c of data.items){
+        const card=el('article',null,'trial-contact-card'),identity=el('div',null,'trial-contact-identity');
+        identity.append(el('span',(c.first_name||'?').slice(0,1).toUpperCase(),'customer-avatar'),el('h3',c.first_name||'Trial customer'));card.append(identity);
+        card.append(el('span',labels[c.state]||'Unknown','badge'),el('p',c.trial_expires_at?'Original trial ends '+date(c.trial_expires_at):'Trial expiry has not been confirmed.','subtle'));
+        const contact=el('div',null,'trial-contact-next');contact.append(el('span','CONTACT','eyebrow'),el('p',c.phone||'Contact details removed'));
+        card.append(contact,button('View contact',()=>showContact(c.id),'primary'));records.append(card);
+      }
+      if(!data.items.length){const empty=el('div',null,'hub-empty');empty.append(el('h2','Your next customers start here'),el('p','People who request a trial in your app will appear here. Open a contact to check their trial and follow up.'));records.append(empty);}
+      results.replaceChildren(el('p','Open a contact to check their current account status or reach out. Messages are never sent automatically.','hint'),records,pagination(data,load),helpDetails('How contact retention works',`Contact details are retained for ${data.retention_days} days after the known trial expiry, or creation while expiry is unknown. Removing details here does not change IPTV panel notes or reset trial eligibility.`));
+    }
     await load();
   }
   root.TrialWorkspace={render,renderContacts,globalControls,publicationInput,isDirty:()=>[...drafts.values()].some(d=>d?.dirtyAdmin||d?.dirtyDefault)||!!root.SimpleTrialSetup?.isDirty(),clear:()=>{drafts.clear();root.SimpleTrialSetup?.clear();}};

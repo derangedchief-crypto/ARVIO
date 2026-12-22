@@ -16,6 +16,7 @@ data class ProgrammeArt(val backdrop: String = "", val poster: String = "")
 
 /** Programme imagery is matched by title, never an unrelated promotional poster. */
 class TvArtwork(private val metadata: ((String) -> String)? = null) {
+    fun clearCache() { art.clear(); images.evictAll(); failed.clear(); metadataUnavailable = false }
     private val handler = Handler(Looper.getMainLooper())
     private val worker = Executors.newFixedThreadPool(3)
     private val art = mutableMapOf<String, ProgrammeArt>()

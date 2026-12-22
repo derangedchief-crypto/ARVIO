@@ -21,12 +21,14 @@ class ManagementActionsTest {
     private val repository = mockk<IptvRepository>(relaxed = true)
     private val profiles = mockk<ProfileManager>()
     private val context = mockk<Context>()
+    private val tv = mockk<ManagementStreamGuide>()
     private val account = ManagementAccount("fixture", "private-password")
     private val config = IptvConfig(m3uUrl = "https://tv.extremeiptv.net/get.php?username=fixture&password=private-password")
     private fun actions(): ManagementActions {
         coEvery { profiles.getProfileId() } returns "profile-one"
         every { repository.observeConfig() } returns flowOf(config)
-        return ManagementActions(context, repository, profiles)
+        coEvery { tv.counts("profile-one",account.scope) } returns (20 to 1)
+        return ManagementActions(context, repository, profiles, tv = tv)
     }
     @Test fun settingsSnapshotIsReadOnlyAndContainsNoCredentialsOrFavouriteValues() = runTest {
         val actions = actions()
@@ -42,20 +44,21 @@ class ManagementActionsTest {
     }
     @Test fun playlistRefreshNeverPurgesGuidesOrChangesLoginConfiguration() = runTest {
         val actions = actions()
-        coEvery { repository.loadSnapshot(any(), any(), any(), any(), any(), any(), any(), any()) } returns IptvSnapshot()
+        coEvery { tv.refresh("profile-one",account.scope,false) } returns 20
         assertEquals("succeeded", actions.execute("command", "refresh_playlist", account.scope).status)
-        coVerify(exactly = 1) { repository.loadSnapshot(true, false, false, any(), true, any(), any(), any()) }
+        coVerify(exactly = 1) { tv.refresh("profile-one",account.scope,false) }
+        coVerify(exactly = 0) { repository.loadSnapshot(any(),any(),any(),any(),any(),any(),any(),any()) }
         coVerify(exactly = 0) { repository.purgeAllIptvSourceCaches() }
         coVerify(exactly = 0) { repository.savePlaylists(any()) }
     }
-    @Test fun guideActionRequestsTheSharedJobWithoutPretendingImportFinished() = runTest {
-        val actions = actions(); val job = Job()
-        every { repository.requestGuideRefresh(force = true) } returns job
+    @Test fun guideActionWaitsForStreamGuideImportAndDoesNotUseTheRetiredJob() = runTest {
+        val actions = actions()
+        coEvery { tv.refresh("profile-one",account.scope,true) } returns 20
         val receipt = actions.execute("command", "reload_epg", account.scope)
         assertEquals("succeeded", receipt.status)
-        assertTrue(receipt.summary.contains("NOT confirmation"))
-        verify(exactly = 1) { repository.requestGuideRefresh(force = true) }
-        assertTrue(job.isActive); job.cancel()
+        assertTrue(receipt.summary.contains("imported and saved"))
+        coVerify(exactly = 1) { tv.refresh("profile-one",account.scope,true) }
+        verify(exactly = 0) { repository.requestGuideRefresh(force = true) }
     }
     @Test fun profileSwitchDuringReadDiscardsTheSnapshot() = runTest {
         val actions = actions()
@@ -69,7 +72,7 @@ class ManagementActionsTest {
         val actions = actions()
         assertEquals("failed", actions.execute("command", "refresh_playlist", "wrong-account").status)
         coVerify(exactly = 0) { repository.loadSnapshot(any(), any(), any(), any(), any(), any(), any(), any()) }
-        coEvery { repository.loadSnapshot(any(), any(), any(), any(), any(), any(), any(), any()) } throws IllegalStateException("private-password https://provider.test/token")
+        coEvery { tv.refresh("profile-one",account.scope,false) } throws IllegalStateException("private-password https://provider.test/token")
         val receipt = actions.execute("command", "refresh_playlist", account.scope)
         assertEquals("failed", receipt.status); assertFalse(receipt.summary.contains("private-password")); assertFalse(receipt.summary.contains("https://"))
     }
