@@ -1,8 +1,8 @@
 # Extreme Hub — design review
 
-[Home and profile revisions](home/index.html): 01–05 show photo and built-in avatar treatments, PIN, editing, and phone profiles. 06–19 show Home sections, 20–21 phone Home. Portraits are sample Pravatar images. The shortcuts and All rows picker are proposals. Build the picker from each profile’s enabled, populated rows, including provider-specific and custom catalogs. The examples illustrate layout, not actual availability, dates, schedules or rankings.
+[Home and profile revisions](home/index.html): 01–05 show profile management, illustrated cards, PIN, avatar selection and phone editing. 06–19 show Home sections, 20–21 phone Home. Portraits are sample Pravatar images. The shortcuts and All rows picker are proposals. Build the picker from each profile’s enabled, populated rows, including provider-specific and custom catalogs. The examples illustrate layout, not actual availability, dates, schedules or rankings.
 
-Open `index.html` locally. Use the selector or the left and right arrows. The gallery starts on Home (11); activation begins at 02. JPGs are independent review images, outside the Android source sets. Film and series artwork is from TMDB for mockup purposes. Sample accounts, QR patterns, codes and availability are illustrative.
+Open `index.html` locally. Use the selectors, swipe, or the left and right arrows. The combined gallery starts on Home (16); activation begins at 02. Brand applications are at 137–141. JPGs are independent review images, outside the Android source sets. Film and series artwork is from TMDB for mockup purposes. Sample accounts, QR patterns, codes and availability are illustrative.
 
 ## Navigation intent
 
