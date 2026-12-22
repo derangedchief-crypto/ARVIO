@@ -17,16 +17,17 @@
       c.context.replaceChildren(badge(c.device.presence),el('span','Access: '+c.device.policy),el('span','Last contact: '+date(c.device.last_seen_at)));
       const labels={get_settings:'Playback',get_preferences:'Preferences',get_sources:'Playlists',get_category_layout:'Channels',get_categories:'Channels',get_diagnostics:'Diagnostics',get_support_bundle:'Support report'};
       c.syncStatus.replaceChildren();
-      for(const[k,v]of Object.entries(data.sections)){const item=el('span',labels[k]+': '+({current:'Up to date',syncing:'Syncing…',waiting:'Waiting',offline:'Offline · saved data',restricted:'Access paused',unsupported:'Update app',unavailable:'Retrying shortly'}[v.state]||v.state),'sync-item '+v.state);item.title=v.updated_at?'Last received: '+date(v.updated_at):'No successful response yet';c.syncStatus.append(item);}
+      c.pollDelay=Math.max(5,Math.min(60,data.retry_after||15))*1000;
+      for(const[k,v]of Object.entries(data.sections)){if(!(sectionReads[section]||[]).includes(k))continue;const item=el('span',labels[k]+': '+({current:'Up to date',syncing:'Syncing…',waiting:'Waiting',offline:'Offline · saved data',restricted:'Access paused',unsupported:'Update app',unavailable:'Sync unavailable',saved:'Saved data',on_demand:'Read when opened'}[v.state]||v.state),'sync-item '+v.state);item.title=(v.updated_at?'Last received: '+date(v.updated_at):'No successful response yet')+(v.state==='unavailable'?'. Automatic retries are paused for five minutes.':'');c.syncStatus.append(item);}
       const signature=JSON.stringify((sectionReads[c.section]||[]).map(k=>data.sections[k]?.snapshot_id));
-      const changed=c.signature!==signature||c.lastRevision!==data.revision;
+      const changed=c.signature!==signature;
       if(changed&&!dirty(c)&&!c.rendering){const scroll=window.scrollY;await select(c,c.section);if(current(c)){c.signature=signature;c.lastRevision=data.revision;window.scrollTo(0,scroll);}}
       else if(changed&&dirty(c))c.syncStatus.append(el('span','New data is ready. Your unsaved edits are preserved.','sync-draft'));
     }catch(e){if(current(c)){
       if([401,403,404].includes(e.status)){clearTimeout(c.timer);ctx=null;c.body.replaceChildren(el('p','Device access changed. Return to your device list.','notice'));c.context.replaceChildren();c.syncStatus.replaceChildren();drafts.delete(c.device.id);}
       else c.syncStatus.replaceChildren(el('span',e.message+' Last-known data shown. Reconnecting automatically…','sync-item unavailable'));
     }}
-    finally{c.syncing=false;if(current(c))c.timer=setTimeout(()=>observe(c),5000);}
+    finally{c.syncing=false;if(current(c))c.timer=setTimeout(()=>observe(c),c.pollDelay||15000);}
   }
   const names={default_audio_language:'Audio language',default_subtitle:'Subtitle language',subtitle_size:'Subtitle size',clock_format:'Clock format',auto_play_next:'Play next episode automatically',show_loading_stats:'Show loading information',spoiler_blur:'Blur spoilers',smooth_scrolling:'Smooth Home scrolling',trailer_auto_play:'Play Home trailers automatically',volume_boost_db:'Volume boost (dB)'};
   function current(c){return ctx===c&&state.user?.id===c.user&&state.epoch===c.epoch&&location.hash==='#device/'+c.device.id;}

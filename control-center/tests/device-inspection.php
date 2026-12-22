@@ -23,12 +23,39 @@ function deviceInspectionCases(array &$tests,ControlCenter\Application $app,arra
         [$d]=$enrolled($alpha,$tenantA['id']);$id=$d['id'];
         $app->db->query("UPDATE devices SET last_seen_at=UTC_TIMESTAMP(),activity_state='active',capabilities=? WHERE id=?",[json_encode(ControlCenter\DeviceInspection::READS),$id]);
         $a=$inspect->observe($alpha,$id,['section'=>'playback']);$b=$inspect->observe($owner,$id,['section'=>'sources']);
-        same(2,(int)$app->db->query('SELECT COUNT(*) FROM commands WHERE device_id=?',[$id])->fetchColumn());
+        same(1,(int)$app->db->query('SELECT COUNT(*) FROM commands WHERE device_id=?',[$id])->fetchColumn());
         same($a['sections']['get_settings']['request_id'],$b['sections']['get_settings']['request_id']);
         same('syncing',$a['sections']['get_settings']['state']);
         $app->db->query("UPDATE commands SET status='succeeded',finished_at=UTC_TIMESTAMP() WHERE device_id=?",[$id]);
         $c=$inspect->observe($alpha,$id,['section'=>'sources']);same('current',$c['sections']['get_settings']['state']);
-        same(4,(int)$app->db->query('SELECT COUNT(*) FROM commands WHERE device_id=?',[$id])->fetchColumn());
+        same(2,(int)$app->db->query('SELECT COUNT(*) FROM commands WHERE device_id=?',[$id])->fetchColumn());
+    };
+    $tests['inspection retains completed reads and does not fan out from the selected section']=function()use($app,$inspect,$alpha,$tenantA,$enrolled):void {
+        [$d]=$enrolled($alpha,$tenantA['id']);$id=$d['id'];
+        $app->db->query("UPDATE devices SET last_seen_at=UTC_TIMESTAMP(),activity_state='active',capabilities=? WHERE id=?",[json_encode(ControlCenter\DeviceInspection::READS),$id]);
+        $inspect->observe($alpha,$id,['section'=>'channels']);
+        same(['get_category_layout'],array_column($app->db->all('SELECT kind FROM commands WHERE device_id=?',[$id]),'kind'));
+        $app->db->query("UPDATE commands SET status='succeeded',finished_at=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 3 MINUTE) WHERE device_id=?",[$id]);
+        for($i=0;$i<5;$i++){
+            $r=$inspect->observe($alpha,$id,['section'=>'channels']);
+            same('current',$r['sections']['get_category_layout']['state']);
+            same('on_demand',$r['sections']['get_diagnostics']['state']);
+            same(15,$r['retry_after']);
+        }
+        same(1,(int)$app->db->query('SELECT COUNT(*) FROM commands WHERE device_id=?',[$id])->fetchColumn());
+        $inspect->observe($alpha,$id,['section'=>'sources']);
+        same(2,(int)$app->db->query('SELECT COUNT(*) FROM commands WHERE device_id=?',[$id])->fetchColumn());
+    };
+    $tests['inspection failure cooldown starts at completion not request creation']=function()use($app,$inspect,$alpha,$tenantA,$enrolled):void {
+        [$d]=$enrolled($alpha,$tenantA['id']);$id=$d['id'];
+        $app->db->query("UPDATE devices SET last_seen_at=UTC_TIMESTAMP(),activity_state='active',capabilities=? WHERE id=?",[json_encode(['get_settings']),$id]);
+        $inspect->observe($alpha,$id,[]);
+        $app->db->query("UPDATE commands SET status='failed',created_at=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 10 MINUTE),finished_at=UTC_TIMESTAMP() WHERE device_id=?",[$id]);
+        same('unavailable',$inspect->observe($alpha,$id,[])['sections']['get_settings']['state']);
+        same(1,(int)$app->db->query('SELECT COUNT(*) FROM commands WHERE device_id=?',[$id])->fetchColumn());
+        $app->db->query("UPDATE commands SET finished_at=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 6 MINUTE) WHERE device_id=?",[$id]);
+        same('syncing',$inspect->observe($alpha,$id,[])['sections']['get_settings']['state']);
+        same(2,(int)$app->db->query('SELECT COUNT(*) FROM commands WHERE device_id=?',[$id])->fetchColumn());
     };
     $tests['inspection respects tenant isolation offline state and read allowlist']=function()use($app,$inspect,$alpha,$beta,$tenantA,$enrolled):void {
         [$d]=$enrolled($alpha,$tenantA['id']);$id=$d['id'];

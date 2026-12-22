@@ -29,6 +29,12 @@ final class DeviceInspection
             if($section==='support')$reads[]='get_support_bundle';
             if(!in_array('get_category_layout',$device['capabilities'],true))$reads[3]='get_categories';
             $first=$priority[$section];if($first==='get_category_layout')$first=$reads[3];
+            $wanted=match($section){
+                'overview'=>['get_settings','get_diagnostics'],
+                'playback'=>['get_settings','get_preferences'],
+                'support'=>['get_diagnostics','get_support_bundle'],
+                default=>[$first],
+            };
             $reads=array_values(array_unique(array_merge([$first],$reads)));
             $active=(int)$this->db->query("SELECT COUNT(*) FROM commands WHERE device_id=? AND status IN ('pending','delivered','running')",[$id])->fetchColumn();
             $sections=[];
@@ -38,23 +44,33 @@ final class DeviceInspection
                 $args=array_merge([$id,$kind],$target?[$target['profile_ref'],$target['source_ref']]:[]);
                 $pending=$this->db->one("SELECT id,status FROM commands WHERE device_id=? AND kind=? $scopeSql AND status IN ('pending','delivered','running') ORDER BY created_at DESC LIMIT 1",$args);
                 $latest=$this->db->one("SELECT id,finished_at,TIMESTAMPDIFF(SECOND,finished_at,UTC_TIMESTAMP()) AS age FROM commands WHERE device_id=? AND kind=? $scopeSql AND status='succeeded' ORDER BY finished_at DESC,id DESC LIMIT 1",$args);
-                $last=$this->db->one("SELECT status,TIMESTAMPDIFF(SECOND,created_at,UTC_TIMESTAMP()) AS age FROM commands WHERE device_id=? AND kind=? $scopeSql ORDER BY created_at DESC,id DESC LIMIT 1",$args);
+                $last=$this->db->one("SELECT status,TIMESTAMPDIFF(SECOND,COALESCE(finished_at,created_at),UTC_TIMESTAMP()) AS age FROM commands WHERE device_id=? AND kind=? $scopeSql ORDER BY created_at DESC,id DESC LIMIT 1",$args);
                 $supported=in_array($kind,$device['capabilities'],true);
-                $ttl=in_array($kind,['get_category_layout','get_categories'],true)?90:30;
-                // Mutations invalidate older reads so an explicit save is read back promptly.
-                $mutation=$this->db->one("SELECT id FROM commands WHERE device_id=? AND status='succeeded' AND kind IN ('set_settings','set_live_buffer','apply_preferences','apply_sources','apply_category_layout','set_categories') AND finished_at>COALESCE(?, '1970-01-01') LIMIT 1",[$id,$latest['finished_at']??null]);
+                $ttl=in_array($kind,['get_diagnostics','get_support_bundle'],true)?300:900;
+                // Only a relevant mutation invalidates a snapshot. Reading a different
+                // tab must not fan out into another full-device inspection.
+                $invalidates=match($kind){
+                    'get_settings'=>['set_settings','set_live_buffer','apply_sources','restore_favourites'],
+                    'get_preferences'=>['apply_preferences'],
+                    'get_sources'=>['apply_sources'],
+                    'get_category_layout','get_categories'=>['apply_sources','refresh_playlist','apply_category_layout','set_categories'],
+                    default=>['refresh_playlist','reload_epg','clear_cache'],
+                };
+                $placeholders=implode(',',array_fill(0,count($invalidates),'?'));
+                $mutation=$this->db->one("SELECT id FROM commands WHERE device_id=? AND status='succeeded' AND kind IN ($placeholders) AND finished_at>COALESCE(?, '1970-01-01') LIMIT 1",array_merge([$id],$invalidates,[$latest['finished_at']??null]));
                 $fresh=$latest&&(int)$latest['age']<$ttl&&!$mutation;
-                $backoff=$last&&in_array($last['status'],['failed','expired','cancelled'],true)&&(int)$last['age']<120;
-                if($allowed&&$online&&$supported&&!$fresh&&!$pending&&!$backoff&&$active<2){
+                $backoff=$last&&in_array($last['status'],['failed','expired','cancelled'],true)&&(int)$last['age']<300;
+                $needed=in_array($kind,$wanted,true);
+                if($needed&&$allowed&&$online&&$supported&&!$fresh&&!$pending&&!$backoff&&$active<1){
                     $pending=$this->commands->enqueue($actor,$id,['kind'=>$kind,'payload'=>$target,'expires_seconds'=>60],'inspect-'.Database::id());
                     $active++;
                 }
-                $status=!$supported?'unsupported':(!$allowed?'restricted':(!$online?'offline':($pending?'syncing':($fresh?'current':($backoff?'unavailable':'waiting')))));
+                $status=!$supported?'unsupported':(!$allowed?'restricted':(!$online?'offline':($pending?'syncing':($fresh?'current':($backoff?'unavailable':(!$needed?($latest?'saved':'on_demand'):'waiting'))))));
                 $sections[$kind]=['state'=>$status,'updated_at'=>$latest['finished_at']??null,'snapshot_id'=>$latest['id']??null,'request_id'=>$pending['id']??null,'scope'=>(object)$target];
             }
             // Results are fetched through the existing scoped/masked snapshot endpoints.
             $lastChange=$this->db->one("SELECT id,finished_at FROM commands WHERE device_id=? AND status='succeeded' ORDER BY finished_at DESC,id DESC LIMIT 1",[$id]);
-            return ['device'=>$device,'sections'=>$sections,'revision'=>$lastChange['id']??null,'retry_after'=>5,'server_time'=>gmdate('Y-m-d H:i:s')];
+            return ['device'=>$device,'sections'=>$sections,'revision'=>$lastChange['id']??null,'retry_after'=>$active?5:15,'server_time'=>gmdate('Y-m-d H:i:s')];
         });
     }
 }

@@ -103,7 +103,9 @@ require __DIR__ . '/http.php';
 require __DIR__ . '/live-connection.php';
 liveConnectionCases($tests,$app,$config);
 require __DIR__.'/device-inspection.php';
-deviceInspectionCases($tests,$app,$owner,$alpha,$beta,$tenantA,$enrolled);
+$inspectionTests=[];
+deviceInspectionCases($inspectionTests,$app,$owner,$alpha,$beta,$tenantA,$enrolled);
+$tests+=$inspectionTests;
 $http = new HttpFixture($fixture, $settings);
 httpCases($http, $tests, $password, $app, $owner, $alpha, $beta, $tenantA, $tenantB, $makeDevice);
 require __DIR__ . '/operations.php';
@@ -181,6 +183,7 @@ renewalStagingCases($tests,$app,$config,$owner,$alpha,$beta,$tenantA,$tenantB);
 require __DIR__.'/card-gateways.php';
 cardGatewayCases($tests,$app,$config,$owner,$alpha,$beta,$tenantA);
 if(getenv('CONTROL_TEST_GROUP')==='recovery')$tests=$recoveryTests;
+if(getenv('CONTROL_TEST_GROUP')==='inspection')$tests=$inspectionTests;
 $passed=0; $failures=[]; $started=microtime(true);
 try {
     foreach($tests as $label=>$test) {
