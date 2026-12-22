@@ -3319,7 +3319,7 @@ private fun TvHomeRowsLayer(
                         listState.scrollToItem(index = targetIndex, scrollOffset = 0)
                     }
                 } else {
-                    listState.animateScrollToItem(index = targetIndex, scrollOffset = 0)
+                    listState.scrollToItem(index = targetIndex, scrollOffset = 0)
                 }
             }
             lastAppliedTargetIndex = targetIndex
@@ -3781,7 +3781,7 @@ private fun ContentRow(
                     rowState.scrollToItem(index = scrollTargetIndex, scrollOffset = extraOffset)
                 }
             } else {
-                rowState.animateScrollToItem(index = scrollTargetIndex, scrollOffset = extraOffset)
+                rowState.scrollToItem(index = scrollTargetIndex, scrollOffset = extraOffset)
             }
         } else {
             rowState.scrollToItem(index = scrollTargetIndex, scrollOffset = extraOffset)
