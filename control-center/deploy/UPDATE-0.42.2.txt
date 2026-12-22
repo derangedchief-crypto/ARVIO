@@ -1,0 +1,11 @@
+Control Center 0.42.2 — recovery candidate selection
+
+Recovery review now excludes devices with known conflicting recovery hints.
+When no compatible active record exists, owner Allow opens the explicit
+restore-and-reconnect form if compatible removed records are available.
+The form identifies the requesting device and still requires selection and
+confirmation; unknown hints do not establish physical device identity.
+
+Use deploy/install-recovery-0421.py from this update. It supports upgrading
+0.42.0 and 0.42.1, preserves independently deployed UI changes, and installs
+the active recovery bundle at a new 0.42.2 URL. No migration or APK is needed.

@@ -827,9 +827,11 @@ async function recoveryHolds(epoch) {
       if(!confirm('Reject this installation request? Existing devices and their saved data remain unchanged.'))return;
       await api('/api/recovery-holds/'+request.id,{action,expected_revision:p.expected_revision,confirm:true});await load();return;
     }
-    const restoring=action==='restore_allow';
-    const choices=p.devices.filter(d=>d.policy===(restoring?'removed':'active'));
-    if(!choices.length){toast(restoring?'No removed device exists for this account and app.':'No active existing device is available. Owners can use Restore removed device for a previously removed installation.');return;}
+    let restoring=action==='restore_allow';
+    const eligible=p.devices.filter(d=>d.hint_conflicts!==true);
+    if(!restoring&&state.user.role==='owner'&&!eligible.some(d=>d.policy==='active')&&eligible.some(d=>d.policy==='removed'))restoring=true;
+    const choices=eligible.filter(d=>d.policy===(restoring?'removed':'active'));
+    if(!choices.length){toast(restoring?'No removed record with a compatible recovery hint exists for this account and app.':'No eligible active device exists. Known conflicting devices cannot be used; ask the owner to review removed records.');return;}
     // Count all matches, including restricted records: filtering first must not
     // turn an ambiguous identity into an apparently unique recommendation.
     const matches=p.devices.filter(d=>d.hint_matches===true);
@@ -839,10 +841,11 @@ async function recoveryHolds(epoch) {
       {key:'confirmation',label:'Confirm this is the same physical device',options:[['','Choose…'],['yes',restoring?'Restore and reconnect the selected removed device':'Reconnect the selected existing device']]}
     ],async values=>{
       if(!values.device_id||values.confirmation!=='yes')throw new Error('Select and confirm the existing device.');
-      await api('/api/recovery-holds/'+request.id,{action,device_id:values.device_id,expected_revision:p.expected_revision,confirm:true});
+      await api('/api/recovery-holds/'+request.id,{action:restoring?'restore_allow':action,device_id:values.device_id,expected_revision:p.expected_revision,confirm:true});
       toast('Allowed. Keep the app open and retry connection. Completion requires a fresh signed check-in.');await load();
     },restoring?'Restore and allow':'Allow reconnection');
     $('modal-form').prepend(el('p',recommended?'Matching device selected automatically: '+recommended.label+'. Its recovery hint matches within this account and app. Confirm below to reconnect the existing record.':'No unique verified match. Select the actual existing device; matching names or models alone are not enough.','notice'));
+    $('modal-form').prepend(el('p',`Requesting device: ${p.model||request.model||'Unknown model'} · ${p.installation_id||request.installation_id}`,'notice'));
   }
   async function load(page=1,restrictedPage=1){
     const data=await api('/api/recovery-holds?page='+page+'&restricted_page='+restrictedPage);if(epoch!==state.epoch)return;
