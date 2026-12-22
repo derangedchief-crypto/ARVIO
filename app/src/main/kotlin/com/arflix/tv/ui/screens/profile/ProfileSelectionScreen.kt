@@ -490,7 +490,7 @@ fun ProfileSelectionScreen(
         if (uiState.showPinDialog) {
             if (uiState.pinDialogMode == "verify") {
                 PinEntryDialog(
-                    title = stringResource(R.string.enter_pin_to_unlock),
+                    title = uiState.pendingProfileForPin?.name ?: stringResource(R.string.enter_pin_to_unlock),
                     onPinConfirmed = { pin ->
                         val pending = uiState.pendingProfileForPin
                         if (pending != null && PinUtil.verifyPin(pin, pending.pin)) {
@@ -516,7 +516,7 @@ fun ProfileSelectionScreen(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun ProfileAvatar(
+internal fun ProfileAvatar(
     profile: Profile,
     isManageMode: Boolean,
     isActiveProfile: Boolean = false,
@@ -657,7 +657,7 @@ private fun AddProfileButton(
         if (isTouchDevice) {
             Box(
                 modifier = Modifier
-                    .size(avatarSize)
+                    .size(avatarSize, avatarSize * 1.28f)
                     .scale(scale)
                     .clip(RoundedCornerShape(8.dp))
                     .background(Color.White.copy(alpha = 0.1f))
@@ -668,7 +668,7 @@ private fun AddProfileButton(
             Surface(
                 onClick = onClick,
                 modifier = Modifier
-                    .size(avatarSize)
+                    .size(avatarSize, avatarSize * 1.28f)
                     .scale(scale)
                     .onFocusChanged { isFocused = if (it.isFocused) 1 else 0 },
                 shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(8.dp)),
@@ -688,8 +688,6 @@ private fun AddProfileButton(
                 )
             ) { addContent() }
         }
-
-        Spacer(modifier = Modifier.height(12.dp))
 
         Text(
             text = stringResource(R.string.add_profile),

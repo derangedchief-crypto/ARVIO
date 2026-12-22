@@ -62,16 +62,16 @@ val PinkDark = ArcticGray
 val PinkGlow = Color(0x33FFFFFF)
 
 // Gradient combinations (minimal)
-val GradientStart = Color(0xFF08090A)
-val GradientMiddle = Color(0xFF08090A)
-val GradientEnd = Color(0xFF08090A)
+val GradientStart = Color(0xFF08090E)
+val GradientMiddle = Color(0xFF08090E)
+val GradientEnd = Color(0xFF08090E)
 
 // ============================================
 // BACKGROUND COLORS (App Background)
 // ============================================
-val BackgroundDark = Color(0xFF08090A)        // #08090A
-val BackgroundCard = Color(0xFF0D0D0D)        // Slightly elevated
-val BackgroundElevated = Color(0xFF1A1A1A)    // Elevated surfaces
+val BackgroundDark = Color(0xFF08090E)        // #08090A
+val BackgroundCard = Color(0xFF12141B)        // Slightly elevated
+val BackgroundElevated = Color(0xFF1C1E28)    // Elevated surfaces
 val BackgroundOverlay = BackgroundDark.copy(alpha = 0.90f)
 val BackgroundGlass = BackgroundDark.copy(alpha = 0.60f)
 
@@ -85,7 +85,7 @@ val BackgroundGradientEnd = BackgroundDark
 // SURFACE COLORS
 // ============================================
 val SurfaceDark = BackgroundDark
-val SurfaceVariant = Color(0xFF0D0D0D)
+val SurfaceVariant = Color(0xFF12141B)
 val SurfaceGlass = Color(0x4D000000)
 
 // ============================================

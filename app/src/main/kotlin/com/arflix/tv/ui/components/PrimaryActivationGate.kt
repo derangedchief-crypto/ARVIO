@@ -79,8 +79,10 @@ internal fun RenewalCheckoutScreen(repository:RenewalCheckoutRepository,onRenewe
 @Composable
 internal fun RenewalAccountNotice(checkout:RenewalCheckoutState,showQr:Boolean,onShowQr:()->Unit,onRefresh:()->Unit,onCancel:(()->Unit)?=null,onCountry:((String?)->Unit)?=null){
     BackHandler{}
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),contentAlignment=Alignment.Center){
+    Box(Modifier.fillMaxSize().background(HubSurface),contentAlignment=Alignment.Center){
+        HubWaves()
         Column(Modifier.widthIn(max=700.dp).verticalScroll(rememberScrollState()).padding(32.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(16.dp)){
+            HubNoticeLogo()
             Text(if(checkout.needsCountry)"Confirm your payment country" else if(checkout.url!=null)"Your subscription has expired" else "Your account is expired or inactive",style=MaterialTheme.typography.headlineMedium,textAlign=TextAlign.Center)
             Text(if(checkout.needsCountry)"Choose where you are paying from. Your provider's available payment gateways will be checked before a QR is issued. The payment provider verifies eligibility at checkout." else if(checkout.url!=null)"Renew your current package securely using your phone." else "Please contact your provider to renew or reactivate your account.",textAlign=TextAlign.Center)
             if(checkout.needsCountry&&onCountry!=null){
@@ -107,8 +109,10 @@ internal fun RenewalAccountNotice(checkout:RenewalCheckoutState,showQr:Boolean,o
 @Composable
 private fun AccountRecoveryNotice(){
     BackHandler{}
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),contentAlignment=Alignment.Center){
-        Column(Modifier.widthIn(max=680.dp).padding(32.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(20.dp)){
+    Box(Modifier.fillMaxSize().background(HubSurface),contentAlignment=Alignment.Center){
+        HubWaves()
+        Column(Modifier.widthIn(max=680.dp).verticalScroll(rememberScrollState()).padding(32.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(20.dp)){
+            HubNoticeLogo()
             Text("Unable to restore account access",style=MaterialTheme.typography.headlineMedium,textAlign=TextAlign.Center)
             Text("Your saved account could not be safely restored. We’ll check again automatically. If this continues, please contact your provider.",style=MaterialTheme.typography.bodyLarge,textAlign=TextAlign.Center)
             Text("Do not uninstall the app or clear its data.",style=MaterialTheme.typography.bodyMedium,textAlign=TextAlign.Center)
@@ -119,8 +123,10 @@ private fun AccountRecoveryNotice(){
 @Composable
 private fun AccountAccessNotice(inactive:Boolean){
     BackHandler{}
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),contentAlignment=Alignment.Center){
+    Box(Modifier.fillMaxSize().background(HubSurface),contentAlignment=Alignment.Center){
+        HubWaves()
         Column(Modifier.widthIn(max=680.dp).verticalScroll(rememberScrollState()).padding(32.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(20.dp)){
+            HubNoticeLogo()
             Text(if(inactive)"Your account is expired or inactive" else "Unable to verify your account",style=MaterialTheme.typography.headlineMedium,textAlign=TextAlign.Center)
             Text(if(inactive)"Please contact your provider to renew or reactivate your account." else "We can’t verify your account right now. Please check your internet connection.",style=MaterialTheme.typography.bodyLarge,textAlign=TextAlign.Center)
             Text(if(inactive)"Access will return automatically once your account is active." else "We’ll check again automatically.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,textAlign=TextAlign.Center)

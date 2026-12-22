@@ -203,7 +203,7 @@ fun AppBottomBar(
                             .background(
                                 when {
                                     isFocused -> Color.White.copy(alpha = 0.18f)
-                                    isSelected -> Color.White.copy(alpha = 0.12f)
+                                    isSelected -> HubRed
                                     else -> Color.Transparent
                                 }
                             )
@@ -227,9 +227,9 @@ fun AppBottomBar(
                     if (isSelected) {
                         Box(
                             modifier = Modifier
-                                .size(spec.indicatorSizeDp.dp)
+                                .size(24.dp, spec.indicatorSizeDp.dp)
                                 .clip(CircleShape)
-                                .background(if (isFocused) Color.White else TextPrimary)
+                                .background(if (isFocused) Color.White else HubRed)
                         )
                     } else {
                         Spacer(modifier = Modifier.size(spec.indicatorSizeDp.dp))

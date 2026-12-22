@@ -163,6 +163,7 @@ fun AppUpdateModal(
                         }
                     }
             ) {
+                HubNoticeLogo()
                 androidx.compose.material3.Text(
                     text = stringResource(R.string.app_update),
                     style = ArflixTypography.sectionTitle,
@@ -302,7 +303,7 @@ private fun UpdateActionButton(
         !enabled -> Color.White.copy(alpha = 0.06f)
         highlighted && isFocused -> Pink
         isFocused -> Color.White.copy(alpha = 0.16f)
-        highlighted -> Pink.copy(alpha = 0.18f)
+        highlighted -> HubRed
         else -> Color.White.copy(alpha = 0.08f)
     }
     val textColor = when {

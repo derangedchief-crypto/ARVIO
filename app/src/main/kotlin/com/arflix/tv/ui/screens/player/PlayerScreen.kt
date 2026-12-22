@@ -2,6 +2,9 @@
 
 package com.arflix.tv.ui.screens.player
 
+import com.arflix.tv.ui.components.HubPanel
+import com.arflix.tv.ui.components.HubSurface
+import com.arflix.tv.ui.components.HubRed
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
@@ -3471,6 +3474,12 @@ fun PlayerScreen(
                         modifier = Modifier.weight(1f, fill = false)
                     )
 
+                    if (!isTouchDevice && com.arflix.tv.branding.AppBrand.id.isBlank()) {
+                        androidx.compose.foundation.Image(
+                            androidx.compose.ui.res.painterResource(com.arflix.tv.R.drawable.hub_round),
+                            null, Modifier.size(42.dp)
+                        )
+                    }
                     // Right side - Cast button (mobile) + Ends At + Clock
                     Column(horizontalAlignment = Alignment.End) {
                         val currentTime = remember { mutableStateOf("") }
@@ -3719,7 +3728,7 @@ fun PlayerScreen(
                         // Play/Pause - center, largest
                         PlayerIconButton(icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = if (isPlaying) stringResource(R.string.player_cd_pause) else stringResource(R.string.play),
-                            focusRequester = playButtonFocusRequester, size = bigBtn, iconSize = bigIcon,
+                            primary = true, focusRequester = playButtonFocusRequester, size = bigBtn, iconSize = bigIcon,
                             onFocusChanged = { if (it) focusedButton = 0 },
                             onClick = {
                                 if (isCasting) {
@@ -4206,7 +4215,7 @@ fun PlayerScreen(
                 Column(
                     modifier = Modifier
                         .width(480.dp)
-                        .background(Color(0xFF1A1A1A), RoundedCornerShape(16.dp))
+                        .background(HubPanel, RoundedCornerShape(16.dp))
                         .border(1.dp, accentColor.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
                         .padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -4288,6 +4297,7 @@ private fun PlayerIconButton(
     focusRequester: FocusRequester,
     size: Dp = 32.dp,
     iconSize: Dp = 22.dp,
+    primary: Boolean = false,
     onFocusChanged: (Boolean) -> Unit,
     onClick: () -> Unit,
     onLeftKey: () -> Unit = {},
@@ -4320,7 +4330,11 @@ private fun PlayerIconButton(
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClick() }
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .background(
-                color = if (focused) btnAccent else Color.Transparent,
+                color = when {
+                    focused -> Color.White
+                    primary -> btnAccent
+                    else -> Color.Black.copy(alpha = .38f)
+                },
                 shape = CircleShape
             ),
         contentAlignment = Alignment.Center
@@ -4328,8 +4342,8 @@ private fun PlayerIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (!focused) Color.White.copy(alpha = 0.8f)
-                else if (btnAccent == com.arflix.tv.ui.components.HubRed) Color.White else Color.Black,
+            tint = if (focused || (primary && btnAccent.red + btnAccent.green + btnAccent.blue > 2f))
+                Color.Black else Color.White,
             modifier = Modifier.size(iconSize)
         )
     }
@@ -4820,10 +4834,10 @@ private fun SubtitleMenu(
         ) {
             Column(
                 modifier = Modifier
-                    .width(480.dp)
-                    .padding(end = 32.dp)
+                    .width(440.dp)
+                    .padding(end = 16.dp)
                     .background(
-                        Color.Black.copy(alpha = 0.85f),
+                        HubSurface,
                         RoundedCornerShape(16.dp)
                     )
                     .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
@@ -5080,7 +5094,7 @@ private fun SubtitleMenu(
                     .fillMaxHeight(0.70f)
                     .align(Alignment.BottomCenter)
                     .background(
-                        Color(0xFF1A1A1A),
+                        HubPanel,
                         RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
                     )
                     .clickable(
@@ -5440,7 +5454,7 @@ private fun TrackMenuItem(
             Icon(
                 imageVector = Icons.Default.Check,
                 contentDescription = stringResource(R.string.selected),
-                tint = if (isFocused) Color.Black else Color.White,
+                tint = if (isFocused) Color.Black else HubRed,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -6310,7 +6324,7 @@ private fun PlayerSubtitleSettingsPanel(
     Column(
         modifier = Modifier
             .width(280.dp)
-            .background(Color.Black.copy(alpha = 0.92f), RoundedCornerShape(16.dp))
+            .background(HubSurface, RoundedCornerShape(16.dp))
             .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)

@@ -198,7 +198,7 @@ fun TextInputModal(
             Column(
                 modifier = Modifier
                     .width(500.dp)
-                    .background(Color(0xFF1A1A1A), RoundedCornerShape(20.dp))
+                    .background(HubPanel, RoundedCornerShape(16.dp))
                     .padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -335,7 +335,7 @@ private fun ActionButton(
             .background(
                 when {
                     isFocused -> if (isPrimary) Pink else Color.White
-                    isPrimary -> Pink.copy(alpha = 0.3f)
+                    isPrimary -> HubRed
                     else -> Color.White.copy(alpha = 0.1f)
                 },
                 RoundedCornerShape(8.dp)

@@ -403,10 +403,11 @@ fun StreamSelector(
                                 .coerceIn(0f, 0.95f)
                         )
                     } else {
-                        Color.Black
+                        HubSurface
                     }
                 )
         ) {
+            HubHeaderArt()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -759,7 +760,7 @@ private fun OledSourceSelectorTv(
             .fillMaxSize()
             .padding(start = 30.dp, top = 26.dp, end = 30.dp, bottom = 24.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(Color.White.copy(alpha = 0.032f), RoundedCornerShape(24.dp))
+            .background(HubSurface.copy(alpha = .74f), RoundedCornerShape(18.dp))
     ) {
         Row(
             modifier = Modifier
@@ -777,6 +778,7 @@ private fun OledSourceSelectorTv(
                 verticalAlignment = Alignment.Top
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    HubNoticeLogo()
                     Text(
                         text = stringResource(R.string.sources),
                         style = ArflixTypography.body.copy(
@@ -1946,8 +1948,8 @@ private fun OledSourceRow(
             .clip(RoundedCornerShape(15.dp))
             .background(
                 when {
-                    isFocused -> Color.White.copy(alpha = 0.11f)
-                    isSelected -> Color.White.copy(alpha = 0.07f)
+                    isFocused -> HubPanel
+                    isSelected -> HubRed.copy(alpha = .28f)
                     else -> Color.White.copy(alpha = 0.028f)
                 },
                 RoundedCornerShape(15.dp)

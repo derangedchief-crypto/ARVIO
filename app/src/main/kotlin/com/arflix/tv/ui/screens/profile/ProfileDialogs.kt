@@ -1,5 +1,8 @@
 package com.arflix.tv.ui.screens.profile
 
+import com.arflix.tv.ui.components.HubPanel
+import com.arflix.tv.ui.components.HubSurface
+import com.arflix.tv.ui.components.HubRed
 import android.net.Uri
 import android.text.InputType
 import android.view.KeyEvent
@@ -275,6 +278,7 @@ private fun ProfileDialogContent(
                 .background(Color.Black.copy(alpha = 0.90f)),
             contentAlignment = Alignment.Center
         ) {
+            com.arflix.tv.ui.components.HubWaves()
             if (useMobileLayout) {
                 Column(
                     modifier = Modifier
@@ -284,14 +288,14 @@ private fun ProfileDialogContent(
                         .fillMaxWidth()
                         .heightIn(max = (configuration.screenHeightDp - 24).dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF141414))
+                        .background(HubPanel)
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
                         text = title,
-                        fontSize = 19.sp,
+                        fontSize = 24.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
                     )
@@ -324,7 +328,7 @@ private fun ProfileDialogContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF222222))
+                            .background(HubSurface)
                             .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
                             .clickable {
                                 editTextRef?.let { et ->
@@ -528,7 +532,7 @@ private fun ProfileDialogContent(
                     modifier = Modifier
                         .padding(horizontal = 48.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF141414))
+                        .background(HubPanel)
                         .padding(start = 28.dp, top = 28.dp, bottom = 28.dp, end = 12.dp),
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(28.dp)
@@ -575,7 +579,7 @@ private fun ProfileDialogContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF222222))
+                                .background(HubSurface)
                                 .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
                                 .clickable {
                                     editTextRef?.let { et ->
@@ -825,7 +829,7 @@ private fun ProfileAvatarPreview(
             modifier = Modifier
                 .size(size)
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF222222))
+                .background(HubSurface)
         )
         return
     }
@@ -908,7 +912,7 @@ private fun AvatarGridItem(
     )
 
     val (c1, c2) = if (isNone) {
-        Color(0xFF2A2A2A) to Color(0xFF333333)
+        HubPanel to Color(0xFF333333)
     } else {
         AvatarRegistry.gradientColors(avatarId)
     }
@@ -1022,12 +1026,12 @@ private fun DialogButton(
 
     val containerColor = when {
         isDestructive -> Color(0xFFDC2626)
-        isPrimary -> Color(0xFFE50914)
+        isPrimary -> HubRed
         else -> Color.Transparent
     }
     val focusedContainerColor = when {
         isDestructive -> Color(0xFFEF4444)
-        isPrimary -> Color(0xFFFF1A1A)
+        isPrimary -> HubRed
         else -> Color.White.copy(alpha = 0.1f)
     }
 

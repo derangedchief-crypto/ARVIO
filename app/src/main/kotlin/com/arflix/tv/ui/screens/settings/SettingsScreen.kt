@@ -1,5 +1,8 @@
 package com.arflix.tv.ui.screens.settings
 
+import com.arflix.tv.ui.components.HubSurface
+import com.arflix.tv.ui.components.HubRed
+import com.arflix.tv.ui.components.HubHeaderArt
 import androidx.activity.compose.BackHandler
 import com.arflix.tv.ui.motion.*
 import androidx.compose.animation.AnimatedVisibility
@@ -318,7 +321,7 @@ internal fun firstIptvGroupIndex(playlistId: String, orderedGroups: List<String>
  * the customer-facing Settings screen, so strip it here and show the plain
  * version number regardless of which build type produced this APK.
  */
-private fun displayVersionName(): String = BuildConfig.VERSION_NAME.substringBefore("-")
+private fun displayVersionName(): String = BuildConfig.VERSION_NAME
 
 private fun openExternalUrl(context: Context, url: String) {
     runCatching {
@@ -1428,6 +1431,7 @@ fun SettingsScreen(
                 onDisconnectTrakt = { showTraktDisconnectConfirm = true }
             )
         } else {
+            HubHeaderArt()
             AppTopBar(
                 selectedItem = SidebarItem.SETTINGS,
                 isFocused = activeZone == Zone.SIDEBAR,
@@ -1447,7 +1451,7 @@ fun SettingsScreen(
                         .width(204.dp)
                         .fillMaxSize()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF050505))
+                        .background(HubSurface.copy(alpha = .82f))
                         .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(16.dp))
                         .padding(vertical = 18.dp, horizontal = 10.dp)
                 ) {
@@ -3976,6 +3980,7 @@ private fun MobileSettingsLayout(
             .fillMaxSize()
             .background(appBackgroundDark())
     ) {
+        HubHeaderArt()
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -5255,7 +5260,7 @@ private fun SettingsSectionItem(
     onClick: () -> Unit = {}
 ) {
     val bgColor = when {
-        isFocused -> com.arflix.tv.ui.components.HubRed.copy(alpha = 0.28f)
+        isFocused -> HubRed
         isSelected -> Color.White.copy(alpha = 0.1f)
         else -> Color.Transparent
     }
@@ -5283,7 +5288,7 @@ private fun SettingsSectionItem(
             modifier = Modifier
                 .size(28.dp)
                 .background(
-                    if (isSelected || isFocused) accentColor.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f),
+                    if (isSelected && !isFocused) HubRed else if (isFocused) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f),
                     RoundedCornerShape(9.dp)
                 ),
             contentAlignment = Alignment.Center
@@ -5395,7 +5400,7 @@ private fun TvSettingsInsightPanel(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xFF050505))
+            .background(HubSurface.copy(alpha = .82f))
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
             .padding(22.dp)
     ) {

@@ -39,10 +39,12 @@ fun RequiredUpdateGate(
     val update = state.update
     val downloading = status is UpdateStatus.Downloading && status.update.tag == update?.tag
     val installing = status is UpdateStatus.Installing
-    Box(Modifier.fillMaxSize().background(Color(0xFF090D15)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(HubSurface), contentAlignment = Alignment.Center) {
+        HubWaves()
         Column(Modifier.widthIn(max = 620.dp).verticalScroll(rememberScrollState()).padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            HubNoticeLogo()
             Text(if (update == null) "Checking for updates" else "Update required",
                 color = Color.White, fontSize = 28.sp, textAlign = TextAlign.Center)
             if (update == null) {

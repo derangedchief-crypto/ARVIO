@@ -1,5 +1,6 @@
 package com.arflix.tv.ui.screens.details
 
+import com.arflix.tv.ui.components.HubRed
 import androidx.activity.compose.BackHandler
 import android.content.Context
 import android.graphics.Bitmap
@@ -2073,7 +2074,7 @@ private fun DetailsContent(
 
         // Hero metadata positioned above the content rows
         val heroStartPadding = 36.dp
-        val heroEndPadding = 400.dp
+        val heroEndPadding = (LocalConfiguration.current.screenWidthDp * .4f).dp
         val configuration = LocalConfiguration.current
         val hasPosterDetailRails = usePosterCards && (collectionItems.isNotEmpty() || similar.isNotEmpty())
         // Poster details rails need extra vertical room for two title lines,
@@ -2130,7 +2131,7 @@ private fun DetailsContent(
                                 Text(
                                     text = item.title,
                                     style = ArflixTypography.heroTitle.copy(
-                                        fontSize = 24.sp,
+                                        fontSize = 34.sp, lineHeight = 36.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = Color.White,
@@ -2339,7 +2340,7 @@ private fun DetailsContent(
                 .padding(
                     bottom = buttonsBottomPadding,
                     start = heroStartPadding,
-                    end = heroEndPadding
+                    end = 28.dp
                 )
         ) {
             val buttonWatched = if (item.mediaType == MediaType.TV) {
@@ -3742,7 +3743,7 @@ private fun MobileActionButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(percent = 50)
+    val shape = RoundedCornerShape(10.dp)
     val targetBgColor = when {
         isPrimary -> com.arflix.tv.ui.components.HubRed
         isOutlined -> Color.Transparent
@@ -3867,11 +3868,12 @@ private fun PremiumActionButton(
         letterSpacing = 0.3.sp
     )
     val iconSize = if (isIconOnly) 20.dp else 16.dp
-    val expandedPadding = 12.dp
-    val collapsedPadding = 0.dp
+    val expandedPadding = 10.dp
+    val collapsedPadding = 8.dp
     val labelSpacing = 8.dp
-    val labelExtraWidth = 12.dp
-    val showLabel = (isFocused || isPrimary) && text.isNotBlank()
+    val labelExtraWidth = 4.dp
+    val showLabel = text.isNotBlank() && (isFocused || isPrimary ||
+        (LocalConfiguration.current.screenWidthDp >= 940 && text.length <= 12))
 
     val labelWidthPx = remember(text, density) {
         if (text.isBlank()) 0 else {
@@ -3918,8 +3920,8 @@ private fun PremiumActionButton(
     // Animated background color - button fills with accent when focused
     val backgroundColor by animateColorAsState(
         targetValue = when {
-            isFocused && isPrimary -> accent
-            isFocused -> accent
+            isFocused -> Color.White
+            isPrimary -> accent
             else -> Color.White.copy(alpha = 0.12f)
         },
         animationSpec = tween(150),
@@ -3929,7 +3931,7 @@ private fun PremiumActionButton(
     // Animated text/icon color - white on accent bg when focused, white otherwise
     // Use dark text for light accent colors (White, Yellow) to ensure contrast
     val contentColor by animateColorAsState(
-        targetValue = if (isFocused) {
+        targetValue = if (isFocused) Color.Black else if (isPrimary) {
             val l = 0.299f * accent.red + 0.587f * accent.green + 0.114f * accent.blue
             if (l > 0.5f) Color.Black else Color.White
         } else Color.White.copy(alpha = 0.9f),
@@ -3954,7 +3956,7 @@ private fun PremiumActionButton(
             }
             .width(animatedWidth)
             .background(
-                if (isFocused) backgroundColor else Color.Transparent,
+                backgroundColor,
                 shape
             )
             .then(
@@ -4302,7 +4304,7 @@ private fun SeasonButton(
     val shape = RoundedCornerShape(8.dp)
     val targetBackgroundColor = when {
         isFocused -> Color.White
-        isSelected -> Color.White.copy(alpha = 0.22f)
+        isSelected -> HubRed
         else -> Color.White.copy(alpha = 0.08f)
     }
     val targetTextColor = when {

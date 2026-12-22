@@ -161,7 +161,7 @@ private fun QuickActionTile(
 ) {
     val shape = RoundedCornerShape(12.dp)
     val background = if (isFocused) {
-        ArvioSkin.colors.surfaceRaised.copy(alpha = 0.9f)
+        HubRed
     } else {
         ArvioSkin.colors.surface.copy(alpha = 0.85f)
     }

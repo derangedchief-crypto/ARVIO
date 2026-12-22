@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -100,8 +101,11 @@ fun AppTopBar(
     clockFormat: String = "24h",
     syncStatus: com.arflix.tv.data.repository.CloudSyncStatus = com.arflix.tv.data.repository.CloudSyncStatus.NOT_SIGNED_IN,
     hasUpdateBadge: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSelectIndex: ((Int) -> Unit)? = null
 ) {
+    fun target(index: Int) = if (onSelectIndex == null) Modifier
+        else Modifier.clickable { onSelectIndex(index) }
     // Always show the profile avatar when a profile exists — it's clickable
     // and opens the profile switcher. The name text was removed per the mockup
     // (avatar-only, no label).
@@ -139,6 +143,7 @@ fun AppTopBar(
             Spacer(Modifier.width(16.dp))
             if (showProfile && profile != null) {
                 TopBarProfileAvatar(
+                    modifier = target(0),
                     profile = profile,
                     isFocused = isFocused && focusedIndex == 0
                 )
@@ -158,6 +163,7 @@ fun AppTopBar(
                     NAV_ITEMS.forEachIndexed { index, item ->
                         val itemFocusIndex = if (hasProfile) index + 1 else index
                         TopBarNavChip(
+                            modifier = target(itemFocusIndex),
                             item = item,
                             isFocused = isFocused && focusedIndex == itemFocusIndex,
                             isSelected = selectedIndex == itemFocusIndex
@@ -173,6 +179,7 @@ fun AppTopBar(
             ) {
                 // Settings gear icon (no text label)
                 TopBarSettingsGear(
+                    modifier = target(settingsIndex),
                     isFocused = settingsFocused,
                     isSelected = settingsSelected,
                     hasBadge = hasUpdateBadge
@@ -192,6 +199,7 @@ fun AppTopBar(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun TopBarNavChip(
+    modifier: Modifier,
     item: SidebarItem,
     isFocused: Boolean,
     isSelected: Boolean
@@ -236,7 +244,7 @@ private fun TopBarNavChip(
     }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .drawBehind {
                 if (isSelected && !isFocused) {
                     drawLine(accent, androidx.compose.ui.geometry.Offset(10.dp.toPx(), size.height),
@@ -276,6 +284,7 @@ private fun TopBarNavChip(
  */
 @Composable
 private fun TopBarSettingsGear(
+    modifier: Modifier,
     isFocused: Boolean,
     isSelected: Boolean,
     hasBadge: Boolean = false
@@ -307,7 +316,7 @@ private fun TopBarSettingsGear(
     )
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(36.dp)
             .clip(CircleShape)
             .background(containerColor)
@@ -345,6 +354,7 @@ private fun TopBarSettingsGear(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun TopBarProfileAvatar(
+    modifier: Modifier,
     profile: Profile,
     isFocused: Boolean
 ) {
@@ -360,7 +370,7 @@ private fun TopBarProfileAvatar(
     )
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(40.dp)
             .clip(CircleShape)
             .background(containerColor)

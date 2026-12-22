@@ -93,9 +93,9 @@ data class ArvioSkinTokens(
             return ArvioSkinTokens(
                 colors = ArvioColorTokens(
                     background = Color(0xFF000000),
-                    surface = Color(0xFF0D0D0D),
-                    surfaceRaised = Color(0xFF1A1A1A),
-                    textPrimary = Color(0xFFEDEDED),
+                    surface = Color(0xFF12141B),
+                    surfaceRaised = Color(0xFF1C1E28),
+                    textPrimary = Color.White,
                     textMuted = Color(0xB3EDEDED),
                     accent = Color(0xFFEDEDED),
                     focusOutline = Color(0xFFFFFFFF),  // Glowing white focus

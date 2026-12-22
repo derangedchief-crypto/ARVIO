@@ -1,5 +1,6 @@
 package com.arflix.tv.ui.components
 
+import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -24,10 +25,12 @@ fun MaintenanceGate(state: MaintenanceState, content: @Composable () -> Unit) {
         return
     }
     BackHandler { /* Back cannot expose navigation or resume playback. */ }
-    Box(Modifier.fillMaxSize().background(Color(0xFF090D15)).focusable(), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 620.dp).padding(32.dp),
+    Box(Modifier.fillMaxSize().background(HubSurface).focusable(), contentAlignment = Alignment.Center) {
+        HubWaves()
+        Column(Modifier.widthIn(max = 620.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            HubNoticeLogo()
             Text(if (state.active) "Under maintenance" else com.arflix.tv.branding.AppBrand.text("Connecting to Extreme Hub"),
                 color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             if (state.active) {
@@ -35,7 +38,7 @@ fun MaintenanceGate(state: MaintenanceState, content: @Composable () -> Unit) {
                 Text(if (state.connectionFailed) "Waiting for a connection to check maintenance status."
                     else "You’re still signed in. This screen will close automatically when maintenance ends.",
                     color = Color(0xFF9AA8BC), fontSize = 14.sp, textAlign = TextAlign.Center)
-            } else CircularProgressIndicator(color = Color(0xFF86B8FF))
+            } else CircularProgressIndicator(color = HubRed)
         }
     }
 }

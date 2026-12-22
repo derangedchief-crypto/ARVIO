@@ -86,7 +86,7 @@ fun AudioTrackSelector(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.9f))
+                .background(Color.Black.copy(alpha = 0.45f))
                 .onKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown) {
                         when (event.key) {
@@ -112,14 +112,15 @@ fun AudioTrackSelector(
                         }
                     } else false
                 },
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.CenterEnd
         ) {
             Column(
                 modifier = Modifier
                     .width(420.dp)
-                    .background(Color(0xFF1A1A1A), RoundedCornerShape(16.dp))
+                    .background(HubSurface, RoundedCornerShape(16.dp))
                     .padding(24.dp)
             ) {
+                HubNoticeLogo()
                 // Header
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -198,7 +199,7 @@ private fun AudioTrackItem(
             .padding(vertical = 4.dp)
             .background(
                 when {
-                    isFocused -> Pink
+                    isFocused -> HubRed
                     isSelected -> Color.White.copy(alpha = 0.1f)
                     else -> Color.Transparent
                 },

@@ -145,13 +145,10 @@ import com.arflix.tv.ui.components.MediaCard as ArvioMediaCard
 import com.arflix.tv.ui.components.TrailerPlayer
 import com.arflix.tv.ui.components.CardLayoutMode
 import com.arflix.tv.ui.components.AppTopBar
-import com.arflix.tv.ui.components.AppTopBarContentTopInset
 import com.arflix.tv.data.model.SportsAddonCapabilities
-import com.arflix.tv.ui.components.SkeletonMobileHeroBanner
 import com.arflix.tv.ui.components.SkeletonPosterCard
 import com.arflix.tv.ui.components.SkeletonMediaCard
 import androidx.compose.material3.TextButton
-import com.arflix.tv.ui.components.MobileHeroBanner
 import com.arflix.tv.ui.components.ProfileAvatarVisual
 import com.arflix.tv.util.LocalDeviceType
 import com.arflix.tv.ui.components.MediaContextMenu
@@ -248,12 +245,13 @@ private val tvGenres = mapOf(
 )
 
 @Stable
-private class HomeFocusState(
+internal class HomeFocusState(
     initialRowIndex: Int = 0,
     initialItemIndex: Int = 0,
     initialSidebarIndex: Int = 1
 ) {
     var isSidebarFocused by mutableStateOf(false)
+    var heroFocus by mutableIntStateOf(-1)
     var shortcutIndex by mutableIntStateOf(-1)
     var showRowPicker by mutableStateOf(false)
     var sidebarFocusIndex by mutableIntStateOf(initialSidebarIndex)
@@ -340,7 +338,7 @@ private fun chooseContinueWatchingCategory(first: Category, second: Category): C
     }
 }
 
-private fun homeRowsHeight(screenHeight: Int) = (screenHeight * .38f).dp.coerceIn(253.dp, 362.dp)
+private fun homeRowsHeight(screenHeight: Int) = (screenHeight * .454f).dp.coerceIn(237.dp, 395.dp)
 
 private fun populatedHomeRows(categories: List<Category>) =
     categories.indices.filter { index -> categories[index].items.any { !it.isPlaceholder } }
@@ -353,7 +351,12 @@ private fun HomeShortcuts(
     if (rows.isEmpty()) return
     val list = rememberLazyListState()
     LaunchedEffect(focus, rows.size) {
-        if (focus >= 0) list.scrollToItem(focus.coerceAtMost(rows.size))
+        if (focus >= 0) {
+            val visible = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focus }
+            if (visible == null || visible.offset < 0 || visible.offset + visible.size > list.layoutInfo.viewportEndOffset) {
+                list.scrollToItem(focus.coerceAtMost(rows.size))
+            }
+        }
     }
     LazyRow(
         state = list,
@@ -784,7 +787,6 @@ fun HomeScreen(
         } else {
             null
         }
-    val displayHeroLogo = uiState.heroLogoUrl ?: preloadedHeroLogoUrl
     val displayHeroOverview = uiState.heroOverviewOverride
     val latestDisplayCategories by rememberUpdatedState(displayCategories)
     val latestDisplayHeroItem by rememberUpdatedState(displayHeroItem)
@@ -1214,65 +1216,7 @@ fun HomeScreen(
                     )
                 }
 
-                // === SCRIM SYSTEM ===
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawWithCache {
-                            val width = size.width
-                            val height = size.height
-                            val leftScrim = Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Black.copy(alpha = 0.95f),
-                                    0.12f to Color.Black.copy(alpha = 0.88f),
-                                    0.22f to Color.Black.copy(alpha = 0.72f),
-                                    0.32f to Color.Black.copy(alpha = 0.50f),
-                                    0.42f to Color.Black.copy(alpha = 0.30f),
-                                    0.55f to Color.Black.copy(alpha = 0.10f),
-                                    0.65f to Color.Transparent,
-                                    1.0f to Color.Transparent
-                                ),
-                                startX = 0f,
-                                endX = width
-                            )
-                            val topScrim = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Black.copy(alpha = 0.7f),
-                                    0.06f to Color.Black.copy(alpha = 0.45f),
-                                    0.15f to Color.Black.copy(alpha = 0.15f),
-                                    0.25f to Color.Transparent,
-                                    1.0f to Color.Transparent
-                                ),
-                                startY = 0f,
-                                endY = height
-                            )
-                            val bottomScrim = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Transparent,
-                                    0.85f to Color.Transparent,
-                                    0.92f to Color.Black.copy(alpha = 0.5f),
-                                    1.0f to Color.Black.copy(alpha = 0.85f)
-                                ),
-                                startY = 0f,
-                                endY = height
-                            )
-                            onDrawBehind {
-                                drawRect(
-                                    brush = leftScrim,
-                                    size = Size(width * 0.66f, height)
-                                )
-                                drawRect(
-                                    brush = topScrim,
-                                    size = Size(width, height * 0.26f)
-                                )
-                                drawRect(
-                                    brush = bottomScrim,
-                                    topLeft = Offset(0f, height * 0.84f),
-                                    size = Size(width, height * 0.16f)
-                                )
-                            }
-                        }
-                )
+                HomeScrim()
             }
         } // end if (!isMobile) backdrop
 
@@ -1293,6 +1237,7 @@ fun HomeScreen(
             onTrailerStop = { trailerSuppressed = true },
             isMobile = isMobile,
             heroItem = displayHeroItem,
+            showBudget = uiState.showBudget,
             heroOverviewOverride = displayHeroOverview,
             onPlay = {
                 displayHeroItem?.let { item ->
@@ -1358,24 +1303,6 @@ fun HomeScreen(
             }
         )
         } // end trailer-dim wrapper
-
-        if (showCinematicHomeLayer) {
-            Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = trailerOverlayAlpha.value }) {
-            HomeHeroLayer(
-                heroItem = displayHeroItem,
-                heroLogoUrl = displayHeroLogo,
-                heroOverviewOverride = displayHeroOverview,
-                contentStartPadding = contentStartPadding,
-                isMobile = isMobile,
-                showBudget = uiState.showBudget,
-                onNavigateToDetails = navigateToDetailsWithCache,
-                onNavigateToTv = { channelId, streamUrl -> onNavigateToTv(channelId, streamUrl) },
-                isIptvItem = { item -> viewModel.isIptvItem(item) },
-                getIptvChannelId = { item -> viewModel.getIptvChannelId(item) },
-                getIptvStreamUrl = { itemId -> viewModel.getIptvStreamUrl(itemId) }
-            )
-            } // end trailer-dim wrapper
-        }
 
         // Error state - show message when loading failed and no content
         if (!uiState.isLoading && displayCategories.isEmpty() && uiState.error != null) {
@@ -1488,367 +1415,112 @@ fun HomeScreen(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun HeroSection(
-    item: MediaItem,
-    logoUrl: String?,
-    overviewOverride: String? = null,
-    // Hide the Budget line on the hero metadata row when false. Plumbed from
-    // HomeUiState.showBudget, which is loaded from the per-profile
-    // `show_budget_on_home` DataStore key and defaults to true so existing
-    // users see no behavior change. Issue #72.
-    showBudget: Boolean = true,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val metadataLogoImageLoader = context.imageLoader
-    val density = LocalDensity.current
-    val logoSize = remember(density) {
-        val widthPx = with(density) { 320.dp.roundToPx() }
-        val heightPx = with(density) { 72.dp.roundToPx() }
-        widthPx.coerceAtLeast(1) to heightPx.coerceAtLeast(1)
-    }
-
-    // === PREMIUM LAYERED TEXT SHADOWS ===
-    // Multiple shadows create depth and ensure readability on any background
-    val textShadowPrimary = Shadow(
-        color = Color.Black.copy(alpha = 0.9f),
-        offset = Offset(0f, 2f),
-        blurRadius = 8f  // Soft spread shadow
-    )
-    val textShadowSecondary = Shadow(
-        color = Color.Black.copy(alpha = 0.7f),
-        offset = Offset(1f, 3f),
-        blurRadius = 4f  // Medium shadow
-    )
-    // Use primary shadow for text (Compose only supports one shadow per text)
-    // But the frosted pill provides additional protection
-    val textShadow = textShadowPrimary
-    val heroTextWidth = 360.dp
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.Bottom
-    ) {
-        // Performance: Instant logo transition, no animation overhead
-        key(logoUrl, item.id) {
-            val currentLogoUrl = logoUrl
-            val currentItem = item
-            val configuration = LocalConfiguration.current
-            val showInCinema = remember(currentItem.releaseDate, currentItem.mediaType) {
-                isInCinema(currentItem)
-            }
-            val inCinemaColor = Color(0xFF8AD5FF)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier.height(72.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    if (currentLogoUrl != null) {
-                        val (logoWidthPx, logoHeightPx) = logoSize
-                        val request = remember(currentLogoUrl, logoWidthPx, logoHeightPx) {
-                            val cacheKey = "$currentLogoUrl|${logoWidthPx}x$logoHeightPx"
-                            ImageRequest.Builder(context)
-                                .data(currentLogoUrl)
-                                .bitmapConfig(Bitmap.Config.ARGB_8888)
-                                .allowRgb565(false)
-                                .size(logoWidthPx, logoHeightPx)
-                                .precision(Precision.INEXACT)
-                                .allowHardware(true)
-                                .memoryCacheKey(cacheKey)
-                                .placeholderMemoryCacheKey(cacheKey)
-                                .crossfade(false)
-                                .build()
-                        }
-                        AsyncImage(
-                            model = request,
-                            contentDescription = currentItem.title,
-                            contentScale = ContentScale.Fit,
-                            alignment = Alignment.CenterStart,
-                            modifier = Modifier
-                                .height(72.dp)
-                                .width(320.dp)
-                        )
-                    } else {
-                        // Fallback to title text
-                        Text(
-                            text = currentItem.title.uppercase(),
-                            style = ArflixTypography.heroTitle.copy(
-                                fontSize = 40.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 2.sp,
-                                shadow = textShadow
-                            ),
-                            color = TextPrimary,
-                            maxLines = 2
-                        )
-                    }
-                }
-
-                if (showInCinema) {
-                    Box(
-                        modifier = Modifier
-                            .background(inCinemaColor, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.in_cinema),
-                            style = ArflixTypography.caption.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = Color.Black
-                        )
-                    }
-                }
-            }
-        }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-        // Performance: Use key instead of AnimatedContent for faster transitions
-        key(item.id) {
-            val currentItem = item
-            val isIptvHero = currentItem.status?.startsWith("iptv:") == true
-            Column {
-                if (isIptvHero) {
-                    // IPTV hero: LIVE badge + channel group
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .background(AccentRed, RoundedCornerShape(4.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.live).uppercase(),
-                                style = ArflixTypography.caption.copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Black
-                                ),
-                                color = Color.White
-                            )
-                        }
-                        if (currentItem.subtitle.isNotBlank()) {
-                            Text(
-                                text = currentItem.subtitle,
-                                style = ArflixTypography.caption.copy(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    shadow = textShadow
-                                ),
-                                color = Color.White
-                            )
-                        }
-                    }
-                } else {
-                    // Get actual genre names from genre IDs (memoized to avoid list allocations per recomposition)
-                    val genreText = remember(currentItem.id, currentItem.genreIds) {
-                        val genreMap = if (currentItem.mediaType == MediaType.TV) tvGenres else movieGenres
-                        currentItem.genreIds.mapNotNull { genreMap[it] }.take(2).joinToString(" / ")
-                    }
-                    val displayDate = currentItem.releaseDate?.takeIf { it.isNotEmpty() } ?: currentItem.year
-                    val hasDuration = currentItem.duration.isNotEmpty() && currentItem.duration != "0m"
-                    val hasGenre = genreText.isNotEmpty()
-                    val primaryNetworkLogo = currentItem.primaryNetworkLogo?.takeIf { it.isNotBlank() }
-                    val budgetText = remember(currentItem.mediaType, currentItem.budget) {
-                        val budgetValue = currentItem.budget
-                        if (currentItem.mediaType == MediaType.MOVIE && budgetValue != null && budgetValue > 0L) {
-                            formatBudgetCompact(budgetValue)
-                        } else {
-                            null
-                        }
-                    }
-                    val rating = imdbRatingFor(currentItem)
-                    val ratingValue = parseRatingValue(rating)
-                    val hasRatingMetadata = ratingValue > 0f
-                    val hasBudgetMetadata = showBudget && !budgetText.isNullOrBlank()
-                    val hasSecondaryMetadata = primaryNetworkLogo != null ||
-                        hasRatingMetadata ||
-                        hasBudgetMetadata
-
-                    Column(
-                        modifier = Modifier.width(heroTextWidth),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (displayDate.isNotEmpty()) {
-                                Text(
-                                    text = displayDate,
-                                    style = ArflixTypography.caption.copy(
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        shadow = textShadow
-                                    ),
-                                    color = Color.White,
-                                    maxLines = 1
-                                )
-
-                                if (hasGenre || hasDuration) {
-                                    Text(
-                                        text = "|",
-                                        style = ArflixTypography.caption.copy(
-                                            fontSize = 13.sp,
-                                            shadow = textShadow
-                                        ),
-                                        color = Color.White.copy(alpha = 0.7f)
-                                    )
-                                }
-                            }
-
-                            if (hasGenre) {
-                                Text(
-                                    text = genreText,
-                                    style = ArflixTypography.caption.copy(
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        shadow = textShadow
-                                    ),
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                            }
-
-                            if (hasDuration) {
-                                if (hasGenre) {
-                                    Text(
-                                        text = "|",
-                                        style = ArflixTypography.caption.copy(
-                                            fontSize = 13.sp,
-                                            shadow = textShadow
-                                        ),
-                                        color = Color.White.copy(alpha = 0.7f)
-                                    )
-                                }
-                                Text(
-                                    text = currentItem.duration,
-                                    style = ArflixTypography.caption.copy(
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        shadow = textShadow
-                                    ),
-                                    color = Color.White,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        if (hasSecondaryMetadata) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                if (primaryNetworkLogo != null) {
-                                    val networkLogoRequest = remember(primaryNetworkLogo, context) {
-                                        ImageRequest.Builder(context)
-                                            .data(primaryNetworkLogo)
-                                            .bitmapConfig(Bitmap.Config.ARGB_8888)
-                                            .allowRgb565(false)
-                                            .build()
-                                    }
-                                    AsyncImage(
-                                        model = networkLogoRequest,
-                                        imageLoader = metadataLogoImageLoader,
-                                        contentDescription = stringResource(R.string.home_cd_primary_provider),
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .height(16.dp)
-                                            .width(58.dp)
-                                    )
-
-                                    if (hasRatingMetadata || hasBudgetMetadata) {
-                                        Text(
-                                            text = "|",
-                                            style = ArflixTypography.caption.copy(
-                                                fontSize = 12.sp,
-                                                shadow = textShadow
-                                            ),
-                                            color = Color.White.copy(alpha = 0.58f)
-                                        )
-                                    }
-                                }
-
-                                if (hasRatingMetadata) {
-                                    ImdbSvgRatingBadge(
-                                        rating = rating,
-                                        imageLoader = metadataLogoImageLoader,
-                                        ratingFontSize = 13,
-                                        logoWidth = 36.dp,
-                                        logoHeight = 15.dp,
-                                        textShadow = textShadow
-                                    )
-
-                                    if (hasBudgetMetadata) {
-                                        Text(
-                                            text = "|",
-                                            style = ArflixTypography.caption.copy(
-                                                fontSize = 12.sp,
-                                                shadow = textShadow
-                                            ),
-                                            color = Color.White.copy(alpha = 0.58f)
-                                        )
-                                    }
-                                }
-
-                                if (hasBudgetMetadata) {
-                                    Text(
-                                        text = "${stringResource(R.string.budget)} $budgetText",
-                                        style = ArflixTypography.caption.copy(
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            shadow = textShadow
-                                        ),
-                                        color = Color.White.copy(alpha = 0.74f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Overview text (EPG data for IPTV, synopsis for movies/shows)
-                val displayOverview = remember(overviewOverride, currentItem.overview) {
-                    cleanOverviewText(overviewOverride ?: currentItem.overview)
-                }
-
-                val overviewMaxHeight = 72.dp
-                Box(
-                    modifier = Modifier
-                        .width(360.dp)
-                        .height(overviewMaxHeight)
-                ) {
-                    Text(
-                        text = displayOverview,
-                        style = ArflixTypography.body.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Normal,
-                            lineHeight = 16.sp,
-                            shadow = textShadow
-                        ),
-                        color = Color.White.copy(alpha = 0.9f),
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis
+internal fun HomeScrim() {
+    // === SCRIM SYSTEM ===
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val width = size.width
+                val height = size.height
+                val leftScrim = Brush.horizontalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.Black.copy(alpha = 0.95f),
+                        0.12f to Color.Black.copy(alpha = 0.88f),
+                        0.22f to Color.Black.copy(alpha = 0.72f),
+                        0.32f to Color.Black.copy(alpha = 0.50f),
+                        0.42f to Color.Black.copy(alpha = 0.30f),
+                        0.55f to Color.Black.copy(alpha = 0.10f),
+                        0.65f to Color.Transparent,
+                        1.0f to Color.Transparent
+                    ),
+                    startX = 0f,
+                    endX = width
+                )
+                val topScrim = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.Black.copy(alpha = 0.7f),
+                        0.06f to Color.Black.copy(alpha = 0.45f),
+                        0.15f to Color.Black.copy(alpha = 0.15f),
+                        0.25f to Color.Transparent,
+                        1.0f to Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = height
+                )
+                val bottomScrim = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.Transparent,
+                        0.47f to Color.Transparent,
+                        0.72f to Color.Black.copy(alpha = 0.85f),
+                        1.0f to Color.Black.copy(alpha = 0.85f)
+                    ),
+                    startY = 0f,
+                    endY = height
+                )
+                onDrawBehind {
+                    drawRect(
+                        brush = leftScrim,
+                        size = Size(width * 0.66f, height)
                     )
+                    drawRect(
+                        brush = topScrim,
+                        size = Size(width, height * 0.26f)
+                    )
+                    drawRect(brush = bottomScrim)
                 }
             }
+    )
+}
+
+@Composable
+private fun HubSpotlight(
+    item: MediaItem, label: String, action: String, onOpen: () -> Unit,
+    modifier: Modifier = Modifier, focused: Int = -1, onOpenLibrary: (() -> Unit)? = null,
+    overview: String? = null, showBudget: Boolean = false, mobile: Boolean = false,
+    score: String = imdbRatingFor(item)
+) {
+    val compact = mobile || LocalConfiguration.current.screenHeightDp < 600
+    val genres = if (item.mediaType == MediaType.TV) tvGenres else movieGenres
+    val meta = listOfNotNull(
+        item.year.ifBlank { item.releaseDate.orEmpty() },
+        item.duration.takeUnless { it == "0m" },
+        score.takeIf { it.isNotBlank() }?.let { "★ $it" },
+        item.genreIds.mapNotNull { genres[it] }.take(2).joinToString(" / "),
+        item.budget?.takeIf { showBudget && it > 0 }?.let(::formatBudgetCompact),
+        item.subtitle
+    ).filter { it.isNotBlank() }.joinToString("   •   ")
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 12.dp)) {
+        Text(label.uppercase(), fontSize = 12.sp, letterSpacing = 2.sp,
+            color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(item.title, color = Color.White, fontWeight = FontWeight.Bold,
+            fontSize = if (compact) 32.sp else 48.sp, lineHeight = if (compact) 35.sp else 51.sp,
+            maxLines = if (compact && !mobile) 1 else 2, overflow = TextOverflow.Ellipsis)
+        if (meta.isNotBlank()) Text(meta, color = Color.White, fontSize = 15.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!compact && !overview.isNullOrBlank()) {
+            Text(cleanOverviewText(overview), color = Color(0xFFE2E4EC), fontSize = 15.sp,
+                maxLines = 2, lineHeight = 19.sp, overflow = TextOverflow.Ellipsis)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            @Composable fun Button(text: String, index: Int, click: () -> Unit) {
+                val shape = RoundedCornerShape(8.dp)
+                Row(Modifier.height(if (mobile) 48.dp else 42.dp).clip(shape)
+                    .background(if (index == 0) HubRed else Color(0xED282A35))
+                    .then(if (focused == index) Modifier.border(3.dp, Color.White, shape) else Modifier)
+                    .clickable(onClick = click).padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (index == 0) {
+                        Icon(if (item.status?.startsWith("iptv:") == true) Icons.Filled.PlayArrow else Icons.Filled.Info,
+                            null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(7.dp))
+                    }
+                    Text(text, fontSize = 15.sp, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+            Button(action, 0, onOpen)
+            if (onOpenLibrary != null) Button(stringResource(R.string.watchlist), 1, onOpenLibrary)
         }
     }
 }
@@ -1915,265 +1587,6 @@ private fun TopRankRibbon(
     )
 }
 
-@Composable
-private fun HomeHeroLayer(
-    heroItem: MediaItem?,
-    heroLogoUrl: String?,
-    heroOverviewOverride: String?,
-    contentStartPadding: androidx.compose.ui.unit.Dp,
-    isMobile: Boolean = false,
-    showBudget: Boolean = true,
-    onNavigateToDetails: (MediaType, Int, Int?, Int?) -> Unit = { _, _, _, _ -> },
-    onNavigateToTv: (channelId: String?, streamUrl: String?) -> Unit = { _, _ -> },
-    isIptvItem: (MediaItem) -> Boolean = { false },
-    getIptvChannelId: (MediaItem) -> String? = { null },
-    getIptvStreamUrl: (Int) -> String? = { null }
-) {
-    if (isMobile) {
-        // Mobile hero is rendered inline inside MobileHomeRowsLayer's LazyColumn — no fixed overlay needed.
-    } else {
-        // TV hero: full-screen overlay with clearlogo
-        val configuration = LocalConfiguration.current
-        val heroBottomPadding = homeRowsHeight(configuration.screenHeightDp) + 12.dp
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = AppTopBarContentTopInset)
-                .zIndex(3f)
-        ) {
-            heroItem?.let { item ->
-                if (!item.status.orEmpty().startsWith("collection:")) {
-                    HeroSection(
-                        item = item,
-                        logoUrl = heroLogoUrl,
-                        overviewOverride = heroOverviewOverride,
-                        showBudget = showBudget,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(
-                                start = contentStartPadding,
-                                end = 400.dp
-                            )
-                            .offset(y = -heroBottomPadding)
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Compact mobile hero overlay with gradient, title, metadata, description, and action buttons. */
-@Composable
-private fun MobileHeroOverlay(
-    item: MediaItem,
-    overviewOverride: String?,
-    contentStartPadding: androidx.compose.ui.unit.Dp,
-    onPlay: () -> Unit,
-    onDetails: () -> Unit
-) {
-    val context = LocalContext.current
-    val metadataLogoImageLoader = context.imageLoader
-    val mobileHeroGradient = remember {
-        Brush.verticalGradient(
-            listOf(
-                Color.Transparent,
-                Color.Transparent,
-                Color.Black.copy(alpha = 0.7f),
-                Color.Black.copy(alpha = 0.95f)
-            )
-        )
-    }
-
-    val textShadow = Shadow(
-        color = Color.Black.copy(alpha = 0.9f),
-        offset = Offset(0f, 2f),
-        blurRadius = 8f
-    )
-
-    val genreText = remember(item.id, item.genreIds) {
-        val genreMap = if (item.mediaType == MediaType.TV) tvGenres else movieGenres
-        item.genreIds.mapNotNull { genreMap[it] }.take(2).joinToString(" | ")
-    }
-    val year = item.releaseDate?.take(4)?.takeIf { it.isNotEmpty() } ?: item.year
-    val rating = imdbRatingFor(item)
-    val ratingValue = parseRatingValue(rating)
-    val hasMetadata = genreText.isNotEmpty() || year.isNotEmpty() || ratingValue > 0f
-
-    val displayOverview = remember(overviewOverride, item.overview) {
-        cleanOverviewText(overviewOverride ?: item.overview)
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .fillMaxHeight(0.42f)
-            .zIndex(3f)
-    ) {
-        // Bottom gradient over the backdrop
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.6f)
-                .align(Alignment.BottomCenter)
-                .background(mobileHeroGradient)
-        )
-
-        // Content at the bottom
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = contentStartPadding, end = contentStartPadding, bottom = 12.dp)
-        ) {
-            // Title
-            Text(
-                text = item.title,
-                style = ArflixTypography.heroTitle.copy(
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    shadow = textShadow
-                ),
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            if (hasMetadata) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (genreText.isNotEmpty()) {
-                        Text(
-                            text = genreText,
-                            style = ArflixTypography.caption.copy(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                shadow = textShadow
-                            ),
-                            color = Color.White.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (year.isNotEmpty()) {
-                        if (genreText.isNotEmpty()) {
-                            Text(
-                                text = "|",
-                                style = ArflixTypography.caption.copy(fontSize = 12.sp, shadow = textShadow),
-                                color = Color.White.copy(alpha = 0.6f)
-                            )
-                        }
-                        Text(
-                            text = year,
-                            style = ArflixTypography.caption.copy(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                shadow = textShadow
-                            ),
-                            color = Color.White.copy(alpha = 0.8f),
-                            maxLines = 1
-                        )
-                    }
-                    if (ratingValue > 0f) {
-                        if (genreText.isNotEmpty() || year.isNotEmpty()) {
-                            Text(
-                                text = "|",
-                                style = ArflixTypography.caption.copy(fontSize = 12.sp, shadow = textShadow),
-                                color = Color.White.copy(alpha = 0.6f)
-                            )
-                        }
-                        ImdbSvgRatingBadge(
-                            rating = rating,
-                            imageLoader = metadataLogoImageLoader,
-                            ratingFontSize = 12,
-                            logoWidth = 32.dp,
-                            logoHeight = 13.dp,
-                            textShadow = textShadow
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = displayOverview,
-                style = ArflixTypography.body.copy(
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                    shadow = textShadow
-                ),
-                color = Color.White.copy(alpha = 0.75f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Action buttons
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Play button
-                Box(
-                    modifier = Modifier
-                        .background(AccentRed, RoundedCornerShape(8.dp))
-                        .clickable(onClick = onPlay)
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = stringResource(R.string.play),
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.play),
-                            style = ArflixTypography.caption.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = Color.White
-                        )
-                    }
-                }
-
-                // Details button
-                Box(
-                    modifier = Modifier
-                        .background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                        .clickable(onClick = onDetails)
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Info,
-                            contentDescription = stringResource(R.string.details),
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.details),
-                            style = ArflixTypography.caption.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = Color.White
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Netflix-style mobile hero carousel: card-based banner pager with profile/search overlay. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MobileHeroCarousel(
@@ -2190,6 +1603,7 @@ internal fun MobileHeroCarousel(
         val eligibleRows = categories.filter {
             it.id != "continue_watching" &&
                 !it.id.startsWith("collection_row_") &&
+                it.items.none { entry -> entry.status?.startsWith("iptv:") == true } &&
                 it.id != SportsAddonCapabilities.SPORTS_CATEGORY_ROW_ID &&
                 it.id != SportsAddonCapabilities.POPULAR_LIVE_TV_ROW_ID
         }
@@ -2215,208 +1629,56 @@ internal fun MobileHeroCarousel(
         }
     }
 
-    if (heroItems.isEmpty()) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Profile avatar + search icon row — above the pager, respects status bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(start = 26.dp, end = 26.dp, top = 12.dp, bottom = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (currentProfile != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .clickable { onSwitchProfile() }
-                    ) {
-                        ProfileAvatarVisual(
-                            profile = currentProfile,
-                            letterFontSize = 15.sp,
-                            iconPadding = 5.dp
-                        )
-                    }
-                } else {
-                    Spacer(modifier = Modifier.size(38.dp))
+    Box(Modifier.fillMaxWidth().background(Color(0xFF07080D))) {
+        if (heroItems.isNotEmpty()) {
+            val pager = rememberPagerState(pageCount = { heroItems.size })
+            LaunchedEffect(pager.settledPage, heroItems.size) {
+                if (heroItems.size > 1) {
+                    delay(10000)
+                    pager.animateScrollToPage((pager.settledPage + 1) % heroItems.size)
                 }
-                HubLogo(Modifier.width(144.dp).height(34.dp))
-                Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = stringResource(R.string.search),
-                    tint = Color.White,
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clickable { onNavigateToSearch() }
-                )
             }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 64.dp)
-            ) {
-                SkeletonMobileHeroBanner()
+            val height = (LocalConfiguration.current.screenHeightDp * .56f).dp.coerceIn(314.dp, 520.dp)
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(height)) { page ->
+                val item = heroItems[page]
+                val open = { onNavigateToDetails(item.mediaType, item.id, null, null) }
+                Box(Modifier.fillMaxSize().clickable(onClick = open)) {
+                    AsyncImage(item.backdrop?.ifBlank { null } ?: item.image, null, Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop)
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                        0f to Color(0xCD000000), .28f to Color.Transparent,
+                        .7f to Color(0xAC07080D), 1f to Color(0xFF07080D))))
+                    HubSpotlight(item, stringResource(R.string.featured), stringResource(R.string.details), open,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(18.dp, 34.dp),
+                        mobile = true, score = cardImdbRatings["${item.mediaType}_${item.id}"]
+                            ?.takeIf { parseRatingValue(it) > 0f } ?: imdbRatingFor(item))
+                }
+            }
+            Row(Modifier.align(Alignment.BottomStart).padding(18.dp, 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                repeat(heroItems.size) { i ->
+                    val active = pager.currentPage == i
+                    Box(Modifier.size(if (active) 28.dp else 8.dp, 4.dp)
+                        .background(if (active) HubRed else Color.DarkGray, CircleShape))
+                }
             }
         }
-        return
-    }
-
-    // Circular paging: use a large virtual page count that's a multiple of heroItems.size
-    // so page % heroItems.size always maps correctly and starts at item[0].
-    val virtualPageCount = heroItems.size * 1000
-    val initialPage = heroItems.size * 500
-    val pagerState = rememberPagerState(
-        initialPage = initialPage,
-        pageCount = { virtualPageCount }
-    )
-
-    // Restart the 10s countdown whenever the pager settles on a new page,
-    // whether from a user swipe or the previous auto-advance. This gives
-    // the user a full 10s after any manual interaction before the next advance.
-    LaunchedEffect(pagerState.settledPage, heroItems.size) {
-        if (heroItems.size <= 1) return@LaunchedEffect
-        delay(10000L)
-        pagerState.animateScrollToPage(
-            pagerState.currentPage + 1,
-            animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing)
-        )
-    }
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // Profile avatar + search icon row — above the pager, respects status bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = 26.dp, end = 26.dp, top = 12.dp, bottom = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (currentProfile != null) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .clickable { onSwitchProfile() }
-                ) {
-                    ProfileAvatarVisual(
-                        profile = currentProfile,
-                        letterFontSize = 15.sp,
-                        iconPadding = 5.dp
-                    )
-                }
-            } else {
-                Spacer(modifier = Modifier.size(38.dp))
-            }
-            HubLogo(Modifier.width(144.dp).height(34.dp))
-            Icon(
-                imageVector = Icons.Filled.Search,
-                contentDescription = stringResource(R.string.search),
-                tint = Color.White,
-                modifier = Modifier
-                    .size(26.dp)
-                    .clickable { onNavigateToSearch() }
-            )
-        }
-
-        // Banner card pager — circular, peeks at adjacent cards on both sides
-        HorizontalPager(
-            state = pagerState,
-            contentPadding = PaddingValues(horizontal = 64.dp),
-            pageSpacing = 18.dp,
-            beyondViewportPageCount = 1,
-            modifier = Modifier.fillMaxWidth()
-        ) { page ->
-            val item = heroItems[page % heroItems.size]
-            val genres = remember(item.id, item.genreIds) {
-                val genreMap = if (item.mediaType == MediaType.TV) tvGenres else movieGenres
-                item.genreIds.mapNotNull { genreMap[it] }.take(3)
-            }
-            // releaseDate is stored as "d MMM yyyy" by MediaRepository.formatDate()
-            val year = remember(item.id, item.releaseDate, item.year) {
-                val rd = item.releaseDate
-                if (!rd.isNullOrBlank()) {
-                    runCatching {
-                        val parsed = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.ENGLISH).parse(rd)
-                        parsed?.let { java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).format(it) }
-                    }.getOrNull() ?: item.year
-                } else {
-                    item.year
-                }
-            }
-            val dynamicImdb = cardImdbRatings["${item.mediaType}_${item.id}"]
-            val rating = remember(item.id, dynamicImdb, item.imdbRating, item.tmdbRating, item.rating) {
-                if (!dynamicImdb.isNullOrBlank() && parseRatingValue(dynamicImdb) > 0f) {
-                    dynamicImdb
-                } else {
-                    imdbRatingFor(item)
-                }
-            }
-            val logoUrl = remember(item.id) { cardLogoUrls["${item.mediaType}_${item.id}"] }
-
-            // Scale down cards that aren't in the center; animate smoothly as they scroll in/out
-            val scale by remember(page) {
-                derivedStateOf {
-                    val offset = abs(
-                        (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                    )
-                    (1f - offset * 0.13f).coerceIn(0.87f, 1f)
-                }
-            }
-
-            MobileHeroBanner(
-                imageUrl = item.backdrop ?: item.image ?: "",
-                title = item.title,
-                genres = genres,
-                year = year,
-                rating = rating,
-                logoUrl = logoUrl,
-                onClick = { onNavigateToDetails(item.mediaType, item.id, null, null) },
-                modifier = Modifier.graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-            )
-        }
-
-        // Animated pill indicators — centered below the pager
-        if (heroItems.size > 1) {
-            val currentIndex = pagerState.currentPage % heroItems.size
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                heroItems.forEachIndexed { index, _ ->
-                    if (index > 0) Spacer(modifier = Modifier.width(5.dp))
-                    val isSelected = currentIndex == index
-                    val expandFraction by animateFloatAsState(
-                        targetValue = if (isSelected) 1f else 0f,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "pill_$index"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .height(4.dp)
-                            .width(6.dp + 18.dp * expandFraction)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(
-                                if (isSelected) Color.White else Color.White.copy(alpha = 0.30f)
-                            )
-                    )
-                }
+        Row(Modifier.statusBarsPadding().fillMaxWidth().padding(16.dp, 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            HubLogo(Modifier.size(154.dp, 38.dp))
+            Spacer(Modifier.weight(1f))
+            Icon(Icons.Filled.Search, stringResource(R.string.search), tint = Color.White,
+                modifier = Modifier.size(48.dp).clickable(onClick = onNavigateToSearch).padding(10.dp))
+            if (currentProfile != null) Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onSwitchProfile)) {
+                ProfileAvatarVisual(profile = currentProfile, letterFontSize = 16.sp, iconPadding = 4.dp)
             }
         }
     }
 }
 
 @Composable
-private fun HomeInputLayer(
+internal fun HomeInputLayer(
     categories: List<Category>,
     cardLogoUrls: Map<String, String>,
     cardImdbRatings: Map<String, String> = emptyMap(),
@@ -2432,6 +1694,7 @@ private fun HomeInputLayer(
     onTrailerStop: () -> Unit = {},
     isMobile: Boolean = false,
     heroItem: MediaItem? = null,
+    showBudget: Boolean = true,
     heroOverviewOverride: String? = null,
     onPlay: () -> Unit = {},
     onDetails: () -> Unit = {},
@@ -2478,9 +1741,29 @@ private fun HomeInputLayer(
     // profile switcher). Focus navigation includes it as the first focusable item.
     val hasProfile = currentProfile != null
     val maxSidebarIndex = topBarMaxIndex(hasProfile)
+    fun selectNavigation(index: Int) {
+        if (hasProfile && index == 0) return onSwitchProfile()
+        when (topBarFocusedItem(index, hasProfile)) {
+            SidebarItem.SEARCH -> onNavigateToSearch()
+            SidebarItem.WATCHLIST -> onNavigateToWatchlist()
+            SidebarItem.TV -> onNavigateToTv(null, null)
+            SidebarItem.SETTINGS -> onNavigateToSettings()
+            SidebarItem.HOME, null -> Unit
+        }
+    }
     val shortcuts = remember(categories) { populatedHomeRows(categories) }
+    val hasHero = isActionableHomeItem(heroItem)
+    LaunchedEffect(hasHero, shortcuts.isEmpty()) {
+        if (!hasHero) focusState.heroFocus = -1
+        if (shortcuts.isEmpty()) {
+            focusState.shortcutIndex = -1
+            focusState.showRowPicker = false
+            if (focusState.heroFocus == 1) focusState.heroFocus = -1
+        }
+    }
     fun jumpToRow(row: Int) {
         val category = categories.getOrNull(row) ?: return
+        focusState.heroFocus = -1
         focusState.showRowPicker = false
         focusState.shortcutIndex = -1
         focusState.isSidebarFocused = false
@@ -2551,7 +1834,8 @@ private fun HomeInputLayer(
     BackHandler {
         selectPressedInHome = false
         selectDownAtMs = 0L
-        if (focusState.shortcutIndex >= 0) {
+        if (focusState.heroFocus >= 0 || focusState.shortcutIndex >= 0) {
+            focusState.heroFocus = -1
             focusState.shortcutIndex = -1
             return@BackHandler
         }
@@ -2629,6 +1913,25 @@ private fun HomeInputLayer(
                 return@onPreviewKeyEvent true
             }
 
+            if (focusState.heroFocus >= 0 && event.type == KeyEventType.KeyDown) {
+                when (event.key) {
+                    Key.DirectionLeft, Key.DirectionRight -> focusState.heroFocus =
+                        if (shortcuts.isNotEmpty() && (event.key == Key.DirectionRight) != isRtl) 1 else 0
+                    Key.DirectionUp -> {
+                        focusState.heroFocus = -1
+                        focusState.isSidebarFocused = true
+                    }
+                    Key.DirectionDown -> {
+                        focusState.heroFocus = -1
+                        if (shortcuts.isNotEmpty()) focusState.shortcutIndex = 0
+                    }
+                    Key.Enter, Key.DirectionCenter -> if (event.nativeKeyEvent.repeatCount == 0) {
+                        if (focusState.heroFocus == 1) onNavigateToWatchlist() else onPlay()
+                    }
+                    else -> return@onPreviewKeyEvent false
+                }
+                return@onPreviewKeyEvent true
+            }
             if (focusState.shortcutIndex >= 0 && event.type == KeyEventType.KeyDown) {
                 val index = focusState.shortcutIndex.coerceAtMost(shortcuts.size)
                 when (event.key) {
@@ -2638,7 +1941,7 @@ private fun HomeInputLayer(
                     }
                     Key.DirectionUp -> {
                         focusState.shortcutIndex = -1
-                        focusState.isSidebarFocused = true
+                        if (hasHero) focusState.heroFocus = 0 else focusState.isSidebarFocused = true
                     }
                     Key.DirectionDown, Key.Back, Key.Escape -> focusState.shortcutIndex = -1
                     Key.Enter, Key.DirectionCenter -> if (event.nativeKeyEvent.repeatCount == 0) {
@@ -2692,18 +1995,7 @@ private fun HomeInputLayer(
                         // Sidebar actions fire immediately; content items wait for KeyUp
                         // to distinguish tap (navigate) from long-press (context menu).
                         if (focusState.isSidebarFocused) {
-                            if (hasProfile && focusState.sidebarFocusIndex == 0) {
-                                onSwitchProfile()
-                            } else {
-                                when (topBarFocusedItem(focusState.sidebarFocusIndex, hasProfile)) {
-                                    SidebarItem.SEARCH -> onNavigateToSearch()
-                                    SidebarItem.HOME -> Unit
-                                    SidebarItem.WATCHLIST -> onNavigateToWatchlist()
-                                    SidebarItem.TV -> onNavigateToTv(null, null)
-                                    SidebarItem.SETTINGS -> onNavigateToSettings()
-                                    null -> Unit
-                                }
-                            }
+                            selectNavigation(focusState.sidebarFocusIndex)
                         } else {
                             if (!selectPressedInHome) {
                                 selectPressedInHome = true
@@ -2759,6 +2051,7 @@ private fun HomeInputLayer(
                         focusState.userHasNavigated = true
                         if (focusState.isSidebarFocused) {
                             focusState.isSidebarFocused = false
+                            if (hasHero) focusState.heroFocus = 0
                             val targetCategoryId = categories.getOrNull(focusState.currentRowIndex)?.id
                             focusState.currentItemIndex = targetCategoryId
                                 ?.let(focusState.rowItemIndicesByCategoryId::get)
@@ -2879,14 +2172,15 @@ private fun HomeInputLayer(
                     selectDownAtMs = 0L
                 }
             }
-            .focusable()
             .then(keyEventModifier)
+            .focusable()
     ) {
         if (!isMobile) {
             if (focusState.showRowPicker) {
                 HomeRowPicker(categories, shortcuts, { focusState.showRowPicker = false }, ::jumpToRow)
             }
             AppTopBar(
+                onSelectIndex = ::selectNavigation,
                 selectedItem = SidebarItem.HOME,
                 isFocused = focusState.isSidebarFocused,
                 focusedIndex = focusState.sidebarFocusIndex,
@@ -2897,6 +2191,22 @@ private fun HomeInputLayer(
             )
         }
 
+        if (!isMobile && heroItem != null && hasHero) {
+            val height = LocalConfiguration.current.screenHeightDp
+            val title = focusedCategory?.let { localizedCategoryTitle(it) } ?: stringResource(R.string.featured)
+            val action = when {
+                heroItem.status?.startsWith("iptv:") == true -> R.string.epg_watch_live
+                heroItem.status?.startsWith("collection:") == true -> R.string.hub_explore
+                else -> R.string.details
+            }
+            Box(Modifier.fillMaxSize().padding(top = 70.dp, bottom = homeRowsHeight(height) + 15.dp,
+                start = contentStartPadding), contentAlignment = Alignment.CenterStart) {
+                HubSpotlight(heroItem, title, stringResource(action), onPlay,
+                    modifier = Modifier.fillMaxWidth(.56f), focused = focusState.heroFocus,
+                    onOpenLibrary = if (shortcuts.isEmpty()) null else onNavigateToWatchlist,
+                    overview = heroOverviewOverride ?: heroItem.overview, showBudget = showBudget)
+            }
+        }
         HomeRowsLayer(
             categories = categories,
             cardLogoUrls = cardLogoUrls,
@@ -3460,6 +2770,7 @@ private fun TvHomeRowsLayer(
             HomeShortcuts(categories, shortcuts, focusState.shortcutIndex, contentStartPadding,
                 { focusState.showRowPicker = true }) { row ->
                 focusState.isSidebarFocused = false
+                focusState.heroFocus = -1
                 focusState.shortcutIndex = -1
                 focusState.lastNavEventTime = SystemClock.elapsedRealtime()
                 focusState.currentRowIndex = row
@@ -3486,7 +2797,7 @@ private fun TvHomeRowsLayer(
                     }
                 ) { index, category ->
                     val actualRowIndex = rowWindowStart + index
-                    val rowIsFocused = !focusState.isSidebarFocused && focusState.shortcutIndex < 0 &&
+                    val rowIsFocused = !focusState.isSidebarFocused && focusState.heroFocus < 0 && focusState.shortcutIndex < 0 &&
                         actualRowIndex == focusState.currentRowIndex
                     val rowKey = remember(category.id) { "home:${category.id}" }
                     val rowUsePosterCards = rememberCatalogueRowLayoutMode(rowKey) == CardLayoutMode.POSTER
@@ -3757,7 +3068,8 @@ private fun ContentRow(
         usePosterCards
     }
     val cardAspectRatio = if (effectivePosterMode) 2f / 3f else 16f / 9f
-    val itemWidth = if (effectivePosterMode) 105.dp else 210.dp
+    val itemWidth = if (effectivePosterMode) 105.dp else
+        (LocalConfiguration.current.screenWidthDp * .17f).dp.coerceIn(150.dp, 210.dp)
     val itemSpacing = 14.dp
     val itemsToRender = remember(category.items, effectiveCategoryHasMore, effectivePosterMode) {
         if (category.items.isEmpty()) {
@@ -3806,18 +3118,15 @@ private fun ContentRow(
     val featuredExpanded = hasFeaturedCard && isCurrentRow &&
         featuredExpandedForIndex == focusedItemIndex && focusedItemIndex >= 0
     val context = LocalContext.current
-    val trailerExtractor = remember {
-        EntryPointAccessors.fromApplication(
-            context.applicationContext,
-            TrailerPlayerEntryPoint::class.java
-        ).inAppYouTubeExtractor()
-    }
     // Pre-warm the URL cache the moment a card gets focus — races ahead of the
     // expansion delay so the cache is populated by the time the card expands.
     LaunchedEffect(focusedItemIndex, featuredTrailerKey) {
         val key = featuredTrailerKey ?: return@LaunchedEffect
         if (!hasFeaturedCard || !isCurrentRow || focusedItemIndex < 0) return@LaunchedEffect
         withContext(Dispatchers.IO) {
+            val trailerExtractor = EntryPointAccessors.fromApplication(
+                context.applicationContext, TrailerPlayerEntryPoint::class.java
+            ).inAppYouTubeExtractor()
             try { trailerExtractor.extractPlaybackSource("https://www.youtube.com/watch?v=$key") }
             catch (_: Exception) {}
         }
@@ -4040,7 +3349,8 @@ private fun ContentRow(
                                 showLogoImage = true,
                                 raiseOnFocus = !isFastScrolling,
                                 showProgress = false,
-                                showTitle = isCollectionRow && !item.collectionHideTitle,
+                                showTitle = !item.collectionHideTitle,
+                                showSubtitle = false,
                                 isFocusedOverride = itemIsFocused && !railFocusOverlayActive,
                                 focusedScale = 1f,
                                 enableFocusedImageSwap = !isCollectionRow && !isFastScrolling,
@@ -4088,7 +3398,8 @@ private fun ContentRow(
                             showLogoImage = true,
                             raiseOnFocus = !isFastScrolling,
                             showProgress = isContinueWatching,
-                            showTitle = isCollectionRow && !item.collectionHideTitle,
+                            showTitle = !item.collectionHideTitle,
+                            showSubtitle = false,
                             isFocusedOverride = itemIsFocused && !railFocusOverlayActive,
                             focusedScale = 1f,
                             enableFocusedImageSwap = !isCollectionRow && !isFastScrolling,

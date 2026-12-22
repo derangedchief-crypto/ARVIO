@@ -211,7 +211,7 @@ fun PlayerLoadingScreen(
                         .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
-                                colors = listOf(PurpleDark, PurplePrimary, PurpleLight)
+                                colors = listOf(HubRed, Color(0xFF990311))
                             )
                         ),
                     contentAlignment = Alignment.Center
@@ -381,6 +381,7 @@ fun SourceLoadingScreen(
                 modifier = Modifier.padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                HubNoticeLogo()
                 // Source icon with glow
                 Box(
                     modifier = Modifier.size(64.dp),
@@ -409,7 +410,7 @@ fun SourceLoadingScreen(
                             .clip(CircleShape)
                             .background(
                                 Brush.linearGradient(
-                                    colors = listOf(Cyan, Purple)
+                                    colors = listOf(HubRed, Color(0xFF990311))
                                 )
                             ),
                         contentAlignment = Alignment.Center

@@ -110,7 +110,7 @@ fun SettingsRow(
                 onClick = onClick
             )
             .background(
-                if (isFocused) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.05f),
+                if (isFocused) Color.White else Color.White.copy(alpha = 0.035f),
                 RoundedCornerShape(12.dp)
             )
             .border(
@@ -126,7 +126,7 @@ fun SettingsRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = TextSecondary,
+                tint = if (isFocused) Color.DarkGray else TextSecondary,
                 modifier = Modifier.size(19.dp)
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -134,7 +134,7 @@ fun SettingsRow(
                 Text(
                     text = title,
                     style = ArflixTypography.cardTitle.copy(fontSize = 16.sp),
-                    color = TextPrimary,
+                    color = if (isFocused) Color.Black else TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -142,7 +142,7 @@ fun SettingsRow(
                     Text(
                         text = subtitle,
                         style = ArflixTypography.caption.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                        color = TextSecondary,
+                        color = if (isFocused) Color.DarkGray else TextSecondary,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -163,7 +163,7 @@ fun SettingsRow(
                 Text(
                     text = localizeSettingValue(safeValue).uppercase(),
                     style = ArflixTypography.label.copy(fontSize = 11.sp, letterSpacing = 0.5.sp),
-                    color = Pink,
+                    color = if (isFocused) Color.Black else Pink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -193,7 +193,7 @@ fun SettingsToggleRow(
                 onClick = { onToggle(!isEnabled) }
             )
             .background(
-                if (isFocused) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.05f),
+                if (isFocused) Color.White else Color.White.copy(alpha = 0.035f),
                 RoundedCornerShape(12.dp)
             )
             .border(
@@ -209,7 +209,7 @@ fun SettingsToggleRow(
             Text(
                 text = title,
                 style = ArflixTypography.cardTitle.copy(fontSize = 16.sp),
-                color = TextPrimary,
+                color = if (isFocused) Color.Black else TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -217,7 +217,7 @@ fun SettingsToggleRow(
                 Text(
                     text = subtitle,
                     style = ArflixTypography.caption.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                    color = TextSecondary,
+                    color = if (isFocused) Color.DarkGray else TextSecondary,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -229,7 +229,7 @@ fun SettingsToggleRow(
                 .width(44.dp)
                 .height(24.dp)
                 .background(
-                    color = if (isEnabled) SuccessGreen else Color.White.copy(alpha = 0.2f),
+                    color = if (isEnabled) HubRed else Color.Gray,
                     shape = RoundedCornerShape(13.dp)
                 )
                 .padding(3.dp),
@@ -265,7 +265,7 @@ fun MobileSettingsCategory(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(BackgroundElevated)
+                .background(HubPanel)
         ) {
             content()
         }
@@ -349,7 +349,7 @@ fun MobileSettingsRow(
                             .width(44.dp)
                             .height(24.dp)
                             .background(
-                                color = if (isChecked) SuccessGreen else Color.White.copy(alpha = 0.2f),
+                                color = if (isChecked) HubRed else Color.White.copy(alpha = 0.2f),
                                 shape = RoundedCornerShape(13.dp)
                             )
                             .padding(3.dp),

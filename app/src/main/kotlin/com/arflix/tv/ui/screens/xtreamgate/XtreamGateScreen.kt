@@ -183,7 +183,7 @@ internal fun XtreamGateContent(
                 }
 
                 Text(
-                    text = "Activate your TV",
+                    text = if (wide) "Activate your TV" else "Activate your device",
                     fontSize = if (wide) 38.sp else 31.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
@@ -215,7 +215,7 @@ internal fun XtreamGateContent(
                         Text(
                             text = uiState.errorMessage!!,
                             fontSize = 13.sp,
-                            color = Color(0xFFEF4444)
+                            color = Color(0xFFFFADB0)
                         )
                     }
                     Spacer(20.dp)

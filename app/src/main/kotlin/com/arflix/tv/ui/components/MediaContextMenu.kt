@@ -171,18 +171,18 @@ fun MediaContextMenu(
                             }
                         } else false
                     },
-                contentAlignment = Alignment.TopCenter
+                contentAlignment = Alignment.CenterEnd
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(top = 110.dp)
-                        .width(320.dp)
-                        .background(BackgroundCard, RoundedCornerShape(14.dp))
+                        .padding(end = 22.dp)
+                        .width(346.dp)
+                        .background(HubSurface, RoundedCornerShape(14.dp))
                         .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
                         .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Title
+                    HubNoticeLogo()
                     Text(
                         text = title,
                         style = ArflixTypography.sectionTitle,

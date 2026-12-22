@@ -40,9 +40,11 @@ fun DeviceManagementGate(state: DeviceManagementState, onDismissMessage: (String
     val retryCheckIn=LocalDeviceManagementCheckIn.current
     if (state.checkingLocalState || state.restricted) {
         BackHandler { /* A known provider restriction cannot expose playback. */ }
-        Box(Modifier.fillMaxSize().background(Color(0xFF090D15)), contentAlignment = Alignment.Center) {
-            Column(Modifier.widthIn(max = 620.dp).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        Box(Modifier.fillMaxSize().background(HubSurface), contentAlignment = Alignment.Center) {
+            HubWaves()
+            Column(Modifier.widthIn(max = 620.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                HubNoticeLogo()
                 Text(if(recovering)"Reconnecting this device" else when (state.policy) { "suspended" -> "Service suspended"; "blocked" -> "Device blocked"; "removed" -> "Device enrollment removed"; else -> "Checking device status" },
                     color = Color.White, fontSize = 28.sp, textAlign = TextAlign.Center)
                 if (state.restricted) {

@@ -160,11 +160,11 @@ fun ContextMenu(
                             }
                         } else false
                     },
-                contentAlignment = Alignment.TopCenter
+                contentAlignment = Alignment.CenterEnd
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(top = 110.dp)
+                        .padding(end = 22.dp)
                         .width(360.dp)
                         .background(BackgroundElevated, RoundedCornerShape(18.dp))
                         .padding(20.dp),
@@ -367,7 +367,7 @@ private fun ContextMenuItem(
     action: ContextAction,
     isFocused: Boolean
 ) {
-    val bgColor = if (isFocused) Color.White.copy(alpha = 0.1f) else Color.Transparent
+    val bgColor = if (isFocused) HubRed else Color.Transparent
     val borderColor = if (isFocused) Pink else Color.Transparent
 
     Row(

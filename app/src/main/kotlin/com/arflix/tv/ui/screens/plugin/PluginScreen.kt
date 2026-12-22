@@ -246,7 +246,7 @@ fun PluginScreen(
                     .focusProperties { canFocus = false }
                     .clickable { showAddDialog = true }
                     .background(
-                        if (isAddRowFocused) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.05f),
+                        if (isAddRowFocused) com.arflix.tv.ui.components.HubRed else com.arflix.tv.ui.components.HubPanel,
                         RoundedCornerShape(12.dp)
                     )
                     .border(
@@ -576,7 +576,7 @@ fun AddRepoDialog(
                                 .focusRequester(saveFocus)
                                 .onFocusChanged { isSaveFocused = it.isFocused }
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (isSaveFocused) Pink.copy(alpha = 0.35f) else Pink.copy(alpha = 0.15f))
+                                .background(if (isSaveFocused) com.arflix.tv.ui.components.HubRed else com.arflix.tv.ui.components.HubRed.copy(alpha = .55f))
                                 .border(
                                     width = if (isSaveFocused) 2.dp else 1.dp,
                                     color = if (isSaveFocused) Pink else Pink.copy(alpha = 0.4f),
