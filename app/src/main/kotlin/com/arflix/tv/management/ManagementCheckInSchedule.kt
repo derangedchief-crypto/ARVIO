@@ -20,3 +20,13 @@ internal fun managementRetryAfterSeconds(header: String?): Int =
 
 internal fun managementNetworkDelay(now: Long, lastStart: Long, retryNotBefore: Long): Long =
     maxOf(managementCheckInRemaining(now,lastStart),(retryNotBefore-now).coerceAtLeast(0L))
+
+/** Live notifications are optional. Failed authentication must not become a request storm. */
+internal fun managementLiveRetryDelay(failures: Int, status: Int?, retryAfterSeconds: Int = 60): Long {
+    val backoff = (5_000L shl (failures.coerceIn(1, 6) - 1)).coerceAtMost(120_000L)
+    return when (status) {
+        429 -> maxOf(backoff, retryAfterSeconds.coerceIn(60, 3600) * 1000L)
+        401, 403 -> maxOf(backoff, 60_000L)
+        else -> backoff
+    }
+}

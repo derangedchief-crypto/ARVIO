@@ -6,6 +6,7 @@ import android.net.Network
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
@@ -19,6 +20,7 @@ import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.random.Random
 
 internal data class ManagementLiveIdentity(val deviceId: String, val credential: String) {
@@ -67,15 +69,26 @@ internal class ManagementLiveConnection(private val api: ManagementApi) {
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (_: Exception) {
-                        failures = (failures + 1).coerceAtMost(4)
-                        pause = (5_000L shl (failures - 1)).coerceAtMost(30_000)
+                    } catch (failure: Exception) {
+                        failures = (failures + 1).coerceAtMost(6)
+                        pause = managementLiveRetryDelay(
+                            failures,
+                            (failure as? ManagementHttpException)?.status,
+                            (failure as? ManagementHttpException)?.retryAfterSeconds ?: 60,
+                        )
                     } finally {
                         connected = false
                         socket?.cancel()
                         socket = null
                     }
-                    withTimeoutOrNull(pause + Random.nextLong(0, 1000)) { retry.receive() }
+                    // Connectivity callbacks must not collapse a rejected handshake's backoff.
+                    // collectLatest still cancels immediately when the credential changes.
+                    if (failures > 0) {
+                        while (retry.tryReceive().isSuccess) { /* discard stale wake hints */ }
+                        delay(pause + Random.nextLong(0, 1000))
+                    } else {
+                        withTimeoutOrNull(pause + Random.nextLong(0, 1000)) { retry.receive() }
+                    }
                 }
             }
         } finally {
@@ -103,8 +116,17 @@ internal class ManagementLiveConnection(private val api: ManagementApi) {
                 } catch (_: Exception) { webSocket.close(1008, "Invalid notification") }
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null) }
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { if (cont.isActive) cont.resume(Unit) }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { if (cont.isActive) cont.resume(Unit) }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (cont.isActive) {
+                    if (code == 1000) cont.resume(Unit)
+                    else cont.resumeWithException(java.io.IOException("Live connection closed: $code"))
+                }
+            }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (cont.isActive) cont.resumeWithException(
+                    response?.let { ManagementHttpException(it.code, managementRetryAfterSeconds(it.header("Retry-After"))) } ?: t
+                )
+            }
         })
         socket = ws
         cont.invokeOnCancellation { ws.cancel() }
