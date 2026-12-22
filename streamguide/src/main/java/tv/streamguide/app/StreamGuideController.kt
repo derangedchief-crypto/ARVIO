@@ -19,6 +19,8 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
@@ -50,6 +52,7 @@ class StreamGuideController(
     artworkMetadata: ((String) -> String)? = null,
     private val sportsScreenFactory: (Context, TvArtwork) -> SportsScreen = { ctx, art -> SportsScreen(ctx, art) },
     private val sportsMatcher: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor(),
+    private val onPlaybackEvent: (String) -> Unit = {},
 ) : ContextThemeWrapper(context, R.style.AppTheme) {
     private val handler = Handler(Looper.getMainLooper())
     private val logos = LogoStore()
@@ -71,6 +74,12 @@ class StreamGuideController(
     val view: View get() = root
     private var account: ProviderAccount? = null
     private var channels = emptyList<Channel>()
+    private var providerChannels = emptyList<Channel>()
+    private var sortOrder = "provider"
+    private var nextPrebufferSeconds = 0
+    @Volatile private var tunePrebufferSeconds = 0
+    private var stopManagementListener: () -> Unit = {}
+    private var stopImageCacheOwner: () -> Unit = {}
     private var visibleChannels = emptyList<Channel>()
     private var guide = Guide(emptyList())
     private var favorites = mutableSetOf<String>()
@@ -112,15 +121,26 @@ class StreamGuideController(
                 }
             }
         }
-        player = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(
+        val managedLoadControl = object : DefaultLoadControl() {
+            override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean =
+                guideStartBufferReady(parameters.bufferedDurationUs, tunePrebufferSeconds, parameters.rebuffering) &&
+                    super.shouldStartPlayback(parameters)
+            override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
+                !guideStartBufferReady(parameters.bufferedDurationUs, tunePrebufferSeconds, parameters.rebuffering) ||
+                    super.shouldContinueLoading(parameters)
+        }
+        player = ExoPlayer.Builder(this, renderers).setLoadControl(managedLoadControl).setMediaSourceFactory(
             DefaultMediaSourceFactory(this).setDataSourceFactory(
                 DefaultHttpDataSource.Factory().setUserAgent("StreamGuide/0.2")
                     .setConnectTimeoutMs(15000).setReadTimeoutMs(20000).setAllowCrossProtocolRedirects(true),
             ),
         ).build()
         createUi()
+        stopImageCacheOwner = GuideImageCaches.register(this) {
+            logos.clearCache(); artwork.clearCache(); root.invalidate()
+        }
         player.addListener(object : Player.Listener {
-            override fun onRenderedFirstFrame() { renderedFrame = true }
+            override fun onRenderedFirstFrame() { renderedFrame = true; onPlaybackEvent("started") }
             override fun onPlaybackStateChanged(state: Int) {
                 playbackState = when (state) {
                     Player.STATE_BUFFERING -> "Connecting…"
@@ -133,11 +153,23 @@ class StreamGuideController(
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { updateOverlay() }
             override fun onPlayerError(error: PlaybackException) {
+                onPlaybackEvent("error")
                 playbackState = "Playback failed (${error.errorCodeName}). Select the channel to retry."
                 screen.status.text = playbackState
                 if (fullscreen) showControls()
             }
         })
+        stopManagementListener = repository.management.listen {
+            handler.post {
+                if (!destroyed && authorized(null)) {
+                    // Metadata reads can involve the saved XMLTV cache: never parse it on the UI thread.
+                    executor.execute {
+                        val saved = runCatching { repository.saved(credentials) }.getOrNull()
+                        handler.post { if (!destroyed && authorized(null) && saved != null) applySession(saved) }
+                    }
+                }
+            }
+        }
         handler.post(tick)
         signIn(credentials)
     }
@@ -216,7 +248,10 @@ class StreamGuideController(
     }
 
     private fun rebuildLibrary() {
+        channels = managedGuideChannels(providerChannels, repository.management.read(), sortOrder)
+        if (group != null && channels.none { it.group == group }) group = null
         screen.setGroups(channels.map { it.group }.distinct())
+        searchScreen?.submit(channels, guide)
         filterChannels()
         tvHome.submit(channels, guide, favorites, repository.history())
     }
@@ -345,6 +380,8 @@ class StreamGuideController(
         clearLastFrame()
         renderedFrame = false
         playingChannel = channel
+        tunePrebufferSeconds = nextPrebufferSeconds
+        onPlaybackEvent("tune")
         repository.lastChannel = channel.id
         repository.recordHistory(channel.id)
         player.setMediaItem(MediaItem.fromUri(channel.url))
@@ -361,8 +398,8 @@ class StreamGuideController(
     }
 
     private fun toggleFavorite(channel: Channel) {
-        if (!favorites.add(channel.id)) favorites.remove(channel.id)
-        repository.saveFavorites(favorites)
+        repository.management.toggleFavorite(channel.id)
+        favorites = repository.favorites()
         tvHome.submit(channels, guide, favorites, repository.history())
         filterChannels()
         refreshDetails()
@@ -505,9 +542,8 @@ class StreamGuideController(
 
     private fun applySession(session: ProviderSession) {
         account = session.account
-        channels = session.channels
+        providerChannels = session.channels
         guide = session.guide
-        searchScreen?.submit(channels, guide)
         favorites = repository.favorites()
         rebuildLibrary()
         screen.status.text = session.guideWarning ?: libraryMessage()
@@ -573,6 +609,7 @@ class StreamGuideController(
     }
 
     private fun stopPlayback() {
+        if (playingChannel != null) onPlaybackEvent("stop")
         resumePlayback = false
         playingChannel = null
         player.pause()
@@ -799,6 +836,8 @@ class StreamGuideController(
         if (destroyed) return
         clearLastFrame()
         destroyed = true
+        stopManagementListener()
+        stopImageCacheOwner()
         searchScreen?.close()
         closeSports()
         artwork.close()
@@ -820,6 +859,25 @@ class StreamGuideController(
         resetPlayback()
         close()
         onExit()
+    }
+
+    /** Host settings are observed live; a buffer edit takes effect on the next tune only. */
+    fun updateHostSettings(sort: String, prebufferSeconds: Int, preferences: Map<String,String>) {
+        if (destroyed) return
+        nextPrebufferSeconds = prebufferSeconds.takeIf { it in listOf(0,2,5,10) } ?: 0
+        if (sortOrder != sort) { sortOrder = sort; rebuildLibrary() }
+        fun language(value: String?) = when (value) {
+            "English" -> "en"; "French" -> "fr"; "Spanish" -> "es"; "German" -> "de"
+            "Italian" -> "it"; "Portuguese" -> "pt"; else -> null
+        }
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setPreferredAudioLanguage(language(preferences["default_audio_language"]))
+            .setPreferredTextLanguage(language(preferences["default_subtitle"]))
+            .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, preferences["default_subtitle"] in listOf(null,"Off"))
+            .build()
+        video.subtitleView?.setFractionalTextSize(when(preferences["subtitle_size"]) {
+            "Small" -> .04f; "Large" -> .065f; else -> .0533f
+        })
     }
 
     private fun track(dialog: Dialog): Dialog {

@@ -166,6 +166,7 @@ class XtreamClient(private val transport: ProviderTransport = HttpsProviderTrans
                 epg,
                 stream.optString("name"),
                 logo,
+                stream.optInt("num", 0).takeIf { it > 0 } ?: (index + 1),
             )
         }.distinctBy { it.id }
         return ProviderLibrary(ProviderAccount(credentials.username, status, expiresAt, format), channels)

@@ -9,6 +9,7 @@ data class Channel(
     val tvgId: String = "",
     val tvgName: String = "",
     val logo: String = "",
+    val number: Int? = null,
 ) {
     val id: String by lazy {
         val bytes = MessageDigest.getInstance("SHA-256")

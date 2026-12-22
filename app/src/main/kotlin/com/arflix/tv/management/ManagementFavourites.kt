@@ -41,9 +41,10 @@ internal class ManagementFavouriteProtocol(secret: String,private val scope: Str
     }
 }
 
-internal class ManagementFavouriteActions(private val repository: IptvRepository,private val profiles: ProfileManager,private val secret: String) {
+internal class ManagementFavouriteActions(context: android.content.Context,private val repository: IptvRepository,private val profiles: ProfileManager,private val secret: String,
+    private val tv: ManagementStreamGuide = ManagementStreamGuide(context,repository,profiles)) {
     suspend fun capture(accountScope: String): ManagementFavouriteSnapshot {
-        val profile=profiles.getProfileId();val state=repository.readManagedFavourites(profile) {managementAccount(it)?.scope==accountScope}
+        val profile=profiles.getProfileId();val state=tv.favourites(profile,accountScope)
         check(profiles.getProfileId()==profile)
         return ManagementFavouriteProtocol(secret,accountScope).snapshot(state)
     }
@@ -55,7 +56,7 @@ internal class ManagementFavouriteActions(private val repository: IptvRepository
             if(backup.profile_ref!=managementHash(profile))return CommandReceipt(id,"failed","Backup belongs to a different profile/installation; no favourites changed")
             val keys=backup.entries.map { ManagedFavouriteKey(it.kind,it.identity) }
             require(keys.distinct().size==keys.size && keys.all { it.kind in listOf("channel","group") && it.identity.toByteArray(Charsets.UTF_8).size in 1..512 && it.identity.none { c->c.isISOControl() } })
-            val state=repository.readManagedFavourites(profile,keys) {managementAccount(it)?.scope==accountScope};val protocol=ManagementFavouriteProtocol(secret,accountScope)
+            val state=tv.favourites(profile,accountScope,keys);val protocol=ManagementFavouriteProtocol(secret,accountScope)
             if(backup.source_ref!=protocol.source(state))return CommandReceipt(id,"failed","Source configuration changed since backup; no blind favourite restoration")
             require(backup.entries.all { protocol.ref(state,ManagedFavouriteKey(it.kind,it.identity))==it.ref })
             require(backup.content_hash==protocol.content(state,keys.filter { it.kind=="channel" }.map { it.identity },keys.filter { it.kind=="group" }.map { it.identity }))
@@ -70,7 +71,7 @@ internal class ManagementFavouriteActions(private val repository: IptvRepository
                 if(preview.backup_id!=backupId || preview.profile_ref!=backup.profile_ref || preview.source_ref!=backup.source_ref || preview.expected_revision!=protocol.revision(state) || preview.missing_refs.toSet()!=missing.toSet())return CommandReceipt(id,"failed","Favourites or channel availability changed since preview; preview again")
                 if(matched.isEmpty())return CommandReceipt(id,"failed","No backed-up favourites currently resolve; open Live TV/reload the playlist before restoring")
                 if(payload["mode"]=="replace" && missing.isNotEmpty())return CommandReceipt(id,"failed","Replace refused because some saved favourites no longer resolve; use reviewed merge recovery instead")
-                val applied=repository.restoreManagedFavourites(state,matched,payload.getValue("mode")){managementAccount(it)?.scope==accountScope}
+                val applied=tv.restore(state,accountScope,matched,payload.getValue("mode"))
                 if(applied)CommandReceipt(id,"succeeded","Recovered ${matched.size} favourites in one transaction; ${missing.size} missing entries skipped. Live confirmation follows the next check-in.")
                 else CommandReceipt(id,"failed","Recovery conflict or limit exceeded; current favourites were not replaced. Preview again.")
             }

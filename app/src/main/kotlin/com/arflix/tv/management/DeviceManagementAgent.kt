@@ -450,7 +450,7 @@ class DeviceManagementAgent @Inject constructor(
                     val backup=Gson().fromJson(context.getJSONObject("backup").toString(),ManagementFavouriteSnapshot::class.java)
                     val preview=if(context.has("preview"))Gson().fromJson(context.getJSONObject("preview").toString(),ManagementFavouritePreview::class.java) else null
                     if(kind=="restore_favourites") { args["backup_id"]=context.getString("backup_id");require(captureFavourites(current,"pre_restore",true)!=null) }
-                    withTimeoutOrNull(20000) { ManagementFavouriteActions(repository.get(),profiles,current.session.catalogSecret.orEmpty()).execute(id,kind,current.account.scope,args,backup,preview) }
+                    withTimeoutOrNull(20000) { ManagementFavouriteActions(this@DeviceManagementAgent.context,repository.get(),profiles,current.session.catalogSecret.orEmpty()).execute(id,kind,current.account.scope,args,backup,preview) }
                         ?: CommandReceipt(id,"failed","Favourites recovery timed out; request a fresh preview before retrying")
                 }
             } catch(cancelled: CancellationException){throw cancelled} catch(_: Exception){CommandReceipt(id,"failed","Favourites recovery context/safety backup unavailable; no blind restore performed")}
@@ -531,7 +531,7 @@ class DeviceManagementAgent @Inject constructor(
     }
     private fun newInstallation() = UUID.randomUUID().toString().replace("-", "")
     private suspend fun captureFavourites(current: Active,reason: String,force: Boolean): JSONObject? {
-        val snapshot=withTimeoutOrNull(5000) {ManagementFavouriteActions(repository.get(),profiles,current.session.catalogSecret.orEmpty()).capture(current.account.scope)}
+        val snapshot=withTimeoutOrNull(5000) {ManagementFavouriteActions(context,repository.get(),profiles,current.session.catalogSecret.orEmpty()).capture(current.account.scope)}
         if(snapshot==null){current.favouritesStatus="Capture timed out; existing backups retained";publish(current);return null}
         val key=snapshot.profile_ref+":"+snapshot.source_ref;val memo=current.session.favouritesSync?.get(key);val now=System.currentTimeMillis()
         if(!force && memo!=null && memo.substringBefore(':')==snapshot.content_hash && now-(memo.substringAfter(':').toLongOrNull() ?: 0L) in 0..21600000L) {
