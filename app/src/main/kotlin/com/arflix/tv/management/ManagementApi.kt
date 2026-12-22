@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-internal class ManagementHttpException(val status: Int) : IOException("Management HTTP $status")
+internal class ManagementHttpException(val status: Int, val retryAfterSeconds: Int = 60) : IOException("Management HTTP $status")
 
 /** Dedicated fixed-origin client: no shared logging interceptors, cookies or redirects. */
 internal class ManagementApi {
@@ -42,7 +42,7 @@ internal class ManagementApi {
             override fun onResponse(call: Call, response: Response) {
                 try {
                     response.use {
-                        if (!it.isSuccessful) throw ManagementHttpException(it.code)
+                        if (!it.isSuccessful) throw ManagementHttpException(it.code,managementRetryAfterSeconds(it.header("Retry-After")))
                         val source = it.body?.source() ?: throw IOException("Empty management response")
                         source.request(limit.toLong()+1)
                         if (source.buffer.size > limit) throw IOException("Management response too large")

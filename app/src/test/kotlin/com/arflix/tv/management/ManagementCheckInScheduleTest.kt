@@ -25,6 +25,33 @@ class ManagementCheckInScheduleTest {
         assertEquals(0L, managementCheckInRemaining(800_000L, 796_000L))
     }
 
+    @Test fun frequentRecoveryPollsDoNotExhaustTheEnrollmentBudget() {
+        var retryAt=300_000L
+        var registrations=0
+        // Includes wake bursts faster than the normal 15-second poll schedule.
+        for(now in 0L until 3_600_000L step 4_000L){
+            if(managementRecoveryRetryDue("unidentified",true,now,retryAt)){
+                registrations++
+                retryAt=now+300_000L
+            }
+        }
+        assertTrue(registrations in 11..12)
+        assertTrue(registrations<20)
+        assertTrue(managementRecoveryRetryDue("owner_authorized",true,15_000L,300_000L))
+        assertFalse(managementRecoveryRetryDue("restricted",false,600_000L,300_000L))
+    }
+
+    @Test fun rateLimitDeadlineCannotBeShortenedByManualOrNetworkWakes() {
+        for(now in 4_000L until 60_000L step 1_000L)
+            assertEquals(60_000L-now,managementNetworkDelay(now,0L,60_000L))
+        assertEquals(0L,managementNetworkDelay(60_000L,0L,60_000L))
+        assertEquals(60,managementRetryAfterSeconds(null))
+        assertEquals(60,managementRetryAfterSeconds("invalid"))
+        assertEquals(60,managementRetryAfterSeconds("-1"))
+        assertEquals(900,managementRetryAfterSeconds("900"))
+        assertEquals(3600,managementRetryAfterSeconds("999999"))
+    }
+
     @Test fun liveIdentityTracksCredentialRotationWithoutReplacingInstallation() {
         val saved = ManagementSession("a".repeat(64), "b".repeat(32), deviceId="c".repeat(32), credential="d".repeat(64))
         val rotated = saved.copy(credential="e".repeat(64))

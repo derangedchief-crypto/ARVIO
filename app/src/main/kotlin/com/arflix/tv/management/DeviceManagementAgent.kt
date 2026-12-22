@@ -64,6 +64,7 @@ class DeviceManagementAgent @Inject constructor(
         val liveIdentity = MutableStateFlow(managementLiveIdentity(session))
         var status = "Connecting to control center"
         var heartbeat = 60
+        var recoveryRetryAt = 0L
         var nextRenew = 0L
         var nextBackup = 0L
         var recoveryHintsSupported = false
@@ -164,10 +165,11 @@ class DeviceManagementAgent @Inject constructor(
                     val stopNetwork = managementNetworkWake(context) { wake.trySend(Unit); live.reconnect() }
                     var failures = 0
                     var lastStart = SystemClock.elapsedRealtime() - MANAGEMENT_MIN_CHECK_IN_MS
+                    var retryNotBefore = 0L
                     try {
                     while (currentCoroutineContext().isActive) {
                         // Bound bursts across manual retries, network changes and live hints.
-                        delay(managementCheckInRemaining(SystemClock.elapsedRealtime(), lastStart))
+                        delay(managementNetworkDelay(SystemClock.elapsedRealtime(), lastStart,retryNotBefore))
                         while (wake.tryReceive().isSuccess) { /* coalesce already pending hints */ }
                         lastStart = SystemClock.elapsedRealtime()
                         try {
@@ -180,7 +182,10 @@ class DeviceManagementAgent @Inject constructor(
                             if (error is ManagementHttpException && error.status == 401 && current.session.credential != null) {
                                 change(current) { it.copy(credential = null, credentialExpiresAtMs = 0) }
                             }
-                            current.status = if (current.session.policy in setOf("suspended", "blocked", "removed")) "Waiting for provider policy check" else "Control center unavailable — app activation is unchanged"
+                            if(error is ManagementHttpException&&error.status==429){
+                                retryNotBefore=SystemClock.elapsedRealtime()+error.retryAfterSeconds.coerceIn(60,3600)*1000L
+                                current.status="Connection temporarily rate-limited — retry scheduled automatically"
+                            }else current.status = if (current.session.policy in setOf("suspended", "blocked", "removed")) "Waiting for provider policy check" else "Control center unavailable — app activation is unchanged"
                             publish(current)
                             waitForNextCheckIn((5_000L shl (failures - 1)).coerceAtMost(30_000) + Random.nextLong(0, 1000))
                         }
@@ -216,6 +221,7 @@ class DeviceManagementAgent @Inject constructor(
         }
         val id = result.getString("request_id").also { require(it.matches(Regex("[a-f0-9]{32}"))) }
         val token = result.getString("poll_token").also { require(it.matches(Regex("[a-f0-9]{64}"))) }
+        current.recoveryRetryAt=SystemClock.elapsedRealtime()+result.optInt("retry_after_seconds",300).coerceIn(60,900)*1000L
         change(current) { it.copy(requestId = id, pollToken = token, unmanagedUntilMs = 0) }
     }
     private fun delivery(session: ManagementSession) = JSONObject().put("schema_version", 1).put("request_id", session.requestId).put("poll_token", session.pollToken)
@@ -224,8 +230,9 @@ class DeviceManagementAgent @Inject constructor(
         if(policy in setOf("blocked","suspended","removed"))change(current){it.copy(policy=policy,
             recoveryPending=result.optString("status")=="pending"&&policy=="suspended"&&result.optString("recovery_state")!="restricted")}
     }
-    private suspend fun poll(current: Active) {
+    private suspend fun poll(current: Active): Boolean {
         val session = current.session
+        var retryApprovedRecovery = false
         try {
             val result = api.control("/api/device/enrollment/poll", delivery(session))
             require(result.getInt("schema_version") == 1 && result.getString("request_id") == session.requestId && result.getString("installation_id") == session.installationId)
@@ -235,7 +242,10 @@ class DeviceManagementAgent @Inject constructor(
                     if(result.optString("recovery_state").isNotBlank()){
                         current.status=managementRecoveryStatus(result.optString("recovery_state"))
                         current.heartbeat=300
-                        if(result.optBoolean("recovery_retry"))change(current){it.copy(requestId=null,pollToken=null)}
+                        if(managementRecoveryRetryDue(result.optString("recovery_state"),result.optBoolean("recovery_retry"),SystemClock.elapsedRealtime(),current.recoveryRetryAt)){
+                            retryApprovedRecovery=result.optString("recovery_state")=="owner_authorized"
+                            change(current){it.copy(requestId=null,pollToken=null)}
+                        }
                     }else { current.status = "Awaiting provider approval"; current.heartbeat = 60 }
                 }
                 "rejected" -> { current.status = "Enrollment declined — contact your provider"; current.heartbeat = 300 }
@@ -253,6 +263,7 @@ class DeviceManagementAgent @Inject constructor(
             if (error.status == 401 || error.status == 409) change(current) { it.copy(requestId = null, pollToken = null) } else throw error
         }
         publish(current)
+        return retryApprovedRecovery
     }
     private suspend fun confirm(current: Active) {
         val session = current.session
@@ -273,7 +284,15 @@ class DeviceManagementAgent @Inject constructor(
             }
             if (session.pollToken == null) enroll(current)
             if (current.session.pollToken == null) return
-            poll(current)
+            val retryApprovedRecovery=poll(current)
+            // Finish an approved recovery in this cycle, rather than sleeping
+            // for another scheduler cycle after learning of approval.
+            // One additional handshake only: a remaining hold returns to the
+            // normal bounded scheduler, never a recursive registration loop.
+            if(retryApprovedRecovery&&current.session.credential==null){
+                enroll(current)
+                if(current.session.pollToken!=null)poll(current)
+            }
             if (current.session.credential == null) return
         }
         confirm(current)
