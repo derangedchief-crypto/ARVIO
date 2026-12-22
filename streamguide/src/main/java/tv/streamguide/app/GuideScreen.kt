@@ -155,7 +155,7 @@ class GuideScreen(
             leftMargin = context.dp(6); topMargin = context.dp(8); bottomMargin = context.dp(8)
         })
         grid.onExitLeft={showGroups()}
-        grid.onExitUp={if (mobileControls) heading.requestFocus() else showGroups()}
+        grid.onExitUp={if (mobileControls && menu.visibility != VISIBLE) heading.requestFocus() else showGroups()}
         setGroups(emptyList())
         refreshClock()
     }
@@ -331,8 +331,20 @@ class GuideScreen(
     }
     override fun dispatchKeyEvent(event:KeyEvent):Boolean {
         if(event.action==KeyEvent.ACTION_DOWN && menu.hasFocus()) {
-            if(event.keyCode==KeyEvent.KEYCODE_DPAD_RIGHT) {closePanels();return true}
-            if(event.keyCode==KeyEvent.KEYCODE_DPAD_LEFT) {menuHome.requestFocus();return true}
+            if (mobileControls) {
+                if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) { closePanels(); return true }
+                if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    val buttons = groupButtons.values.toList()
+                    val index = buttons.indexOf(findFocus())
+                    if (index >= 0) {
+                        buttons.getOrNull(index + if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1)?.requestFocus()
+                        return true
+                    }
+                }
+            } else {
+                if(event.keyCode==KeyEvent.KEYCODE_DPAD_RIGHT) {closePanels();return true}
+                if(event.keyCode==KeyEvent.KEYCODE_DPAD_LEFT) {menuHome.requestFocus();return true}
+            }
         }
         if(event.action==KeyEvent.ACTION_DOWN && event.keyCode==KeyEvent.KEYCODE_GUIDE) {showGroups();return true}
         return super.dispatchKeyEvent(event)

@@ -353,6 +353,8 @@ class EpgGridView(context: Context) : View(context) {
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> if (selectedRow > 0) selectedRow-- else { onExitUp(); return true }
             KeyEvent.KEYCODE_DPAD_DOWN -> selectedRow = (selectedRow + 1).coerceAtMost(channels.lastIndex)
+            KeyEvent.KEYCODE_PAGE_UP -> selectedRow = (selectedRow - visibleRows.coerceAtLeast(1)).coerceAtLeast(0)
+            KeyEvent.KEYCODE_PAGE_DOWN -> selectedRow = (selectedRow + visibleRows.coerceAtLeast(1)).coerceAtMost(channels.lastIndex)
             KeyEvent.KEYCODE_DPAD_LEFT -> {
                 val active = activeCell(channel)
                 if (active.start <= clock() && active.end > clock()) {
@@ -407,6 +409,32 @@ class EpgGridView(context: Context) : View(context) {
         heldKey = null
         heldChannel = null
         favoriteHandled = false
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_SCROLL &&
+            event.isFromSource(android.view.InputDevice.SOURCE_CLASS_POINTER)) {
+            val vertical = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            val horizontal = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+            if (vertical != 0f || horizontal != 0f) {
+                cancelHold()
+                cancelTouchHold()
+                scroller.abortAnimation()
+                scrollToPosition(scrollPosition - vertical * rowHeight)
+                if (horizontal != 0f) {
+                    windowStart = (windowStart + (horizontal * windowDuration / 3).toLong())
+                        .coerceIn(Timeline.floor(clock()), Timeline.floor(clock()) + 7 * 86400000L)
+                    selectedTime = windowStart
+                }
+                requestFocus()
+                selectedRow = selectedRow.coerceIn(firstRow, (firstRow + visibleRows - 1)
+                    .coerceAtLeast(firstRow)).coerceAtMost(channels.lastIndex).coerceAtLeast(0)
+                notifyHighlight()
+                invalidate()
+                return true
+            }
+        }
+        return super.onGenericMotionEvent(event)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

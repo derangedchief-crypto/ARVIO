@@ -28,6 +28,21 @@ Search includes an alphabet keyboard usable with a TV remote. Programme details
 open over real programme artwork. Settings continues to expose the app's actual
 refresh and sign-out controls.
 
+## Desktop input in the mobile Live TV layout
+
+- Arrow keys browse listings and cards. In the horizontal mobile Categories
+  strip, Left/Right moves between categories and Down returns to listings.
+  Up from the first listing returns to the visible category strip.
+- Enter and numeric-keypad Enter select; holding either in listings retains
+  the existing favorite action. Escape follows the same playback/guide Back
+  behavior as Android Back.
+- Page Up/Down browses a page of channels. Mouse wheel scrolls listings without
+  tuning; horizontal wheel movement browses time.
+- Physical-keyboard Enter in Search submits and focuses the first available
+  result after the search completes. Typing and text-editing keys remain native.
+- These controls retain the phone layout and existing touch gestures.
+  BlueStacks-specific key interception still requires testing in BlueStacks.
+
 ## Visual research
 
 - Rogers official interactive tutorial, version 202.0.2:

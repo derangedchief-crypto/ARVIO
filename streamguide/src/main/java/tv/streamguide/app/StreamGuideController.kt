@@ -146,8 +146,10 @@ class StreamGuideController(
 
     private fun createUi() {
         root = object : FrameLayout(this) {
-            override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-                handleKeyEvent(event) || super.dispatchKeyEvent(event)
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                val key = desktopKey(event)
+                return handleKeyEvent(key) || super.dispatchKeyEvent(key)
+            }
         }.apply {
             setBackgroundColor(Color.BLACK)
             keepScreenOn = true
