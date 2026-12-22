@@ -81,6 +81,7 @@ class StreamGuideController(
     private var filter = "all"
     private var searchQuery = ""
     private var fullscreen = false
+    private var guideOverPlayback = false
     private var backPressed = false
     private var searchScreen: SearchScreen? = null
     private var playbackFromSearch = false
@@ -227,6 +228,7 @@ class StreamGuideController(
     }
 
     private fun showTvHome() {
+        guideOverPlayback = false
         closeSports()
         homeVisible = true
         screen.visibility = View.GONE
@@ -306,11 +308,10 @@ class StreamGuideController(
                                 .setPositiveButton("TV Guide") { _, _ -> showTvGuide() }
                                 .setNegativeButton("Close", null).show())
                         } else {
-                            track(AlertDialog.Builder(this@StreamGuideController).setTitle(event.title)
-                                .setItems(matches.map { it.name }.toTypedArray()) { _, index ->
-                                    tune(matches[index])
+                            track(SportsChannelDialog(this@StreamGuideController, event.title, matches) { channel ->
+                                    tune(channel)
                                     enterFullscreen()
-                                }.setNegativeButton("Cancel", null).show())
+                                }).show()
                         }
                     }
                 }
@@ -606,6 +607,7 @@ class StreamGuideController(
         if (fullscreen) return
         if (player.mediaItemCount == 0) { highlightedChannel?.let(::tune) ?: toast("Select a channel first"); if (player.mediaItemCount == 0) return }
         fullscreen = true
+        guideOverPlayback = false
         onFullscreenChanged(true)
         (video.parent as? android.view.ViewGroup)?.removeView(video)
         tvHome.visibility = View.GONE
@@ -636,6 +638,7 @@ class StreamGuideController(
             playbackFromSearch = false
             searchScreen?.visibility = View.GONE
             showTvGuide()
+            guideOverPlayback = true
         } else if (sportsScreen != null) {
             moveVideoTo(screen.previewSlot)
             sportsScreen?.visibility = View.VISIBLE
@@ -650,6 +653,11 @@ class StreamGuideController(
 
     fun onBackPressed() {
         if (destroyed) return
+        if (guideOverPlayback && !fullscreen && !homeVisible && searchScreen == null &&
+            player.mediaItemCount > 0) {
+            enterFullscreen()
+            return
+        }
         if (capturingFrame) return
         if (renderedFrame && playingChannel != null) {
             captureLastFrame {

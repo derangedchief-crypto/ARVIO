@@ -113,7 +113,7 @@ class MobileLayoutTest {
             if (width < 1920) assertEquals(fullWidth, screen.grid.width)
             else assertTrue(screen.grid.width < fullWidth)
             assertTrue(screen.grid.width >= width / 2)
-            assertEquals(if (width < 1920) 0 else (width * .4f).toInt().coerceAtMost(280), screen.previewSlot.left)
+            assertEquals(if (width < 1920) 0 else (width * .24f).toInt().coerceAtMost(208), screen.previewSlot.left)
             screen.closePanels()
             layout()
             assertEquals(fullWidth, screen.grid.width)

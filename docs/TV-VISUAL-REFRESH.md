@@ -68,6 +68,18 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
+- TV Categories now occupies at most 208dp / 24% of the screen, with 34dp
+  rows, 13sp labels and borderless inactive entries. Mobile category chips
+  retain their touch sizing.
+- Removed the redundant TV Guide footer and divider from Categories; Right
+  returns focus to listings and the category list uses the freed space.
+- Sports channel selection uses a bounded dark picker with event heading,
+  channel/group labels, recycled rows and cyan remote focus instead of the
+  platform's grey alert list. Cancelling leaves Sports and playback untouched.
+- Home and Guide branding is decorative, not a clickable or focusable control.
+- Back from Guide opened over playback restores that same fullscreen stream;
+  Back from fullscreen retains the existing stop-and-return behavior.
+
 - Hub Home startup restores cached categories even when Continue Watching or
   placeholder rows arrive first. Fresh rows remain intact, and delayed skeleton
   setup no longer overwrites a restored feed. Regression coverage exercises both

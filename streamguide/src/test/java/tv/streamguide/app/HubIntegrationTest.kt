@@ -113,6 +113,9 @@ class HubIntegrationTest {
         val screen = descendants(controller.view).filterIsInstance<GuideScreen>().single()
         val home = descendants(controller.view).filterIsInstance<TvHomeScreen>().single()
         val video = descendants(controller.view).filterIsInstance<PlayerView>().single()
+        val brand = descendants(home).single { it.contentDescription == "Extreme Hub" }
+        assertFalse(brand.isFocusable)
+        assertFalse(brand.isClickable)
         val player = requireNotNull(video.player)
         screen.grid.goToNow()
         screen.onFullscreen()
@@ -132,6 +135,12 @@ class HubIntegrationTest {
         assertEquals(media, player.currentMediaItem)
         assertTrue(player.playWhenReady)
         assertSame(screen.previewSlot, video.parent)
+        controller.onBackPressed()
+        assertEquals("Back from the overlaid guide must retain the stream", media, player.currentMediaItem)
+        assertTrue(player.playWhenReady)
+        assertEquals(View.GONE, screen.visibility)
+        assertEquals(View.GONE, home.visibility)
+        assertTrue(descendants(controller.view).any { it is PlaybackOverlay })
         controller.onBackPressed()
         assertEquals(0, player.mediaItemCount)
         assertFalse(player.playWhenReady)
@@ -180,11 +189,17 @@ class HubIntegrationTest {
         assertEquals("Matching must be queued, not run on the UI thread", 1, matchTasks.size)
         matchTasks.remove().run()
         shadowOf(android.os.Looper.getMainLooper()).idle()
+        sports.onEvent(event)
+        val picker = org.robolectric.shadows.ShadowDialog.getLatestDialog() as SportsChannelDialog
+        picker.cancel()
+        assertEquals("Cancelling the picker must not tune a channel", 0, player.mediaItemCount)
+        assertEquals(View.VISIBLE, sports.visibility)
         fun watch() {
             sports.onEvent(event)
             assertTrue("Cached event must not scan the lineup again", matchTasks.isEmpty())
-            val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
-            dialog.listView.performItemClick(null, 0, 0)
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as SportsChannelDialog
+            dialog.channelList.performItemClick(null, 0, 0)
+            assertFalse(dialog.isShowing)
         }
         watch()
         assertEquals(1, player.mediaItemCount)
@@ -290,7 +305,7 @@ class HubIntegrationTest {
         activity.pause().stop().destroy()
     }
 
-    @Test fun homeLogoReturnsToHubAndReleasesPlayerWithoutConfirmation() {
+    @Test fun homeLogoIsDecorativeAndBackReturnsToHubWithoutConfirmation() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         shadowOf(activity.get().packageManager).setSystemFeature("android.hardware.touchscreen", true)
         var exits = 0
@@ -306,7 +321,12 @@ class HubIntegrationTest {
         }
         assertTrue(home.isShown)
         val playerView = descendants(controller.view).filterIsInstance<PlayerView>().single()
-        home.performClick()
+        assertFalse(home.isFocusable)
+        assertFalse(home.isClickable)
+        assertFalse(home.performClick())
+        assertEquals(0, exits)
+        assertNotNull(playerView.player)
+        controller.onBackPressed()
         assertEquals(1, exits)
         assertNull(playerView.player)
         assertNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())

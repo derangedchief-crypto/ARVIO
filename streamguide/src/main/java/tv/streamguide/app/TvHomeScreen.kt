@@ -104,9 +104,8 @@ class TvHomeScreen(
             setImageDrawable(brandLogo)
             contentDescription = "Extreme Hub"
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setOnClickListener { onHub() }
-            isFocusable = true
-            background = focusShape(12)
+            isFocusable = false
+            isClickable = false
         }, LinearLayout.LayoutParams(context.dp(90), context.dp(38)))
         header.addView(Space(context), LinearLayout.LayoutParams(0, 1, 1f))
         nav.gravity = Gravity.CENTER

@@ -182,14 +182,20 @@ class GuideUiTest {
         assertEquals(0, views.count { it.contentDescription == "Open channel categories" })
         assertFalse(views.single { it.contentDescription == "TV guide" }.isFocusable)
         assertEquals(1, views.count { it.contentDescription == "Search channels" })
+        assertFalse(views.any { it.contentDescription == "Return to TV Guide" })
         assertFalse(views.filterIsInstance<android.widget.TextView>().any { it.text == "StreamGuide" || it.text == "Search" })
         val branding = views.filterIsInstance<android.widget.ImageView>().filter { it.contentDescription == "Extreme Hub" }
         assertEquals(1, branding.size)
         assertNotNull(branding.single().drawable)
+        assertFalse(branding.single().isFocusable)
+        assertFalse(branding.single().isClickable)
         val home = views.filterIsInstance<Button>().single { it.contentDescription == "Home — TV home" }
         screen.closePanels()
         assertFalse(home.isShown)
         screen.showGroups()
+        size(screen, 1920, 1080)
+        assertTrue("Categories should leave at least three quarters for guide content",
+            (home.parent as View).width <= screen.width / 4)
         assertTrue(home.isShown)
         assertTrue(screen.backFromPanels())
         assertFalse(home.isShown)
