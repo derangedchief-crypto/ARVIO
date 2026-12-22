@@ -162,7 +162,8 @@ fun AppNavigation(
         navController.navigate(route) {
             popUpTo(Screen.Home.route) { saveState = true }
             launchSingleTop = true
-            restoreState = true
+            // A saved TV entry can carry the previous favourite's launch arguments.
+            restoreState = route != "tv" && !route.startsWith("tv?")
         }
     }
 
@@ -333,6 +334,7 @@ fun AppNavigation(
             val initialStreamUrl = backStackEntry.arguments?.getString("streamUrl")
             HubStreamGuideScreen(
                 currentProfile = currentProfile,
+                initialChannelId = backStackEntry.arguments?.getString("channelId"),
                 initialStreamUrl = initialStreamUrl,
                 onFullscreenChanged = onTvFullscreenChanged,
                 onNavigateToHome = { navigateHome() },

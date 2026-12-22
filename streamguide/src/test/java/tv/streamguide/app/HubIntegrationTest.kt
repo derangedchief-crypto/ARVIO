@@ -21,13 +21,15 @@ import java.util.concurrent.TimeUnit
 class HubIntegrationTest {
     private val credentials = ProviderCredentials("fixture", "not-a-real-password")
 
-    private class Fixture : ProviderTransport {
+    private class Fixture(private val extraChannel: Boolean = false) : ProviderTransport {
         var guideRequests = 0
         val requests = mutableListOf<URI>()
         override fun get(uri: URI, limit: Int): ByteArray {
             requests += uri
             return when {
                 "get_live_categories" in uri.toString() -> """[{"category_id":"1","category_name":"News"}]"""
+                "get_live_streams" in uri.toString() && extraChannel ->
+                    """[{"stream_id":7,"name":"Fixture","category_id":"1","epg_channel_id":"fixture"},{"stream_id":42,"name":"News 42","category_id":"1","epg_channel_id":"fixture"}]"""
                 "get_live_streams" in uri.toString() -> """[{"stream_id":7,"name":"Fixture","category_id":"1","epg_channel_id":"fixture"}]"""
                 else -> """{"user_info":{"auth":1,"status":"Active","username":"fixture","allowed_output_formats":["ts"]}}"""
             }.toByteArray()
@@ -48,6 +50,35 @@ class HubIntegrationTest {
         override fun isShutdown() = stopped
         override fun isTerminated() = stopped
         override fun awaitTermination(timeout: Long, unit: TimeUnit) = stopped
+    }
+
+    @Test fun favouriteOpensOnceInFullscreenAndBackHighlightsTheSelectedChannel() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val fullscreen = mutableListOf<Boolean>()
+        val events = mutableListOf<String>()
+        val controller = StreamGuideController(
+            activity.get(), credentials, "hub-favourite", { true }, {}, {},
+            initialChannelId = "xtream:42",
+            initialStreamUrl = XtreamProvider.stream(credentials, 42, "m3u8"),
+            onFullscreenChanged = { fullscreen += it }, onPlaybackEvent = { events += it },
+            providerClient = XtreamClient(Fixture(extraChannel = true)), executor = ImmediateExecutor(),
+        )
+        activity.get().setContentView(controller.view)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val guide = descendants(controller.view).filterIsInstance<GuideScreen>().single()
+        val player = descendants(controller.view).filterIsInstance<PlayerView>().single().player!!
+        assertEquals(listOf(true), fullscreen)
+        assertEquals(1, events.count { it == "tune" })
+        assertEquals("42.ts", player.currentMediaItem?.localConfiguration?.uri?.lastPathSegment)
+        controller.onBackPressed()
+        assertEquals(listOf(true, false), fullscreen)
+        assertEquals(View.VISIBLE, guide.visibility)
+        var selected: Channel? = null
+        guide.grid.onHighlight = { c, _ -> selected = c }
+        guide.grid.goToNow()
+        assertEquals("News 42", selected?.name)
+        controller.close()
+        activity.pause().stop().destroy()
     }
 
     @Test fun remoteLayoutAndFavouriteChangesReachTheMountedStagingTvScreen() {
