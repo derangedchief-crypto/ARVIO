@@ -2,7 +2,11 @@
 
 [Home and profile revisions](home/index.html): 01–05 show profile management, illustrated cards, PIN, avatar selection and phone editing. 06–19 show Home sections, 20–21 phone Home. Portraits are sample Pravatar images. The shortcuts and All rows picker are proposals. Build the picker from each profile’s enabled, populated rows, including provider-specific and custom catalogs. The examples illustrate layout, not actual availability, dates, schedules or rankings.
 
-Open `index.html` locally. Use the selectors, swipe, or the left and right arrows. The combined gallery starts on Home (16); activation begins at 02. Brand applications are at 137–141. JPGs are independent review images, outside the Android source sets. Film and series artwork is from TMDB for mockup purposes. Sample accounts, QR patterns, codes and availability are illustrative.
+Open `index.html` locally. The combined gallery opens on the six-digit activation field. Use the selectors, swipe, or the left and right arrows. Images 1–4 illustrate first launch, activation, submission and Home. Other screens show alternate states, not mandatory steps. Trial and renewal offers depend on the branded build and provider. The digits are illustrative. Returning customers with verified access do not re-enter a code on every launch.
+
+Reference: `PrimaryActivationGate`, `XtreamGateScreen` and `XtreamGateViewModel` enforce the primary flow. `JellyfinGateScreen` automatically skips on-demand setup. Account linking in Settings and profile PINs are separate from device activation.
+
+JPGs are independent design concepts outside the Android source sets. Film and series artwork is from TMDB for mockup purposes. Sample accounts, QR patterns, codes and availability are illustrative.
 
 ## Navigation intent
 
