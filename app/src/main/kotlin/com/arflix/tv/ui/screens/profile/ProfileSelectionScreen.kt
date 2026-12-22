@@ -27,6 +27,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
+import com.arflix.tv.ui.components.HubLogo
+import com.arflix.tv.ui.components.HubWaves
+import com.arflix.tv.ui.components.HubRed
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -93,7 +97,7 @@ fun ProfileSelectionScreen(
     var isReadyForInput by remember { mutableStateOf(isTouchDevice) }
 
     val density = LocalDensity.current
-    val verticalCenterOffsetDp = if (isTouchDevice) 28.dp else 0.dp
+    val verticalCenterOffsetDp = 0.dp
     val verticalCenterOffsetPx = with(density) { verticalCenterOffsetDp.toPx() }
 
     // Coordinate tracking & 3-step transition states
@@ -107,7 +111,7 @@ fun ProfileSelectionScreen(
     val transitionProgress by animateFloatAsState(
         targetValue = if (isTransitioning) 1f else 0f,
         animationSpec = tween(
-            durationMillis = 420,
+            durationMillis = 230,
             easing = FastOutSlowInEasing
         ),
         label = "profile_transition_progress"
@@ -151,7 +155,7 @@ fun ProfileSelectionScreen(
     LaunchedEffect(isTransitioning) {
         if (isTransitioning) {
             minAnimationCompleted = false
-            delay(620)
+            delay(240)
             minAnimationCompleted = true
         }
     }
@@ -214,6 +218,8 @@ fun ProfileSelectionScreen(
             .onGloballyPositioned { rootCoordinates = it },
         contentAlignment = Alignment.Center
     ) {
+        HubWaves()
+        val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 470
         val backgroundAlpha = if (isTransitioning) {
             (1f - transitionProgress * 2.5f).coerceIn(0f, 1f)
         } else 1f
@@ -225,28 +231,26 @@ fun ProfileSelectionScreen(
                     .offset(y = verticalCenterOffsetDp)
                     .graphicsLayer { alpha = backgroundAlpha }
             ) {
-                // Title
-                Text(
-                    text = com.arflix.tv.branding.AppBrand.name,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    letterSpacing = 6.sp
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
+                if (!compact) {
+                    HubLogo(Modifier.size(180.dp, 42.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
+                }
 
                 Text(
                     text = if (uiState.isManageMode) stringResource(R.string.manage_profiles) else stringResource(R.string.whos_watching),
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = Color.White.copy(alpha = 0.8f)
+                    fontSize = if (compact) 21.sp else 30.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
                 )
 
-                Spacer(modifier = Modifier.height(48.dp))
+                Spacer(modifier = Modifier.height(if (compact) 12.dp else 28.dp))
 
                 // Profile avatars row
-                val avatarSize = if (isTouchDevice) 90.dp else 120.dp
+                val avatarSize = when {
+                    compact -> 82.dp
+                    isTouchDevice -> 128.dp
+                    else -> 132.dp
+                }
                 val avatarSpacing = if (isTouchDevice) 16.dp else 24.dp
 
                 if (uiState.isLoading) {
@@ -337,7 +341,7 @@ fun ProfileSelectionScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(48.dp))
+                Spacer(modifier = Modifier.height(if (compact) 12.dp else 28.dp))
 
                 // Manage Profiles button
                 ManageProfilesButton(
@@ -350,7 +354,7 @@ fun ProfileSelectionScreen(
                 )
 
                 if (!isCloudConnected) {
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(if (compact) 6.dp else 14.dp))
 
                     // Cloud connect button — focusable on TV, tappable on mobile
                     CloudConnectButton(
@@ -526,7 +530,7 @@ private fun ProfileAvatar(
 ) {
     var isFocused by remember { mutableIntStateOf(0) }
     val scale by animateFloatAsState(
-        targetValue = if (isFocused > 0) 1.1f else 1f,
+        targetValue = if (isFocused > 0) 1.035f else 1f,
         animationSpec = tween(150),
         label = "scale"
     )
@@ -543,17 +547,35 @@ private fun ProfileAvatar(
             modifier = Modifier.onGloballyPositioned { onAvatarPositioned(it) }
         ) {
             val avatarContent: @Composable () -> Unit = {
-                ProfileAvatarVisual(
-                    profile = profile,
-                    letterFontSize = 48.sp,
-                    iconPadding = 12.dp
-                )
+                Box(Modifier.fillMaxSize()) {
+                    ProfileAvatarVisual(
+                        profile = profile,
+                        letterFontSize = 40.sp,
+                        iconPadding = 14.dp,
+                        modifier = if (profile.avatarImageVersion > 0) Modifier else Modifier.padding(bottom = 22.dp)
+                    )
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                        0f to Color.Transparent, .5f to Color.Transparent, 1f to Color(0xF207080B)
+                    )))
+                    if (isActiveProfile) Box(Modifier.padding(9.dp).size(22.dp, 5.dp)
+                        .background(HubRed, RoundedCornerShape(3.dp)))
+                    Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (profile.isKidsProfile) "${profile.name} · Kids" else profile.name,
+                            fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+                            modifier = Modifier.weight(1f), maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                        if (profile.isLocked) Icon(Icons.Default.Lock, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                    }
+                }
             }
 
             if (isTouchDevice) {
                 Box(
                     modifier = Modifier
-                        .size(avatarSize)
+                        .size(avatarSize, avatarSize * 1.28f)
                         .scale(scale)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onClick() }
@@ -562,7 +584,7 @@ private fun ProfileAvatar(
                 Surface(
                     onClick = onClick,
                     modifier = Modifier
-                        .size(avatarSize)
+                        .size(avatarSize, avatarSize * 1.28f)
                         .scale(scale)
                         .onFocusChanged { focusState ->
                             val wasFocused = isFocused > 0
@@ -589,7 +611,7 @@ private fun ProfileAvatar(
             if (isManageMode) {
                 Box(
                     modifier = Modifier
-                        .size(avatarSize)
+                        .size(avatarSize, avatarSize * 1.28f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color.Black.copy(alpha = 0.6f))
                         .then(if (isTouchDevice) Modifier.clickable { onClick() } else Modifier),
@@ -604,16 +626,6 @@ private fun ProfileAvatar(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text(
-            text = if (profile.isKidsProfile) "${profile.name} · Kids" else profile.name,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (isFocused > 0) Color.White else Color.White.copy(alpha = 0.7f),
-            textAlign = TextAlign.Center
-        )
 
     }
 }

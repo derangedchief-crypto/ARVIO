@@ -83,10 +83,7 @@ fun ArvioLoadingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.arvio_loading_logo),
-                contentDescription = com.arflix.tv.branding.AppBrand.name,
-                contentScale = ContentScale.Fit,
+            HubLogo(
                 modifier = Modifier
                     .fillMaxWidth(0.58f)
                     .widthIn(max = 360.dp)
@@ -103,7 +100,7 @@ fun ArvioLoadingScreen(
             SimpleLoadingDots(
                 dotCount = 4,
                 dotSize = 12.dp,
-                color = PurplePrimary
+                color = HubRed
             )
 
             if (showText) {

@@ -630,7 +630,7 @@ fun ArvioLoadingScreen() {
             val lineEndX = center.x + halfWidth
 
             drawLine(
-                color = Color(0xFF00F0D0).copy(alpha = 0.32f * progress),
+                color = com.arflix.tv.ui.components.HubRed.copy(alpha = 0.8f * progress),
                 start = Offset(lineStartX, baselineY),
                 end = Offset(lineEndX, baselineY),
                 strokeWidth = 1.6.dp.toPx(),
@@ -650,13 +650,12 @@ fun ArvioLoadingScreen() {
             )
         }
 
-        Image(
-            painter = painterResource(id = R.drawable.arvio_loading_logo),
-            contentDescription = com.arflix.tv.branding.AppBrand.name,
+        com.arflix.tv.ui.components.HubLogo(
+            stacked = true,
             modifier = Modifier
                 .padding(horizontal = 24.dp)
-                .fillMaxWidth(0.52f)
-                .widthIn(max = 320.dp)
+                .widthIn(max = 422.dp)
+                .fillMaxWidth()
                 .graphicsLayer {
                     alpha = reveal.value * logoAlpha
                     val scale = 0.88f + (0.12f * reveal.value)
@@ -664,7 +663,6 @@ fun ArvioLoadingScreen() {
                     scaleY = scale
                     translationY = (1f - reveal.value) * 18.dp.toPx()
                 },
-            contentScale = ContentScale.Fit,
         )
     }
 }

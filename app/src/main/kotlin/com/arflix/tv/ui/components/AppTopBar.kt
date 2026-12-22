@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -134,7 +135,8 @@ fun AppTopBar(
                 .padding(start = AppTopBarHorizontalPadding, end = AppTopBarHorizontalPadding, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // ── LEFT: Profile avatar (only if multiple profiles) ──
+            HubLogo(Modifier.width(139.dp).height(36.dp))
+            Spacer(Modifier.width(16.dp))
             if (showProfile && profile != null) {
                 TopBarProfileAvatar(
                     profile = profile,
@@ -194,12 +196,11 @@ private fun TopBarNavChip(
     isFocused: Boolean,
     isSelected: Boolean
 ) {
-    val accent = resolveAccentColor(fallback = Color.White)
+    val accent = resolveAccentColor(fallback = HubRed)
 
     val containerColor by animateColorAsState(
         targetValue = when {
-            isFocused -> Color.White.copy(alpha = 0.2f)
-            isSelected -> Color.White.copy(alpha = 0.1f)
+            isFocused -> Color.White
             else -> Color.Transparent
         },
         animationSpec = tween(AnimationConstants.DURATION_FAST),
@@ -207,8 +208,8 @@ private fun TopBarNavChip(
     )
     val iconColor by animateColorAsState(
         targetValue = when {
-            isFocused -> Color.White  // focused icon stays white (wins over selected)
-            isSelected -> accent  // selected icon gets accent
+            isFocused -> Color.Black
+            isSelected -> Color.White
             else -> Color.White.copy(alpha = 0.62f)
         },
         animationSpec = tween(AnimationConstants.DURATION_FAST),
@@ -216,8 +217,8 @@ private fun TopBarNavChip(
     )
     val textColor by animateColorAsState(
         targetValue = when {
-            isFocused -> Color.White  // focused text stays white (wins over selected)
-            isSelected -> accent  // selected text gets accent
+            isFocused -> Color.Black
+            isSelected -> Color.White
             else -> Color.White.copy(alpha = 0.68f)
         },
         animationSpec = tween(AnimationConstants.DURATION_FAST),
@@ -236,17 +237,23 @@ private fun TopBarNavChip(
 
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
+            .drawBehind {
+                if (isSelected && !isFocused) {
+                    drawLine(accent, androidx.compose.ui.geometry.Offset(10.dp.toPx(), size.height),
+                        androidx.compose.ui.geometry.Offset(size.width - 10.dp.toPx(), size.height), 5.dp.toPx())
+                }
+            }
+            .clip(RoundedCornerShape(9.dp))
             .background(containerColor)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 9.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(
+        if (item == SidebarItem.SEARCH) Icon(
             imageVector = item.icon,
             contentDescription = label,
             tint = iconColor,

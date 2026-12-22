@@ -3744,12 +3744,12 @@ private fun MobileActionButton(
 ) {
     val shape = RoundedCornerShape(percent = 50)
     val targetBgColor = when {
-        isPrimary -> Color.White
+        isPrimary -> com.arflix.tv.ui.components.HubRed
         isOutlined -> Color.Transparent
         isActive -> Color.White.copy(alpha = 0.15f)
         else -> Color.White.copy(alpha = 0.08f)
     }
-    val targetContentColor = if (isPrimary) Color.Black else Color.White.copy(alpha = 0.92f)
+    val targetContentColor = if (isPrimary) Color.White else Color.White.copy(alpha = 0.92f)
     val targetBorderColor = if (isOutlined) Color.White.copy(alpha = if (isActive) 0.55f else 0.22f) else Color.Transparent
 
     val bgColor by animateColorAsState(targetValue = targetBgColor, animationSpec = tween(200), label = "btn_bg")
@@ -3871,7 +3871,7 @@ private fun PremiumActionButton(
     val collapsedPadding = 0.dp
     val labelSpacing = 8.dp
     val labelExtraWidth = 12.dp
-    val showLabel = isFocused && text.isNotBlank()
+    val showLabel = (isFocused || isPrimary) && text.isNotBlank()
 
     val labelWidthPx = remember(text, density) {
         if (text.isBlank()) 0 else {
@@ -3913,14 +3913,14 @@ private fun PremiumActionButton(
     )
 
     // Resolve accent color for focused button backgrounds
-    val accent = resolveAccentColor(fallback = Color.White)
+    val accent = resolveAccentColor(fallback = com.arflix.tv.ui.components.HubRed)
 
     // Animated background color - button fills with accent when focused
     val backgroundColor by animateColorAsState(
         targetValue = when {
             isFocused && isPrimary -> accent
             isFocused -> accent
-            else -> Color.Transparent
+            else -> Color.White.copy(alpha = 0.12f)
         },
         animationSpec = tween(150),
         label = "button_bg"

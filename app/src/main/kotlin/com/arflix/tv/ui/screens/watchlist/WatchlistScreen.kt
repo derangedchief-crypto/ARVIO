@@ -1332,7 +1332,7 @@ private fun SelectablePill(
         label = "pill-focus-scale"
     )
     val background = when {
-        selected -> Color.White.copy(alpha = if (focused) 0.16f else 0.11f)
+        selected -> com.arflix.tv.ui.components.HubRed.copy(alpha = if (focused) 1f else 0.82f)
         focused -> Color.White.copy(alpha = 0.065f)
         else -> Color.White.copy(alpha = 0.045f)
     }

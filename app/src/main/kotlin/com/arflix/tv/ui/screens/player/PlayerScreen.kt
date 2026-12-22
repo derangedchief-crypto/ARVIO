@@ -260,7 +260,7 @@ fun PlayerScreen(
     onBack: () -> Unit = {},
     onPlayNext: (EpisodeIdentity, String?, String?, String?) -> Unit = { _, _, _, _ -> }
 ) {
-    val playerAccent = LocalAccentColorOverride.current ?: Color.White
+    val playerAccent = LocalAccentColorOverride.current ?: com.arflix.tv.ui.components.HubRed
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -4295,7 +4295,7 @@ private fun PlayerIconButton(
     onUpKey: () -> Unit = {},
     onDownKey: () -> Unit = {}
 ) {
-    val btnAccent = LocalAccentColorOverride.current ?: Color.White
+    val btnAccent = LocalAccentColorOverride.current ?: com.arflix.tv.ui.components.HubRed
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.15f else 1f, label = "iconScale")
 
@@ -4328,7 +4328,8 @@ private fun PlayerIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (focused) Color.Black else Color.White.copy(alpha = 0.6f),
+            tint = if (!focused) Color.White.copy(alpha = 0.8f)
+                else if (btnAccent == com.arflix.tv.ui.components.HubRed) Color.White else Color.Black,
             modifier = Modifier.size(iconSize)
         )
     }
@@ -4401,7 +4402,7 @@ private fun PulsingLogo(
                     )
                     // Filled arc
                     drawArc(
-                        color = Color.White,
+                        color = com.arflix.tv.ui.components.HubRed,
                         startAngle = -90f,
                         sweepAngle = 360f * animatedProgress,
                         useCenter = false,
@@ -4420,20 +4421,12 @@ private fun PulsingLogo(
                         model = logoUrl, contentDescription = title, contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxWidth(0.76f).height(152.dp)
                     )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(74.dp)
-                            .border(3.dp, Color.White.copy(alpha = 0.9f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .background(Color.White.copy(alpha = 0.95f), CircleShape)
-                        )
-                    }
-                }
+                } else if (com.arflix.tv.branding.AppBrand.id.isBlank()) {
+                    androidx.compose.foundation.Image(
+                        androidx.compose.ui.res.painterResource(com.arflix.tv.R.drawable.hub_round),
+                        title, Modifier.size(86.dp)
+                    )
+                } else com.arflix.tv.ui.components.HubLogo(Modifier.size(110.dp))
             }
         }
 

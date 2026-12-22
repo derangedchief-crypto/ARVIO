@@ -73,6 +73,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import com.arflix.tv.ui.components.HubLogo
+import com.arflix.tv.ui.components.HubRed
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -250,6 +254,8 @@ private class HomeFocusState(
     initialSidebarIndex: Int = 1
 ) {
     var isSidebarFocused by mutableStateOf(false)
+    var shortcutIndex by mutableIntStateOf(-1)
+    var showRowPicker by mutableStateOf(false)
     var sidebarFocusIndex by mutableIntStateOf(initialSidebarIndex)
     var currentRowIndex by mutableIntStateOf(initialRowIndex)
     var currentItemIndex by mutableIntStateOf(initialItemIndex)
@@ -331,6 +337,69 @@ private fun chooseContinueWatchingCategory(first: Category, second: Category): C
         firstHasRealItems && !secondHasRealItems -> first
         second.items.size > first.items.size -> second
         else -> first
+    }
+}
+
+private fun homeRowsHeight(screenHeight: Int) = (screenHeight * .38f).dp.coerceIn(253.dp, 362.dp)
+
+private fun populatedHomeRows(categories: List<Category>) =
+    categories.indices.filter { index -> categories[index].items.any { !it.isPlaceholder } }
+
+@Composable
+private fun HomeShortcuts(
+    categories: List<Category>, rows: List<Int>, focus: Int,
+    inset: androidx.compose.ui.unit.Dp, onAll: () -> Unit, onJump: (Int) -> Unit
+) {
+    if (rows.isEmpty()) return
+    val list = rememberLazyListState()
+    LaunchedEffect(focus, rows.size) {
+        if (focus >= 0) list.scrollToItem(focus.coerceAtMost(rows.size))
+    }
+    LazyRow(
+        state = list,
+        contentPadding = PaddingValues(horizontal = inset),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp)
+    ) {
+        items(rows.size + 1) { index ->
+            val row = rows.getOrNull(index - 1)
+            val selected = focus == index
+            Box(
+                Modifier.clip(RoundedCornerShape(20.dp))
+                    .background(if (selected) Color.White else Color(0xF222242C))
+                    .clickable { if (row == null) onAll() else onJump(row) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(if (row == null) stringResource(R.string.hub_all_rows) else localizedCategoryTitle(categories[row]),
+                    color = if (selected) Color.Black else Color.White, fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeRowPicker(
+    categories: List<Category>, rows: List<Int>, onDismiss: () -> Unit, onJump: (Int) -> Unit
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        val first = remember { FocusRequester() }
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.8f).background(Color(0xFF101116), RoundedCornerShape(18.dp))
+            .padding(20.dp)) {
+            Text(stringResource(R.string.hub_all_rows), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            LazyColumn(Modifier.padding(top = 12.dp)) {
+                itemsIndexed(rows, key = { _, index -> categories[index].id }) { position, index ->
+                    var focused by remember { mutableStateOf(false) }
+                    Text(localizedCategoryTitle(categories[index]), fontSize = 17.sp, color = Color.White,
+                        modifier = Modifier.fillMaxWidth()
+                            .then(if (position == 0) Modifier.focusRequester(first) else Modifier)
+                            .onFocusChanged { focused = it.isFocused }
+                            .background(if (focused) HubRed else Color.Transparent, RoundedCornerShape(8.dp))
+                            .clickable { onJump(index) }.padding(14.dp))
+                    if (position == 0) LaunchedEffect(Unit) { first.requestFocus() }
+                }
+            }
+        }
     }
 }
 
@@ -1865,11 +1934,7 @@ private fun HomeHeroLayer(
     } else {
         // TV hero: full-screen overlay with clearlogo
         val configuration = LocalConfiguration.current
-        val contentRowHeight = (configuration.screenHeightDp * 0.34f).dp.coerceIn(240.dp, 320.dp)
-        val contentRowBottomPadding = 12.dp
-        val contentRowTopPadding = contentRowHeight + contentRowBottomPadding
-        val buttonsBottomPadding = contentRowTopPadding - 10.dp
-        val heroBottomPadding = buttonsBottomPadding + if (configuration.screenHeightDp < 720) 34.dp else 34.dp
+        val heroBottomPadding = homeRowsHeight(configuration.screenHeightDp) + 12.dp
 
         Box(
             modifier = Modifier
@@ -2177,6 +2242,7 @@ internal fun MobileHeroCarousel(
                 } else {
                     Spacer(modifier = Modifier.size(38.dp))
                 }
+                HubLogo(Modifier.width(144.dp).height(34.dp))
                 Icon(
                     imageVector = Icons.Filled.Search,
                     contentDescription = stringResource(R.string.search),
@@ -2245,6 +2311,7 @@ internal fun MobileHeroCarousel(
             } else {
                 Spacer(modifier = Modifier.size(38.dp))
             }
+            HubLogo(Modifier.width(144.dp).height(34.dp))
             Icon(
                 imageVector = Icons.Filled.Search,
                 contentDescription = stringResource(R.string.search),
@@ -2411,12 +2478,25 @@ private fun HomeInputLayer(
     // profile switcher). Focus navigation includes it as the first focusable item.
     val hasProfile = currentProfile != null
     val maxSidebarIndex = topBarMaxIndex(hasProfile)
+    val shortcuts = remember(categories) { populatedHomeRows(categories) }
+    fun jumpToRow(row: Int) {
+        val category = categories.getOrNull(row) ?: return
+        focusState.showRowPicker = false
+        focusState.shortcutIndex = -1
+        focusState.isSidebarFocused = false
+        focusState.userHasNavigated = true
+        preferredCategoryId = category.id
+        focusState.currentRowIndex = row
+        focusState.currentItemIndex = (focusState.rowItemIndicesByCategoryId[category.id] ?: 0)
+            .coerceIn(0, category.items.lastIndex.coerceAtLeast(0))
+        focusState.lastNavEventTime = SystemClock.elapsedRealtime()
+    }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
     }
-    LaunchedEffect(rootHasFocus, isContextMenuOpen, isMobile) {
-        if (isMobile || isContextMenuOpen || rootHasFocus) return@LaunchedEffect
+    LaunchedEffect(rootHasFocus, isContextMenuOpen, isMobile, focusState.showRowPicker) {
+        if (isMobile || isContextMenuOpen || rootHasFocus || focusState.showRowPicker) return@LaunchedEffect
         delay(focusRecoveryDelayMs)
         if (!rootHasFocus && !isContextMenuOpen) {
             runCatching { focusRequester.requestFocus() }
@@ -2471,6 +2551,10 @@ private fun HomeInputLayer(
     BackHandler {
         selectPressedInHome = false
         selectDownAtMs = 0L
+        if (focusState.shortcutIndex >= 0) {
+            focusState.shortcutIndex = -1
+            return@BackHandler
+        }
         if (focusState.isSidebarFocused) {
             onExitApp()
         } else {
@@ -2545,6 +2629,26 @@ private fun HomeInputLayer(
                 return@onPreviewKeyEvent true
             }
 
+            if (focusState.shortcutIndex >= 0 && event.type == KeyEventType.KeyDown) {
+                val index = focusState.shortcutIndex.coerceAtMost(shortcuts.size)
+                when (event.key) {
+                    Key.DirectionLeft, Key.DirectionRight -> {
+                        val delta = if ((event.key == Key.DirectionRight) != isRtl) 1 else -1
+                        focusState.shortcutIndex = (index + delta).coerceIn(0, shortcuts.size)
+                    }
+                    Key.DirectionUp -> {
+                        focusState.shortcutIndex = -1
+                        focusState.isSidebarFocused = true
+                    }
+                    Key.DirectionDown, Key.Back, Key.Escape -> focusState.shortcutIndex = -1
+                    Key.Enter, Key.DirectionCenter -> if (event.nativeKeyEvent.repeatCount == 0) {
+                        if (index == 0) focusState.showRowPicker = true
+                        else jumpToRow(shortcuts[index - 1])
+                    }
+                    else -> return@onPreviewKeyEvent false
+                }
+                return@onPreviewKeyEvent true
+            }
             val moveNext = {
                 if (focusState.isSidebarFocused) {
                     if (focusState.sidebarFocusIndex < maxSidebarIndex) {
@@ -2565,6 +2669,7 @@ private fun HomeInputLayer(
             val movePrev = {
                 if (!focusState.isSidebarFocused) {
                     if (focusState.currentItemIndex == 0) {
+                        if (shortcuts.isNotEmpty()) focusState.shortcutIndex = 0
                         true
                     } else {
                         focusState.currentItemIndex--
@@ -2643,7 +2748,8 @@ private fun HomeInputLayer(
                             categories.getOrNull(focusState.currentRowIndex)?.id?.let { categoryId ->
                                 focusState.rowItemIndicesByCategoryId[categoryId] = focusState.currentItemIndex
                             }
-                            focusState.isSidebarFocused = true
+                            if (shortcuts.isNotEmpty()) focusState.shortcutIndex = 0
+                            else focusState.isSidebarFocused = true
                             true
                         }
                     }
@@ -2777,6 +2883,9 @@ private fun HomeInputLayer(
             .then(keyEventModifier)
     ) {
         if (!isMobile) {
+            if (focusState.showRowPicker) {
+                HomeRowPicker(categories, shortcuts, { focusState.showRowPicker = false }, ::jumpToRow)
+            }
             AppTopBar(
                 selectedItem = SidebarItem.HOME,
                 isFocused = focusState.isSidebarFocused,
@@ -2952,8 +3061,18 @@ private fun MobileHomeRowsLayer(
     onCategoryVisiblePosition: (String, Int) -> Unit = { _, _ -> }
 ) {
     val mobileItemSpacing = 14.dp
+    val mobileList = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val shortcuts = remember(categories) { populatedHomeRows(categories) }
+    var showPicker by remember { mutableStateOf(false) }
+    fun jump(row: Int) {
+        showPicker = false
+        scope.launch { mobileList.scrollToItem(row + 2) }
+    }
+    if (showPicker) HomeRowPicker(categories, shortcuts, { showPicker = false }, ::jump)
 
     LazyColumn(
+        state = mobileList,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -2972,6 +3091,9 @@ private fun MobileHomeRowsLayer(
             )
         }
 
+        item(key = "mobile_shortcuts") {
+            HomeShortcuts(categories, shortcuts, -1, contentStartPadding, { showPicker = true }, ::jump)
+        }
         itemsIndexed(
             items = categories,
             key = { _, category -> stableHomeRowKey("mobile", category.id) },
@@ -3269,7 +3391,8 @@ private fun TvHomeRowsLayer(
             .fillMaxSize()
             .padding(top = 24.dp)
     ) {
-        val rowsViewportHeight = (maxHeight * 0.31f).coerceIn(260.dp, 340.dp)
+        val shortcuts = remember(categories) { populatedHomeRows(categories) }
+        val rowsViewportHeight = homeRowsHeight(LocalConfiguration.current.screenHeightDp)
         val listState = rememberLazyListState()
         var lastAppliedTargetIndex by remember { mutableIntStateOf(-1) }
         val targetIndex = localCurrentRowIndex.coerceIn(0, (renderedCategories.size - 1).coerceAtLeast(0))
@@ -3326,7 +3449,7 @@ private fun TvHomeRowsLayer(
         }
         // Keep rows in the lower portion of the screen so hero metadata has dedicated space,
         // matching the separation used on Details.
-        Box(
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
@@ -3334,6 +3457,14 @@ private fun TvHomeRowsLayer(
                 .arvioManualBringIntoViewBoundary()
                 .clipToBounds()
         ) {
+            HomeShortcuts(categories, shortcuts, focusState.shortcutIndex, contentStartPadding,
+                { focusState.showRowPicker = true }) { row ->
+                focusState.isSidebarFocused = false
+                focusState.shortcutIndex = -1
+                focusState.lastNavEventTime = SystemClock.elapsedRealtime()
+                focusState.currentRowIndex = row
+                focusState.currentItemIndex = focusState.rowItemIndicesByCategoryId[categories[row].id] ?: 0
+            }
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(bottom = rowsViewportHeight),
@@ -3355,7 +3486,8 @@ private fun TvHomeRowsLayer(
                     }
                 ) { index, category ->
                     val actualRowIndex = rowWindowStart + index
-                    val rowIsFocused = !focusState.isSidebarFocused && actualRowIndex == focusState.currentRowIndex
+                    val rowIsFocused = !focusState.isSidebarFocused && focusState.shortcutIndex < 0 &&
+                        actualRowIndex == focusState.currentRowIndex
                     val rowKey = remember(category.id) { "home:${category.id}" }
                     val rowUsePosterCards = rememberCatalogueRowLayoutMode(rowKey) == CardLayoutMode.POSTER
                     val rowHeight = if (rowUsePosterCards) 245.dp else 202.dp
@@ -3798,6 +3930,7 @@ private fun ContentRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (isCurrentRow) Box(Modifier.size(4.dp, 17.dp).background(HubRed, RoundedCornerShape(2.dp)))
             Text(
                 text = localizedCategoryTitle(category),
                 style = ArflixTypography.sectionTitle.copy(

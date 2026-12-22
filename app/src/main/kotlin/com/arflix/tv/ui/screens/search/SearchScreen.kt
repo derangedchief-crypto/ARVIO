@@ -693,7 +693,7 @@ private fun SearchInputBar(
                 cursorColor = Color.White,
                 focusedContainerColor = BackgroundCard,
                 unfocusedContainerColor = BackgroundCard,
-                focusedIndicatorColor = Color.White,
+                focusedIndicatorColor = com.arflix.tv.ui.components.HubRed,
                 unfocusedIndicatorColor = Color.White.copy(alpha = 0.18f)
             ),
             shape = RoundedCornerShape(10.dp),
@@ -853,7 +853,7 @@ private fun GlowChip(
     val accentColor = resolveAccentColor(fallback = Color.White)
     val backgroundColor = when {
         focused -> Color.White.copy(alpha = 0.12f)
-        isSelected -> Color.White.copy(alpha = 0.92f)
+        isSelected -> com.arflix.tv.ui.components.HubRed
         else -> Color.White.copy(alpha = 0.075f)
     }
     val borderColor = when {
@@ -889,7 +889,7 @@ private fun GlowChip(
             ),
             color = when {
                 focused -> Color.White                // White text on dark bg
-                isSelected -> Color.Black             // Black text on bright bg
+                isSelected -> Color.White
                 else -> Color.White.copy(alpha = 0.84f)
             },
             maxLines = 1

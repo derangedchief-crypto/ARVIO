@@ -5,6 +5,7 @@
 
     <!-- Navigation -->
     <string name="home">Home</string>
+    <string name="hub_all_rows">All rows</string>
     <string name="search">Search</string>
     <string name="watchlist">Watchlist</string>
     <string name="settings">Settings</string>

@@ -5255,8 +5255,8 @@ private fun SettingsSectionItem(
     onClick: () -> Unit = {}
 ) {
     val bgColor = when {
-        isFocused -> Color.White.copy(alpha = 0.12f)
-        isSelected -> Color.White.copy(alpha = 0.07f)
+        isFocused -> com.arflix.tv.ui.components.HubRed.copy(alpha = 0.28f)
+        isSelected -> Color.White.copy(alpha = 0.1f)
         else -> Color.Transparent
     }
     val textColor = when {
