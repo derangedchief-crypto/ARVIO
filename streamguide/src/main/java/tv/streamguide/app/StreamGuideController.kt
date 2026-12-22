@@ -50,6 +50,7 @@ class StreamGuideController(
     artworkMetadata: ((String) -> String)? = null,
     private val sportsScreenFactory: (Context, TvArtwork) -> SportsScreen = { ctx, art -> SportsScreen(ctx, art) },
     private val sportsMatcher: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor(),
+    private val homeExecutor: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor(),
 ) : ContextThemeWrapper(context, R.style.AppTheme) {
     private val handler = Handler(Looper.getMainLooper())
     private val logos = LogoStore()
@@ -191,7 +192,8 @@ class StreamGuideController(
         }
         screen.previewSlot.addView(video, 0, FrameLayout.LayoutParams(-1, -1))
         root.addView(screen, FrameLayout.LayoutParams(-1, -1))
-        tvHome = TvHomeScreen(this, logos, brandLogo, artwork, executor).apply {
+        tvHome = TvHomeScreen(this, logos, brandLogo, artwork, homeExecutor,
+            repository.onNowIds(), repository::saveOnNow).apply {
             onSports = ::showSports
             onHub = ::returnToHub
             onGuide = ::showTvGuide
@@ -818,6 +820,7 @@ class StreamGuideController(
         logos.close()
         executor.shutdownNow()
         sportsMatcher.shutdownNow()
+        homeExecutor.shutdownNow()
         onFullscreenChanged(false)
     }
 

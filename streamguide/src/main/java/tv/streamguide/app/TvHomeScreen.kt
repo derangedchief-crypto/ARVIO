@@ -20,6 +20,8 @@ class TvHomeScreen(
     brandLogo: android.graphics.drawable.Drawable? = null,
     private val artwork: TvArtwork? = null,
     private val lineupExecutor: java.util.concurrent.Executor = java.util.concurrent.Executor { it.run() },
+    private val initialOnNowIds: List<String> = emptyList(),
+    private val saveOnNow: (List<String>) -> Unit = {},
 ) : FrameLayout(context) {
     val backdrop = FrameLayout(context)
     private val lastFrame = ImageView(context).apply {
@@ -79,6 +81,8 @@ class TvHomeScreen(
     private val onNowChannels = OnNowChannels()
     private var onNowItems = emptyList<Channel>()
     private var lineupGeneration = 0
+    private var selectionMinute = -1L
+    private var needsInitialFocus = true
     private var section = "Home"
 
     init {
@@ -119,6 +123,7 @@ class TvHomeScreen(
                 background = focusShape(24)
                 setTextColor(Color.WHITE)
                 isSelected = label == "Home"
+                isFocusableInTouchMode = true
             }, LinearLayout.LayoutParams(-2, context.dp(36)))
         }
         tab("Hub", "Return to Hub") { onHub() }
@@ -203,23 +208,35 @@ class TvHomeScreen(
     }
 
     fun submit(items: List<Channel>, listings: Guide, saved: Set<String>, recent: List<String>) {
+        val now = System.currentTimeMillis()
+        val needsSelection = channels !== items || guide !== listings || selectionMinute != now / 60_000
         channels = items
         guide = listings
         favorites = saved.toSet()
         history = recent.toList()
-        val generation = ++lineupGeneration
-        val now = System.currentTimeMillis()
-        lineupExecutor.execute {
-            val selectedItems = onNowChannels.select(items, listings, now)
-            val apply = Runnable {
-                if (generation == lineupGeneration) {
-                    onNowItems = selectedItems
-                    renderShelves()
-                    if (!userSelected) selectedItems.firstOrNull()?.let(::highlight)
+        if (onNowItems.isEmpty() && initialOnNowIds.isNotEmpty()) {
+            val wanted = initialOnNowIds.toHashSet()
+            val available = items.filter { it.id in wanted }.associateBy { it.id }
+            onNowItems = initialOnNowIds.mapNotNull { available[it] }
+        }
+        if (needsSelection) {
+            selectionMinute = now / 60_000
+            val generation = ++lineupGeneration
+            lineupExecutor.execute {
+                val selectedItems = onNowChannels.select(items, listings, now)
+                val apply = Runnable {
+                    if (generation == lineupGeneration) {
+                        if (selectedItems.isNotEmpty() || listings.count > 0 || items.isEmpty()) {
+                            onNowItems = selectedItems
+                        }
+                        if (selectedItems.isNotEmpty()) saveOnNow(selectedItems.map { it.id })
+                        renderShelves()
+                        if (!userSelected) selectedItems.firstOrNull()?.let(::highlight)
+                    }
                 }
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) apply.run()
+                else post(apply)
             }
-            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) apply.run()
-            else post(apply)
         }
         renderShelves()
         (selected?.let { old -> channels.firstOrNull { it.id == old.id && guide.now(it, System.currentTimeMillis()) != null } } ?: onNow().firstOrNull()
@@ -227,6 +244,13 @@ class TvHomeScreen(
     }
 
     fun focusNavigation() { nav.getChildAt(1).requestFocus() }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (needsInitialFocus && right > left && bottom > top) {
+            needsInitialFocus = !nav.getChildAt(1).requestFocus()
+        }
+    }
 
     fun refreshClock() {
         clock.text = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())

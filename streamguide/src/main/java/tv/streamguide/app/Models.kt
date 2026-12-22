@@ -51,6 +51,13 @@ class Guide(
         return byChannel.getValue(key).filter { it.end > now }.take(48)
     }
 
-    fun now(channel: Channel, time: Long): Programme? =
-        schedule(channel, time).firstOrNull { it.start <= time && it.end > time }
+    fun now(channel: Channel, time: Long): Programme? {
+        // A current-programme lookup must not allocate/filter the full future schedule.
+        for (id in arrayOf(channel.tvgId, channel.tvgName, channel.name)) {
+            if (id.isBlank()) continue
+            val schedule = byChannel[id] ?: aliases[id.lowercase()]?.let { byChannel[it] } ?: continue
+            return schedule.firstOrNull { it.start <= time && it.end > time }
+        }
+        return null
+    }
 }

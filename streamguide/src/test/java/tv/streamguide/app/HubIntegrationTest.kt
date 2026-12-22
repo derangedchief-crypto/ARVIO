@@ -90,7 +90,7 @@ class HubIntegrationTest {
         repeat(3) {
             val controller = StreamGuideController(
                 activity.get(), credentials, "denied", { false }, {}, {},
-                providerClient = XtreamClient(fixture), executor = ImmediateExecutor(),
+                providerClient = XtreamClient(fixture), executor = ImmediateExecutor(), homeExecutor = ImmediateExecutor(),
             )
             activity.get().setContentView(controller.view)
             val playerView = descendants(controller.view).filterIsInstance<PlayerView>().single()
@@ -106,7 +106,7 @@ class HubIntegrationTest {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         val controller = StreamGuideController(
             activity.get(), credentials, "back-playback", { true }, {}, {},
-            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(), homeExecutor = ImmediateExecutor(),
         )
         activity.get().setContentView(controller.view)
         shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -173,7 +173,7 @@ class HubIntegrationTest {
         }
         val controller = StreamGuideController(
             activity.get(), credentials, "sports-back", { true }, {}, {},
-            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(), homeExecutor = ImmediateExecutor(),
             sportsScreenFactory = { ctx, art -> SportsScreen(ctx, art) { """{"events":[]}""" } },
             sportsMatcher = matchingExecutor,
         )
@@ -223,7 +223,7 @@ class HubIntegrationTest {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         val controller = StreamGuideController(
             activity.get(), credentials, "hold-favorite", { true }, {}, {},
-            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(), homeExecutor = ImmediateExecutor(),
         )
         activity.get().setContentView(controller.view)
         shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -248,7 +248,7 @@ class HubIntegrationTest {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         val controller = StreamGuideController(
             activity.get(), credentials, "last-frame", { true }, {}, {},
-            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(), homeExecutor = ImmediateExecutor(),
         )
         activity.get().setContentView(controller.view)
         shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -311,7 +311,7 @@ class HubIntegrationTest {
         var exits = 0
         val controller = StreamGuideController(
             activity.get(), credentials, "home", { true }, { exits++ }, {},
-            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(), homeExecutor = ImmediateExecutor(),
         )
         activity.get().setContentView(controller.view)
         shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -340,7 +340,7 @@ class HubIntegrationTest {
         var exits = 0
         val controller = StreamGuideController(
             activity.get(), credentials, "back", { true }, { exits++ }, {},
-            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(), homeExecutor = ImmediateExecutor(),
         )
         activity.get().setContentView(controller.view)
         shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -367,7 +367,7 @@ class HubIntegrationTest {
         var exits = 0
         val controller = StreamGuideController(
             activity.get(), credentials, "fullscreen-back", { true }, { exits++ }, {},
-            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(), homeExecutor = ImmediateExecutor(),
         )
         activity.get().setContentView(controller.view)
         shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -396,7 +396,7 @@ class HubIntegrationTest {
         var exits = 0
         val controller = StreamGuideController(
             activity.get(), credentials, "search-back", { true }, { exits++ }, {},
-            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(),
+            providerClient = XtreamClient(Fixture()), executor = ImmediateExecutor(), homeExecutor = ImmediateExecutor(),
         )
         activity.get().setContentView(controller.view)
         shadowOf(android.os.Looper.getMainLooper()).idle()

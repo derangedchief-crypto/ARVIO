@@ -68,6 +68,14 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
+- On Now has a dedicated worker so provider/XMLTV downloads cannot hold up
+  selection. It restores up to 40 saved channel IDs from profile preferences as
+  soon as the lineup is available, reuses channel classifications, and avoids
+  rescanning unchanged submissions within the same minute. Programme lookup
+  no longer builds an entire future schedule for each candidate.
+- TV Home requests Home-tab focus after its first layout, preventing Android's
+  initial first-child focus from highlighting Hub alongside selected Home.
+
 - TV Categories now occupies at most 208dp / 24% of the screen, with 34dp
   rows, 13sp labels and borderless inactive entries. Mobile category chips
   retain their touch sizing.

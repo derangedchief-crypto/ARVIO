@@ -25,6 +25,10 @@ class Repository(context: Context, scope: String, private val client: XtreamClie
     fun favorites(): MutableSet<String> = preferences.getStringSet("favorites", emptySet()).orEmpty().toMutableSet()
     fun saveFavorites(ids: Set<String>) { preferences.edit().putStringSet("favorites", ids.toSet()).apply() }
     fun history(): List<String> = preferences.getString("history", "").orEmpty().split(',').filter { it.isNotBlank() }
+    fun onNowIds(): List<String> = preferences.getString("onNow", "").orEmpty().split(',').filter { it.isNotBlank() }
+    fun saveOnNow(ids: List<String>) {
+        preferences.edit().putString("onNow", ids.take(40).joinToString(",")).apply()
+    }
     fun recordHistory(id: String) {
         preferences.edit().putString("history", (listOf(id) + history().filter { it != id }).take(30).joinToString(",")).apply()
     }
