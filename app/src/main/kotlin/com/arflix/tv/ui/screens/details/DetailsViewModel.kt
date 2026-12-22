@@ -117,6 +117,7 @@ data class DetailsUiState(
     val playTmdbEpisode: Int? = null,
     val playLabel: String? = null,
     val playPositionMs: Long? = null,
+    val playTargetReady: Boolean = false,
     val autoPlaySingleSource: Boolean = true,
     val autoPlayMinQuality: String = "Any",
     // TMDB collection (franchise) info — populated for movies that belong to a collection
@@ -1005,6 +1006,7 @@ class DetailsViewModel @Inject constructor(
                                 playLabel = displayTarget?.let {
                                     context.getString(R.string.continue_season_episode, it.displaySeason, it.displayEpisode)
                                 } ?: matchedResume?.label ?: context.getString(R.string.continue_season_episode, initialSeason, initialEpisode),
+                                playTargetReady = true,
                                 playPositionMs = matchedResume?.positionMs
                             )
                         }
@@ -1031,6 +1033,7 @@ class DetailsViewModel @Inject constructor(
                                         context.getString(R.string.continue_season_episode, it.displaySeason, it.displayEpisode)
                                     }
                                 } ?: playTarget?.label,
+                                playTargetReady = true,
                                 playPositionMs = playTarget?.positionMs
                             )
                         }
@@ -1055,6 +1058,7 @@ class DetailsViewModel @Inject constructor(
                                         context.getString(R.string.continue_season_episode, it.displaySeason, it.displayEpisode)
                                     }
                                 } ?: playTarget?.label,
+                                playTargetReady = true,
                                 playPositionMs = playTarget?.positionMs
                             )
                         }

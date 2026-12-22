@@ -7,6 +7,8 @@
     <string name="home">Home</string>
     <string name="hub_all_rows">All rows</string>
     <string name="hub_explore">Explore</string>
+    <string name="hub_more_info">More info</string>
+    <string name="hub_resume">Resume</string>
     <string name="search">Search</string>
     <string name="watchlist">Watchlist</string>
     <string name="settings">Settings</string>
@@ -216,6 +218,7 @@
     <string name="connected">Connected</string>
     <string name="connect">Connect</string>
     <string name="whos_watching">Who\'s watching?</string>
+    <string name="profile_last_used">Last used</string>
     <string name="profiles">Profiles</string>
     <string name="manage_profiles">Manage Profiles</string>
     <string name="add_profile">Add Profile</string>

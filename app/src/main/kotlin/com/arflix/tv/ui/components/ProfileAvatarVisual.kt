@@ -37,7 +37,8 @@ fun ProfileAvatarVisual(
     profile: Profile,
     modifier: Modifier = Modifier,
     letterFontSize: TextUnit = 14.sp,
-    iconPadding: Dp = 4.dp
+    iconPadding: Dp = 4.dp,
+    portraitScene: Int? = null
 ) {
     val context = LocalContext.current
     var customFile by remember(profile.id, profile.avatarImageVersion, context) {
@@ -84,7 +85,17 @@ fun ProfileAvatarVisual(
             return@Box
         }
 
-        if (profile.avatarId > 0) {
+        if (portraitScene != null) {
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(portraitScene), null,
+                Modifier.fillMaxSize(), contentScale = ContentScale.Crop
+            )
+            val id = profile.avatarId.takeIf { it > 0 }
+                ?: (1 + (profile.id.hashCode() and Int.MAX_VALUE) % AvatarRegistry.totalAvatars)
+            Box(Modifier.fillMaxSize(.59f).padding(bottom = iconPadding)) {
+                AvatarIcon(id)
+            }
+        } else if (profile.avatarId > 0) {
             val (c1, c2) = AvatarRegistry.gradientColors(profile.avatarId)
             Box(
                 modifier = Modifier

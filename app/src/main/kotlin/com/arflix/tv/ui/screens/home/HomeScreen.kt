@@ -670,6 +670,7 @@ private fun HomeBackdropCrossfade(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun HomeScreen(
+    onPlayTitle: ((MediaItem) -> Unit)? = null,
     viewModel: HomeViewModel = hiltViewModel(),
     preloadedCategories: List<Category> = emptyList(),
     preloadedHeroItem: MediaItem? = null,
@@ -1222,6 +1223,7 @@ fun HomeScreen(
 
         Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = trailerOverlayAlpha.value }) {
         HomeInputLayer(
+            onPlayTitle = onPlayTitle,
             categories = displayCategories,
             cardLogoUrls = cardLogoUrls,
             cardImdbRatings = cardImdbRatings,
@@ -1247,6 +1249,9 @@ fun HomeScreen(
                         onNavigateToTv(viewModel.getIptvChannelId(item), viewModel.getIptvStreamUrl(item.id))
                     } else if (viewModel.isCollectionItem(item)) {
                         onNavigateToCollection(item.status?.removePrefix("collection:").orEmpty())
+                    } else if (onPlayTitle != null) {
+                        viewModel.cacheItem(item)
+                        onPlayTitle(item)
                     } else {
                         navigateToDetailsWithCache(item.mediaType, item.id, item.nextEpisode?.seasonNumber, item.nextEpisode?.episodeNumber)
                     }
@@ -1477,7 +1482,7 @@ internal fun HomeScrim() {
 @Composable
 private fun HubSpotlight(
     item: MediaItem, label: String, action: String, onOpen: () -> Unit,
-    modifier: Modifier = Modifier, focused: Int = -1, onOpenLibrary: (() -> Unit)? = null,
+    modifier: Modifier = Modifier, focused: Int = -1, onMoreInfo: (() -> Unit)? = null,
     overview: String? = null, showBudget: Boolean = false, mobile: Boolean = false,
     score: String = imdbRatingFor(item)
 ) {
@@ -1492,7 +1497,7 @@ private fun HubSpotlight(
         item.subtitle
     ).filter { it.isNotBlank() }.joinToString("   •   ")
     Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 12.dp)) {
-        Text(label.uppercase(), fontSize = 12.sp, letterSpacing = 2.sp,
+        if (!mobile) Text(label.uppercase(), fontSize = 12.sp, letterSpacing = 2.sp,
             color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(item.title, color = Color.White, fontWeight = FontWeight.Bold,
             fontSize = if (compact) 32.sp else 48.sp, lineHeight = if (compact) 35.sp else 51.sp,
@@ -1504,15 +1509,16 @@ private fun HubSpotlight(
                 maxLines = 2, lineHeight = 19.sp, overflow = TextOverflow.Ellipsis)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            @Composable fun Button(text: String, index: Int, click: () -> Unit) {
+            @Composable fun androidx.compose.foundation.layout.RowScope.Button(text: String, index: Int, click: () -> Unit) {
                 val shape = RoundedCornerShape(8.dp)
-                Row(Modifier.height(if (mobile) 48.dp else 42.dp).clip(shape)
+                Row(Modifier.then(if (mobile) Modifier.weight(1f) else Modifier).height(if (mobile) 48.dp else 42.dp).clip(shape)
                     .background(if (index == 0) HubRed else Color(0xED282A35))
                     .then(if (focused == index) Modifier.border(3.dp, Color.White, shape) else Modifier)
-                    .clickable(onClick = click).padding(horizontal = 18.dp),
+                    .clickable(onClick = click).padding(horizontal = if (mobile) 6.dp else 18.dp),
+                    horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically) {
                     if (index == 0) {
-                        Icon(if (item.status?.startsWith("iptv:") == true) Icons.Filled.PlayArrow else Icons.Filled.Info,
+                        Icon(if (onMoreInfo != null || item.status?.startsWith("iptv:") == true) Icons.Filled.PlayArrow else Icons.Filled.Info,
                             null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(7.dp))
                     }
@@ -1520,7 +1526,7 @@ private fun HubSpotlight(
                 }
             }
             Button(action, 0, onOpen)
-            if (onOpenLibrary != null) Button(stringResource(R.string.watchlist), 1, onOpenLibrary)
+            if (onMoreInfo != null) Button(stringResource(R.string.hub_more_info), 1, onMoreInfo)
         }
     }
 }
@@ -1590,6 +1596,7 @@ private fun TopRankRibbon(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MobileHeroCarousel(
+    onPlayTitle: ((MediaItem) -> Unit)? = null,
     categories: List<Category>,
     cardLogoUrls: Map<String, String> = emptyMap(),
     cardImdbRatings: Map<String, String> = emptyMap(),
@@ -1601,8 +1608,7 @@ internal fun MobileHeroCarousel(
 ) {
     val heroItems = remember(categories) {
         val eligibleRows = categories.filter {
-            it.id != "continue_watching" &&
-                !it.id.startsWith("collection_row_") &&
+            !it.id.startsWith("collection_row_") &&
                 it.items.none { entry -> entry.status?.startsWith("iptv:") == true } &&
                 it.id != SportsAddonCapabilities.SPORTS_CATEGORY_ROW_ID &&
                 it.id != SportsAddonCapabilities.POPULAR_LIVE_TV_ROW_ID
@@ -1648,7 +1654,12 @@ internal fun MobileHeroCarousel(
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                         0f to Color(0xCD000000), .28f to Color.Transparent,
                         .7f to Color(0xAC07080D), 1f to Color(0xFF07080D))))
-                    HubSpotlight(item, stringResource(R.string.featured), stringResource(R.string.details), open,
+                    HubSpotlight(item, "", stringResource(when {
+                            onPlayTitle == null -> R.string.details
+                            item.progress > 0 -> R.string.hub_resume
+                            else -> R.string.play
+                        }), { if (onPlayTitle != null) onPlayTitle(item) else open() },
+                        onMoreInfo = if (onPlayTitle != null) open else null,
                         modifier = Modifier.align(Alignment.BottomStart).padding(18.dp, 34.dp),
                         mobile = true, score = cardImdbRatings["${item.mediaType}_${item.id}"]
                             ?.takeIf { parseRatingValue(it) > 0f } ?: imdbRatingFor(item))
@@ -1679,6 +1690,7 @@ internal fun MobileHeroCarousel(
 
 @Composable
 internal fun HomeInputLayer(
+    onPlayTitle: ((MediaItem) -> Unit)? = null,
     categories: List<Category>,
     cardLogoUrls: Map<String, String>,
     cardImdbRatings: Map<String, String> = emptyMap(),
@@ -1753,6 +1765,8 @@ internal fun HomeInputLayer(
     }
     val shortcuts = remember(categories) { populatedHomeRows(categories) }
     val hasHero = isActionableHomeItem(heroItem)
+    val hasPlayAction = onPlayTitle != null && heroItem != null && !isSportsHomeItem(heroItem) &&
+        heroItem.status?.startsWith("iptv:") != true && heroItem.status?.startsWith("collection:") != true
     LaunchedEffect(hasHero, shortcuts.isEmpty()) {
         if (!hasHero) focusState.heroFocus = -1
         if (shortcuts.isEmpty()) {
@@ -1916,7 +1930,7 @@ internal fun HomeInputLayer(
             if (focusState.heroFocus >= 0 && event.type == KeyEventType.KeyDown) {
                 when (event.key) {
                     Key.DirectionLeft, Key.DirectionRight -> focusState.heroFocus =
-                        if (shortcuts.isNotEmpty() && (event.key == Key.DirectionRight) != isRtl) 1 else 0
+                        if (hasPlayAction && (event.key == Key.DirectionRight) != isRtl) 1 else 0
                     Key.DirectionUp -> {
                         focusState.heroFocus = -1
                         focusState.isSidebarFocused = true
@@ -1926,7 +1940,7 @@ internal fun HomeInputLayer(
                         if (shortcuts.isNotEmpty()) focusState.shortcutIndex = 0
                     }
                     Key.Enter, Key.DirectionCenter -> if (event.nativeKeyEvent.repeatCount == 0) {
-                        if (focusState.heroFocus == 1) onNavigateToWatchlist() else onPlay()
+                        if (focusState.heroFocus == 1) onDetails() else onPlay()
                     }
                     else -> return@onPreviewKeyEvent false
                 }
@@ -2197,17 +2211,20 @@ internal fun HomeInputLayer(
             val action = when {
                 heroItem.status?.startsWith("iptv:") == true -> R.string.epg_watch_live
                 heroItem.status?.startsWith("collection:") == true -> R.string.hub_explore
+                hasPlayAction && heroItem.progress > 0 -> R.string.hub_resume
+                hasPlayAction -> R.string.play
                 else -> R.string.details
             }
             Box(Modifier.fillMaxSize().padding(top = 70.dp, bottom = homeRowsHeight(height) + 15.dp,
                 start = contentStartPadding), contentAlignment = Alignment.CenterStart) {
                 HubSpotlight(heroItem, title, stringResource(action), onPlay,
                     modifier = Modifier.fillMaxWidth(.56f), focused = focusState.heroFocus,
-                    onOpenLibrary = if (shortcuts.isEmpty()) null else onNavigateToWatchlist,
+                    onMoreInfo = if (hasPlayAction) onDetails else null,
                     overview = heroOverviewOverride ?: heroItem.overview, showBudget = showBudget)
             }
         }
         HomeRowsLayer(
+            onPlayTitle = onPlayTitle,
             categories = categories,
             cardLogoUrls = cardLogoUrls,
             cardImdbRatings = cardImdbRatings,
@@ -2269,6 +2286,7 @@ internal fun HomeInputLayer(
 
 @Composable
 private fun HomeRowsLayer(
+    onPlayTitle: ((MediaItem) -> Unit)? = null,
     categories: List<Category>,
     cardLogoUrls: Map<String, String>,
     cardImdbRatings: Map<String, String> = emptyMap(),
@@ -2302,6 +2320,7 @@ private fun HomeRowsLayer(
 ) {
     if (isMobile) {
         MobileHomeRowsLayer(
+            onPlayTitle = onPlayTitle,
             categories = categories,
             cardLogoUrls = cardLogoUrls,
             cardImdbRatings = cardImdbRatings,
@@ -2352,6 +2371,7 @@ private fun HomeRowsLayer(
 /** Mobile-optimized rows: free-scrolling LazyColumn with smaller cards, no viewport constraint. */
 @Composable
 private fun MobileHomeRowsLayer(
+    onPlayTitle: ((MediaItem) -> Unit)? = null,
     categories: List<Category>,
     cardLogoUrls: Map<String, String>,
     cardImdbRatings: Map<String, String> = emptyMap(),
@@ -2390,6 +2410,7 @@ private fun MobileHomeRowsLayer(
         // Hero carousel — profile/search row + banner card pager
         item(key = "mobile_hero", contentType = "mobile_hero") {
             MobileHeroCarousel(
+            onPlayTitle = onPlayTitle,
                 categories = categories,
                 cardLogoUrls = cardLogoUrls,
                 cardImdbRatings = cardImdbRatings,

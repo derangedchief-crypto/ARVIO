@@ -158,29 +158,35 @@ internal fun XtreamGateContent(
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF07080B))) {
         val wide = maxWidth >= 760.dp
-        HubWaves()
-        if (wide) {
-            HubLogo(Modifier.align(Alignment.CenterEnd).fillMaxWidth(.42f).padding(end = 36.dp), stacked = true)
+        if (wide && com.arflix.tv.branding.AppBrand.id.isBlank()) {
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(com.arflix.tv.R.drawable.hub_activation),
+                null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
+            )
+        } else {
+            HubWaves()
         }
+        val inset = if (wide) maxWidth * .063f else 24.dp
+        val formWidth = if (wide) maxWidth * .38f else 420.dp
+        val headerHeight = if (wide) maxHeight * .12f else 30.dp
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .imePadding()
-                .padding(horizontal = if (wide) 54.dp else 24.dp, vertical = 26.dp),
-            contentAlignment = if (wide) Alignment.CenterStart else Alignment.Center
+                .padding(horizontal = inset, vertical = 26.dp),
+            contentAlignment = if (wide) Alignment.TopStart else Alignment.Center
         ) {
             Column(
                 modifier = Modifier
-                    .widthIn(max = if (wide) 380.dp else 420.dp)
+                    .widthIn(max = formWidth)
                     .fillMaxWidth(),
                 horizontalAlignment = Alignment.Start
             ) {
-                if (!wide) {
-                    HubLogo(Modifier.width(209.dp).height(48.dp))
-                    Spacer(26.dp)
-                }
+                HubLogo(Modifier.padding(top = if (wide) 10.dp else 0.dp)
+                    .width(if (wide) formWidth * .5f else 209.dp).height(48.dp))
+                Spacer(headerHeight)
 
                 Text(
                     text = if (wide) "Activate your TV" else "Activate your device",
@@ -256,14 +262,6 @@ internal fun XtreamGateContent(
                         .fillMaxWidth()
                         .focusRequester(buttonFocusRequester)
                         .onFocusChanged { if (it.isFocused) focusedField = "button" }
-                )
-
-                Spacer(18.dp)
-                Text(
-                    text = "Your code connects this device to your existing subscription.",
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.42f),
-                    modifier = Modifier.fillMaxWidth(),
                 )
 
                 // Skip opt-out: fully removed from the layout (no spacer, no invisible
@@ -343,13 +341,13 @@ internal fun GateTextField(
                 fontSize = if (isActivationCode) 23.sp else 15.sp,
                 color = TextPrimary,
                 fontWeight = if (isActivationCode) FontWeight.SemiBold else FontWeight.Normal,
-                letterSpacing = if (isActivationCode) 5.sp else 0.sp,
+                letterSpacing = if (isActivationCode) 24.sp else 0.sp,
                 textAlign = if (isActivationCode) TextAlign.Center else TextAlign.Start,
             ),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
             keyboardActions = keyboardActions,
             singleLine = true,
-            cursorBrush = SolidColor(Cyan),
+            cursorBrush = SolidColor(HubRed),
             visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
             decorationBox = { innerTextField ->
                 Box(
@@ -358,7 +356,8 @@ internal fun GateTextField(
                 ) {
                     if (value.isEmpty()) {
                         Text(
-                            text = placeholder,
+                            text = if (isActivationCode) "••••••" else placeholder,
+                            letterSpacing = if (isActivationCode) 24.sp else 0.sp,
                             fontSize = if (isActivationCode) 20.sp else 15.sp,
                             color = TextTertiary,
                             textAlign = if (isActivationCode) TextAlign.Center else TextAlign.Start,

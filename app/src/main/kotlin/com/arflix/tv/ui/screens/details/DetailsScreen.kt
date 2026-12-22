@@ -219,6 +219,7 @@ private object DetailsScreenRegexes {
 fun DetailsScreen(
     mediaType: MediaType,
     mediaId: Int,
+    playNow: Boolean = false,
     initialSeason: Int? = null,
     initialEpisode: Int? = null,
     viewModel: DetailsViewModel = hiltViewModel(),
@@ -534,6 +535,15 @@ fun DetailsScreen(
                     collectionIndex = 0
                 }
             }
+        }
+    }
+
+    var pendingHomePlay by rememberSaveable(mediaType, mediaId) { mutableStateOf(playNow) }
+    LaunchedEffect(uiState.playTargetReady, uiState.isLoading, uiState.item?.id, showStreamSelector) {
+        if (showStreamSelector) pendingHomePlay = false
+        if (pendingHomePlay && uiState.playTargetReady && !uiState.isLoading && uiState.item?.id == mediaId) {
+            pendingHomePlay = false
+            onButtonClickRemembered(0)
         }
     }
 
