@@ -226,6 +226,9 @@ function deviceRecoveryCases(array &$tests,ControlCenter\Application $app,Contro
         same($total,$count());same('pending',$poll($pending)['status']);
         problem(401,fn()=> $app->commands->deviceIdentity($old['credential']));
         check($app->db->one("SELECT id FROM audit_events WHERE action='device.restored_for_recovery' AND resource_id=?",[$old['device_id']])!==null);
+        $bucket=(new ControlCenter\Secrets($config))->mac('enrollment-register-account:'.$b['account']);
+        $app->db->query('UPDATE rate_limits SET attempts=99 WHERE bucket=?',[$bucket]);
+        problem(429,fn()=> $register($identity($b['account']),$hint));
         $delivery=$register($b,$hint);$new=$poll($delivery);
         same('approved',$new['status']);same($old['device_id'],$new['device_id']);same($total,$count());
         $stage=function()use($holds,$owner,$delivery){foreach($holds->listing($owner,[])['recent_recoveries'] as $r)if($r['id']===$delivery['request_id'])return $r['connection_stage'];return null;};
@@ -234,6 +237,9 @@ function deviceRecoveryCases(array &$tests,ControlCenter\Application $app,Contro
         same('awaiting_checkin',$stage());
         same('active',$app->commands->checkIn($new['credential'],[],'127.0.0.91')['policy']);
         same('connected',$stage());
+        $continuation=(new ControlCenter\Secrets($config))->mac('enrollment-register-continuation:'.$delivery['request_id']);
+        $app->db->query('UPDATE rate_limits SET attempts=20 WHERE bucket=?',[$continuation]);
+        problem(429,fn()=> $register($b,$hint));
     };
     $tests['recovery preview identifies incompatible known hints without exposing them']=function()use($app,$config,$owner,$identity,$legacyRegister,$register,$poll,$quiet):void{
         $holds=new ControlCenter\RecoveryHolds($app->db,$config,$app->auth,$app->management);

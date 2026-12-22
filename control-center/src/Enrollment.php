@@ -103,7 +103,12 @@ final class Enrollment
         $os=Input::text($input['os_version']??'','OS version',80,false);
         $version=Input::text($input['app_version']??'','app version',40,false);
         $this->auth->limit('enrollment-register-ip',$ip,120,3600);
-        $this->auth->limit('enrollment-register-account',$claim['sub'],20,3600);
+        // Proof and key possession were verified above. Continuing this exact
+        // unexpired installation is not a new-device admission; give it its own
+        // bounded budget so a household's other retries cannot strand approval.
+        $continuation=$this->db->one("SELECT id FROM enrollment_requests WHERE account_ref=? AND installation_id=? AND key_fingerprint=? AND app_package=? AND status IN ('pending','approved') AND poll_expires_at>UTC_TIMESTAMP() LIMIT 1",[$claim['sub'],$claim['install'],$claim['key'],$claim['package']]);
+        if($continuation)$this->auth->limit('enrollment-register-continuation',$continuation['id'],20,3600);
+        else $this->auth->limit('enrollment-register-account',$claim['sub'],20,3600);
         return $this->db->transaction(function () use($nonce,$claim,$encoded,$label,$model,$os,$version,$enabled,$recovery,$hintHash):array {
             if(!$enabled&&!$this->db->one("SELECT r.id FROM enrollment_requests r JOIN devices d ON d.id=r.device_id WHERE r.installation_id=? AND r.key_fingerprint=? AND r.account_ref=? AND r.app_package=? AND r.status='approved' AND d.policy!='removed'",[$claim['install'],$claim['key'],$claim['sub'],$claim['package']])) {
                 throw new Problem(503,'New device enrollment is paused by the owner.');

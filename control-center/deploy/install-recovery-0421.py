@@ -49,11 +49,11 @@ def main():
     source = Path(__file__).resolve().parents[1]
     site = Path(args.site)
     version = (source / 'VERSION').read_text().strip()
-    if version not in ('0.42.1', '0.42.2', '0.43.0'):
+    if version not in ('0.42.1', '0.42.2', '0.43.0', '0.43.1'):
         raise SystemExit('Unexpected update version.')
-    if (site / 'VERSION').read_text().strip() not in ('0.42.0', '0.42.1', '0.42.2', '0.43.0'):
+    if (site / 'VERSION').read_text().strip() not in ('0.42.0', '0.42.1', '0.42.2', '0.43.0', '0.43.1'):
         raise SystemExit('Unexpected installed version; review before updating.')
-    paths = ['src/RecoveryHolds.php', 'public/assets/app.js', 'src/DeviceRecovery.php', 'VERSION']
+    paths = ['src/RecoveryHolds.php', 'public/assets/app.js', 'src/DeviceRecovery.php', 'src/Enrollment.php', 'VERSION']
     original = {name: (site / name).read_bytes() for name in paths}
     updates = {name: (source / name).read_bytes() for name in paths}
     backend_hash = hashlib.sha256(original[paths[0]]).hexdigest()
@@ -62,6 +62,9 @@ def main():
     recovery = 'src/DeviceRecovery.php'
     if hashlib.sha256(original[recovery]).hexdigest() != 'f028072d2b4c3d96c4ff041bcc5f721fc79c5695e94792b7245e62f6db3d3325' and original[recovery] != updates[recovery]:
         raise SystemExit('Device recovery service changed; refused to overwrite it.')
+    enrollment = 'src/Enrollment.php'
+    if hashlib.sha256(original[enrollment]).hexdigest() != '92ab68e905b02e4a29ab298536050768d42f0fec5f74e19ade7b601e1642b842' and original[enrollment] != updates[enrollment]:
+        raise SystemExit('Enrollment service changed; refused to overwrite it.')
     updates[paths[1]] = merge_ui(original[paths[1]].decode(), updates[paths[1]].decode()).encode()
     # aaPanel releases may load an immutable portal bundle, not assets/app.js.
     # Repair the actual entry script and give it a new URL to avoid stale caches.
@@ -98,6 +101,7 @@ def main():
     paths = paths[:-1] + [asset, 'public/index.html', 'VERSION']
     subprocess.run([args.php, '-n', '-l', str(source / paths[0])], check=True)
     subprocess.run([args.php, '-n', '-l', str(source / recovery)], check=True)
+    subprocess.run([args.php, '-n', '-l', str(source / enrollment)], check=True)
     backup = Path('/root/control-recovery-backups') / datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     backup.mkdir(parents=True, mode=0o700)
     for name in paths:
