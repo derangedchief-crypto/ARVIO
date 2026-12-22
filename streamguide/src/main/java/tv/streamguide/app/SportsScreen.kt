@@ -112,6 +112,7 @@ class SportsScreen(context: Context, private val art: TvArtwork,
     private val status = TvStyle.text(context, "Loading sports schedules…", 12f, TvStyle.muted)
     private val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val tabs = LinearLayout(context)
+    private val shelfCards = mutableListOf<List<View>>()
     init {
         setBackgroundColor(Color.BLACK)
         addView(backgroundArt, LayoutParams(-1, -1))
@@ -137,7 +138,7 @@ class SportsScreen(context: Context, private val art: TvArtwork,
                 render()
             }.apply { isSelected=name==league },LinearLayout.LayoutParams(-2,context.dp(36)))
         }
-        content.addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled=false;addView(tabs) },
+        content.addView(HorizontalScrollView(context).apply { isFocusable=false;isHorizontalScrollBarEnabled=false;addView(tabs) },
             LinearLayout.LayoutParams(-1,context.dp(42)))
         title.maxLines = 2
         title.ellipsize = android.text.TextUtils.TruncateAt.END
@@ -146,7 +147,7 @@ class SportsScreen(context: Context, private val art: TvArtwork,
         content.addView(subtitle,LinearLayout.LayoutParams(-1,context.dp(42)))
         status.maxLines = 3
         content.addView(status,LinearLayout.LayoutParams(-1,-2))
-        content.addView(ScrollView(context).apply { addView(rows);isVerticalScrollBarEnabled=false },LinearLayout.LayoutParams(-1,0,1f))
+        content.addView(ScrollView(context).apply { isFocusable=false;addView(rows);isVerticalScrollBarEnabled=false },LinearLayout.LayoutParams(-1,0,1f))
         for ((name,path) in SportsFeed.leagues) worker.execute {
             val result=runCatching { SportsFeed.parse(scheduleLoader(path),name) }
             handler.post {
@@ -174,6 +175,7 @@ class SportsScreen(context: Context, private val art: TvArtwork,
     private fun render() {
         val hadFocus=rows.hasFocus()
         val previous = selectedId
+        shelfCards.clear()
         rows.removeAllViews()
         val items=events.filter { league=="All Sports" || it.league==league }
         status.text=when {
@@ -186,6 +188,9 @@ class SportsScreen(context: Context, private val art: TvArtwork,
         if(current.isNotEmpty())shelf("Live & Upcoming",current)
         val finished=items.filter { it.finished }.sortedByDescending { it.start }
         if(finished.isNotEmpty())shelf("Latest Results",finished)
+        connectShelfNavigation(shelfCards) {
+            (0 until tabs.childCount).map(tabs::getChildAt).firstOrNull { it.isSelected }
+        }
         if(items.isEmpty() && remaining==0) rows.addView(TvStyle.text(context,"No scheduled events available for this league.",16f))
         (items.firstOrNull { it.id == previous } ?: current.firstOrNull() ?: finished.firstOrNull())?.let(::highlight)
         if(hadFocus) rows.findViewWithTag<View>(previous)?.requestFocus()
@@ -193,6 +198,7 @@ class SportsScreen(context: Context, private val art: TvArtwork,
     private fun shelf(label:String, items:List<SportsEvent>) {
         rows.addView(TvStyle.text(context,label,16f),LinearLayout.LayoutParams(-1,context.dp(30)))
         val row=LinearLayout(context)
+        val cards = mutableListOf<View>()
         items.take(20).forEach { event ->
             val card=LinearLayout(context).apply {
                 orientation=LinearLayout.VERTICAL;isFocusable=true
@@ -212,8 +218,10 @@ class SportsScreen(context: Context, private val art: TvArtwork,
             card.addView(TvStyle.text(context,event.title,14f).apply { maxLines=2 },LinearLayout.LayoutParams(-1,context.dp(40)))
             card.addView(TvStyle.text(context,"${event.league}  •  ${event.status}",11f,TvStyle.accent).apply { maxLines=1 })
             row.addView(card,LinearLayout.LayoutParams(context.dp(250),context.dp(136)).apply { rightMargin=context.dp(10) })
+            cards.add(card)
         }
-        rows.addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled=false;addView(row) },LinearLayout.LayoutParams(-1,context.dp(148)))
+        shelfCards.add(cards)
+        rows.addView(HorizontalScrollView(context).apply { isFocusable=false;isHorizontalScrollBarEnabled=false;addView(row) },LinearLayout.LayoutParams(-1,context.dp(148)))
     }
     fun close() { closed=true;worker.shutdownNow();handler.removeCallbacksAndMessages(null) }
 }

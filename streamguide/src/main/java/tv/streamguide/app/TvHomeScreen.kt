@@ -40,6 +40,7 @@ class TvHomeScreen(
     var onSettings: () -> Unit = {}
     var onWatch: (Channel) -> Unit = {}
     private val shelves = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val shelfCards = mutableListOf<List<View>>()
     private val title = TvStyle.text(context, "Your live TV starts here", 30f)
     private val channelName = TvStyle.text(context, "LIVE TV", 12f)
     private val description = TvStyle.text(context, "Loading your channels and programme guide…", 14f)
@@ -134,6 +135,7 @@ class TvHomeScreen(
         tab("⌕", "Search channels") { onSearch() }
         tab("⚙", "TV settings") { onSettings() }
         header.addView(HorizontalScrollView(context).apply {
+            isFocusable = false
             isHorizontalScrollBarEnabled = false
             addView(nav)
         }, LinearLayout.LayoutParams(-2, -1))
@@ -159,6 +161,7 @@ class TvHomeScreen(
         hero.addView(defaultLogo)
         content.addView(hero, LinearLayout.LayoutParams(-1, 0, 1f))
         shelfScroll = ScrollView(context).apply {
+            isFocusable = false
             isVerticalScrollBarEnabled = false
             addView(shelves)
         }
@@ -270,6 +273,8 @@ class TvHomeScreen(
     }
 
     private fun renderShelves() {
+        val focusedTag = shelves.findFocus()?.tag
+        shelfCards.clear()
         shelves.removeAllViews()
         when (section) {
             "Library" -> {
@@ -287,6 +292,8 @@ class TvHomeScreen(
                 if (recent.isNotEmpty()) shelf("Recently watched", recent)
             }
         }
+        connectShelfNavigation(shelfCards) { nav.getChildAt(if (section == "Library") 3 else 1) }
+        if (focusedTag != null) shelves.findViewWithTag<View>(focusedTag)?.requestFocus()
     }
 
     private fun onNow(): List<Channel> =
@@ -301,6 +308,7 @@ class TvHomeScreen(
             return
         }
         val row = LinearLayout(context)
+        val cards = mutableListOf<View>()
         items.take(40).forEach { channel ->
             val programme = guide.now(channel, System.currentTimeMillis())
             val card = LinearLayout(context).apply {
@@ -310,6 +318,7 @@ class TvHomeScreen(
                 isFocusable = true
                 isClickable = true
                 contentDescription = "${channel.name}, ${programme?.title ?: "Live now"}"
+                tag = "$label:${channel.id}"
                 setOnFocusChangeListener { _, focused -> if (focused) { userSelected = true; highlight(channel) } }
                 setOnClickListener { userSelected = true; highlight(channel); onWatch(channel) }
             }
@@ -351,8 +360,11 @@ class TvHomeScreen(
             })
             card.addView(TvStyle.text(context, channel.name, 11f, TvStyle.muted).apply { maxLines = 1 })
             row.addView(card, LinearLayout.LayoutParams(context.dp(190), context.dp(150)).apply { rightMargin = context.dp(8) })
+            cards.add(card)
         }
+        shelfCards.add(cards)
         shelves.addView(HorizontalScrollView(context).apply {
+            isFocusable = false
             isHorizontalScrollBarEnabled = false
             addView(row)
         }, LinearLayout.LayoutParams(-1, context.dp(154)))

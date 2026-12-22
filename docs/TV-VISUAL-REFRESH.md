@@ -68,6 +68,13 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
+- Home and Sports shelves move directly between cards on each D-pad press,
+  including offscreen cards and unequal row lengths. Scroll containers are
+  not focus targets. Home preserves the focused card across shelf refreshes.
+- Playback actions use compact rounded pills, consistent drawn icons and
+  cyan focus outlines. Recent-channel pills are separated and labelled rather
+  than appearing as oversized action tiles.
+
 - On Now has a dedicated worker so provider/XMLTV downloads cannot hold up
   selection. It restores up to 40 saved channel IDs from profile preferences as
   soon as the lineup is available, reuses channel classifications, and avoids
