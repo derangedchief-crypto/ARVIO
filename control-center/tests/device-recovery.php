@@ -230,6 +230,20 @@ function deviceRecoveryCases(array &$tests,ControlCenter\Application $app,Contro
         same('approved',$new['status']);same($old['device_id'],$new['device_id']);same($total,$count());
         same('active',$app->commands->checkIn($new['credential'],[],'127.0.0.91')['policy']);
     };
+    $tests['recovery preview identifies incompatible known hints without exposing them']=function()use($app,$config,$owner,$identity,$legacyRegister,$register,$poll,$quiet):void{
+        $holds=new ControlCenter\RecoveryHolds($app->db,$config,$app->auth,$app->management);
+        $a=$identity();$old=$poll($register($a));$quiet($old['device_id']);
+        $b=$identity($a['account']);$pending=$legacyRegister($b,hash('sha256',$b['install']));
+        $known=hash('sha256','existing-phone-'.$a['install']);
+        openssl_sign(ControlCenter\DeviceRecovery::hintSigningText($old['device_id'],'com.arvio.tv.test',$known),$signature,$a['private'],OPENSSL_ALGO_SHA256);
+        $app->commands->checkIn($old['credential'],['recovery_hint'=>$known,'recovery_signature'=>base64_encode($signature)],'127.0.0.91');
+        $p=$holds->preview($owner,$pending['request_id']);
+        same(true,$p['devices'][0]['hint_conflicts']);same(false,$p['devices'][0]['hint_matches']);
+        check(!isset($p['devices'][0]['hint_hash']));
+        $quiet($old['device_id']);
+        $p=$holds->preview($owner,$pending['request_id']);
+        problem(409,fn()=> $holds->decide($owner,$pending['request_id'],['action'=>'allow','device_id'=>$old['device_id'],'expected_revision'=>$p['expected_revision'],'confirm'=>true]));
+    };
     $tests['recovery hints are bound into the new enrollment signature']=function()use($app,$identity,$body,$count):void{
         $request=$body($identity(),str_repeat('a',64));$request['recovery_hint']=str_repeat('b',64);$total=$count();
         problem(403,fn()=> $app->enrollment->register($request,'127.0.0.91'));same($total,$count());

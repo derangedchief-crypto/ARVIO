@@ -33,7 +33,7 @@ final class RecoveryHolds {
     }
     public function preview(array $actor,string $id):array {
         $v=$this->review($actor,$id);$r=$v['request'];
-        return ['request_id'=>$r['id'],'model'=>$r['model'],'installation_id'=>$r['installation_id'],'expected_revision'=>$v['revision'],'devices'=>array_map(static fn($d)=>['id'=>$d['id'],'label'=>$d['label'],'model'=>$d['model'],'policy'=>$d['policy'],'last_seen_at'=>$d['last_seen_at'],'hint_matches'=>$d['hint_hash']!==null&&$d['hint_hash']===$r['recovery_hint_hash']],$v['devices'])];
+        return ['request_id'=>$r['id'],'model'=>$r['model'],'installation_id'=>$r['installation_id'],'expected_revision'=>$v['revision'],'devices'=>array_map(static fn($d)=>['id'=>$d['id'],'label'=>$d['label'],'model'=>$d['model'],'policy'=>$d['policy'],'last_seen_at'=>$d['last_seen_at'],'hint_matches'=>$d['hint_hash']!==null&&$d['hint_hash']===$r['recovery_hint_hash'],'hint_conflicts'=>$d['hint_hash']!==null&&$d['hint_hash']!==$r['recovery_hint_hash']],$v['devices'])];
     }
     public function decide(array $actor,string $id,array $input):array {
         Input::keys($input,['action','device_id','expected_revision','confirm']);

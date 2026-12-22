@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Targeted 0.42.1 repair; preserve installed UI changes outside recovery."""
+"""Targeted recovery repair; preserve installed UI changes outside recovery."""
 import argparse
 import hashlib
 import os
@@ -48,13 +48,16 @@ def main():
     args = parser.parse_args()
     source = Path(__file__).resolve().parents[1]
     site = Path(args.site)
-    if (site / 'VERSION').read_text().strip() not in ('0.42.0', '0.42.1'):
+    version = (source / 'VERSION').read_text().strip()
+    if version not in ('0.42.1', '0.42.2'):
+        raise SystemExit('Unexpected update version.')
+    if (site / 'VERSION').read_text().strip() not in ('0.42.0', '0.42.1', '0.42.2'):
         raise SystemExit('Unexpected installed version; review before updating.')
     paths = ['src/RecoveryHolds.php', 'public/assets/app.js', 'VERSION']
     original = {name: (site / name).read_bytes() for name in paths}
     updates = {name: (source / name).read_bytes() for name in paths}
     backend_hash = hashlib.sha256(original[paths[0]]).hexdigest()
-    if backend_hash != 'f136483a004d37f6a2f2fcd4f69a668f4a79eadaf60319da35da5875e6b9ee6c' and original[paths[0]] != updates[paths[0]]:
+    if backend_hash not in ('f136483a004d37f6a2f2fcd4f69a668f4a79eadaf60319da35da5875e6b9ee6c', '65d817a44c460bf844c25d404d0a0125f82165b72a99d3d231dd952c61d1ee5e') and original[paths[0]] != updates[paths[0]]:
         raise SystemExit('Recovery backend changed; refused to overwrite it.')
     updates[paths[1]] = merge_ui(original[paths[1]].decode(), updates[paths[1]].decode()).encode()
     # aaPanel releases may load an immutable portal bundle, not assets/app.js.
@@ -83,8 +86,8 @@ def main():
     if len(entries) != 1:
         raise ValueError('Cannot identify the single active application bundle.')
     url, old_path, entry = entries[0]
-    asset = 'public/assets/control-recovery-0.42.1.js'
-    new_url = url.replace(old_path, '/assets/control-recovery-0.42.1.js', 1)
+    asset = f'public/assets/control-recovery-{version}.js'
+    new_url = url.replace(old_path, f'/assets/control-recovery-{version}.js', 1)
     original[asset] = (site / asset).read_bytes() if (site / asset).exists() else None
     original['public/index.html'] = html.encode()
     updates[asset] = merge_ui(entry, (source / 'public/assets/app.js').read_text()).encode()
