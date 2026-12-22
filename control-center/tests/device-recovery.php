@@ -212,6 +212,9 @@ function deviceRecoveryCases(array &$tests,ControlCenter\Application $app,Contro
         $a=$identity();$old=$poll($register($a));$quiet($old['device_id']);
         $app->management->updateDevice($owner,$old['device_id'],['policy'=>'removed']);
         $b=$identity($a['account']);$hint=hash('sha256',$b['install']);$pending=$legacyRegister($b,$hint);$total=$count();
+        $waitingBucket=(new ControlCenter\Secrets($config))->mac('enrollment-register-continuation:'.$pending['request_id']);
+        $app->db->query('INSERT INTO rate_limits (bucket,attempts,expires_at) VALUES (?,20,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 HOUR)) ON DUPLICATE KEY UPDATE attempts=20',[$waitingBucket]);
+        problem(429,fn()=> $legacyRegister($b,$hint));
         $preview=$holds->preview($owner,$pending['request_id']);
         $input=['action'=>'restore_allow','device_id'=>$old['device_id'],'confirm'=>true,'expected_revision'=>$preview['expected_revision']];
         problem(403,fn()=> $holds->decide($actor,$pending['request_id'],$input));
@@ -229,7 +232,10 @@ function deviceRecoveryCases(array &$tests,ControlCenter\Application $app,Contro
         $bucket=(new ControlCenter\Secrets($config))->mac('enrollment-register-account:'.$b['account']);
         $app->db->query('UPDATE rate_limits SET attempts=99 WHERE bucket=?',[$bucket]);
         problem(429,fn()=> $register($identity($b['account']),$hint));
-        $delivery=$register($b,$hint);$new=$poll($delivery);
+        $ipBucket=(new ControlCenter\Secrets($config))->mac('enrollment-register-ip:127.0.0.91');
+        $app->db->query('UPDATE rate_limits SET attempts=120 WHERE bucket=?',[$ipBucket]);
+        try{$delivery=$register($b,$hint);$new=$poll($delivery);}
+        finally{$app->db->query('UPDATE rate_limits SET attempts=0 WHERE bucket=?',[$ipBucket]);}
         same('approved',$new['status']);same($old['device_id'],$new['device_id']);same($total,$count());
         $stage=function()use($holds,$owner,$delivery){foreach($holds->listing($owner,[])['recent_recoveries'] as $r)if($r['id']===$delivery['request_id'])return $r['connection_stage'];return null;};
         same('awaiting_delivery',$stage());
@@ -237,7 +243,7 @@ function deviceRecoveryCases(array &$tests,ControlCenter\Application $app,Contro
         same('awaiting_checkin',$stage());
         same('active',$app->commands->checkIn($new['credential'],[],'127.0.0.91')['policy']);
         same('connected',$stage());
-        $continuation=(new ControlCenter\Secrets($config))->mac('enrollment-register-continuation:'.$delivery['request_id']);
+        $continuation=(new ControlCenter\Secrets($config))->mac('enrollment-register-approved-continuation:'.$delivery['request_id']);
         $app->db->query('UPDATE rate_limits SET attempts=20 WHERE bucket=?',[$continuation]);
         problem(429,fn()=> $register($b,$hint));
     };
@@ -320,10 +326,12 @@ function deviceRecoveryCases(array &$tests,ControlCenter\Application $app,Contro
         problem(409,fn()=> $recovery->authorizeLegacy($owner,$pending['request_id'],['expected_revision'=>$review['expected_revision'],'confirm'=>true]));
         same(str_repeat('e',64),$app->db->one('SELECT hint_hash FROM device_recovery_hints WHERE device_id=?',[$old['device_id']])['hint_hash']);
     };
-    $tests['same hint cannot transfer another account or reseller record']=function()use($app,$identity,$body,$register,$poll,$quiet,$count):void{
+    $tests['same hint cannot transfer another account or reseller record']=function()use($app,$owner,$identity,$body,$register,$poll,$quiet,$count):void{
+        $foreignTenant=$app->management->createReseller($owner,['company'=>'Foreign recovery fixture','name'=>'Foreign operator','email'=>'foreign-recovery@example.test','password'=>'Synthetic-Recovery-Password-42!','device_limit'=>10]);
+        $app->db->query('INSERT INTO panel_resellers (panel_id,tenant_id,username,linked_by) VALUES (?,?,?,?)',['95552',$foreignTenant['id'],'foreign-recovery-fixture',$owner['id']]);
         $a=$identity();$hint=hash('sha256',$a['install']);$old=$poll($register($a,$hint));$quiet($old['device_id']);
         $foreign=$poll($register($identity(),$hint));check($foreign['device_id']!==$old['device_id']);
-        $total=$count();$other=$app->enrollment->register($body($identity($a['account']),$hint,'com.arvio.tv.test','9002'),'127.0.0.91');
+        $total=$count();$other=$app->enrollment->register($body($identity($a['account']),$hint,'com.arvio.tv.test','95552'),'127.0.0.91');
         same('pending',$other['status']);same($total,$count());same($a['install'],$app->db->one('SELECT installation_id FROM devices WHERE id=?',[$old['device_id']])['installation_id']);
     };
     $tests['authenticated existing signing key can backfill hint without exposing raw value']=function()use($app,$owner,$identity,$register,$poll):void{

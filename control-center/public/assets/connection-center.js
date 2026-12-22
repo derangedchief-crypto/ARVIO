@@ -17,7 +17,7 @@
     main.replaceChildren(heading('Device connections','A clear path from “I can’t connect” to a working device.'));
     const intro=el('section',null,'connection-intro'),copy=el('div');
     copy.append(el('span','HOW IT WORKS','eyebrow'),el('h2','Approve once. Follow it through.'),el('p','Match the app to its previous device, save your decision, then watch for the device to reconnect. Existing settings stay with the device.'));
-    intro.append(copy,progress(0));main.append(intro);
+    intro.append(copy,progress(-1));main.append(intro);
     const toolbar=el('div',null,'connection-toolbar'),status=el('span','Loading connections…','subtle'),refresh=button('Refresh',()=>load().catch(showError),'quiet');
     toolbar.append(status,refresh);main.append(toolbar);
     const error=el('div');error.setAttribute('role','alert');main.append(error);
@@ -36,7 +36,7 @@
         if(!selected)throw new Error('Choose the actual device this app belongs to.');
         if(!confirmation.checked)throw new Error('Confirm the selected record belongs to this same physical device.');
         await api('/api/recovery-holds/'+request.id,{action:selected.policy==='removed'?'restore_allow':'allow',device_id:selected.id,expected_revision:preview.expected_revision,confirm:true});
-        toast('Approval saved. Waiting for the device to reconnect.');await load();
+        toast('Approval saved. Waiting for the device to reconnect.');
       },'Approve connection');
       const form=$('modal-form'),body=el('div',null,'connection-review');
       const incoming=el('div',null,'incoming-device');incoming.append(icon('devices'),el('span','APP REQUESTING CONNECTION','eyebrow'),el('h3',preview.model||request.model||'Device'),el('p',request.line_username||'Verified customer account','subtle'));
@@ -69,7 +69,7 @@
         {key:'decision',label:'Confirm your decision',options:[['','Choose…'],['reject','Decline this request; keep existing devices unchanged']]},
       ],async values=>{
         if(values.decision!=='reject')throw new Error('Confirm whether to decline this request.');
-        await api('/api/recovery-holds/'+request.id,{action:'reject',expected_revision:preview.expected_revision,confirm:true});await load();toast('Connection request declined.');
+        await api('/api/recovery-holds/'+request.id,{action:'reject',expected_revision:preview.expected_revision,confirm:true});toast('Connection request declined.');
       },'Decline request');
     }
     function requestCard(request){

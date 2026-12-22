@@ -26,7 +26,9 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || '/tmp/opencode/contr
     ]}}));
     await page.goto(base);
     await page.waitForFunction(()=>window.CustomerHub&&window.ConnectionCenter&&window.WorkspaceSearch);
-    assert(await page.evaluate(()=>[...document.styleSheets].some(s=>s.href?.includes('/consumer.css')&&s.cssRules.length)),'Consumer stylesheet must be loaded');
+    assert(await page.evaluate(()=>[...document.styleSheets].some(s=>s.href?.includes('/experience.css')&&s.cssRules.length)),'Experience stylesheet must be loaded');
+    await page.evaluate(()=>document.fonts.ready);
+    await page.screenshot({path:path.join(output,'sign-in-1440.png'),fullPage:true});
     if(!await page.getByLabel('Email address',{exact:true}).count())
       await page.getByRole('button',{name:'Owner / existing Hub login',exact:true}).click();
     await page.getByLabel('Email address',{exact:true}).fill(credentials.email);
@@ -50,7 +52,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || '/tmp/opencode/contr
           title:document.querySelector('#main h1')?.textContent,
           overflow:document.documentElement.scrollWidth>innerWidth+1,
           errors:[...document.querySelectorAll('#main .error')].map(n=>n.textContent).filter(Boolean),
-          navigationVisible:!!document.querySelector('#navigation a')?.getClientRects().length&&getComputedStyle(document.querySelector('#sidebar')).visibility!=='hidden',
+          navigationVisible:!!document.querySelector('#top-nav a')?.getClientRects().length&&getComputedStyle(document.querySelector('#top-nav')).display!=='none',
         }));
         report.push({section,width:viewport.width,...metrics});
         await page.screenshot({path:path.join(output,section.replaceAll('/','-')+'-'+viewport.width+'.png'),fullPage:true});
@@ -61,6 +63,13 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || '/tmp/opencode/contr
         }
       }
     }
+    await page.setViewportSize({width:1440,height:1000});
+    await page.goto(base+'/?review=appearance#overview');
+    await page.locator('.experience-hero h1').waitFor();
+    await page.getByRole('button',{name:'Switch to light theme',exact:true}).click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+    await page.screenshot({path:path.join(output,'overview-light-1440.png'),fullPage:true});
+    await page.getByRole('button',{name:'Switch to dark theme',exact:true}).click();
     await page.setViewportSize({width:950,height:900});
     await page.getByRole('button',{name:'Open navigation',exact:true}).click();
     await page.locator('#navigation').getByRole('link',{name:'Customers',exact:true}).click();

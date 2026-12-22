@@ -102,12 +102,16 @@ final class Enrollment
         $model=Input::text($input['model']??'','model',120,false);
         $os=Input::text($input['os_version']??'','OS version',80,false);
         $version=Input::text($input['app_version']??'','app version',40,false);
-        $this->auth->limit('enrollment-register-ip',$ip,120,3600);
         // Proof and key possession were verified above. Continuing this exact
         // unexpired installation is not a new-device admission; give it its own
         // bounded budget so a household's other retries cannot strand approval.
-        $continuation=$this->db->one("SELECT id FROM enrollment_requests WHERE account_ref=? AND installation_id=? AND key_fingerprint=? AND app_package=? AND status IN ('pending','approved') AND poll_expires_at>UTC_TIMESTAMP() LIMIT 1",[$claim['sub'],$claim['install'],$claim['key'],$claim['package']]);
-        if($continuation)$this->auth->limit('enrollment-register-continuation',$continuation['id'],20,3600);
+        $continuation=$this->db->one("SELECT id,status,recovery_state FROM enrollment_requests WHERE account_ref=? AND installation_id=? AND key_fingerprint=? AND app_package=? AND status IN ('pending','approved') AND poll_expires_at>UTC_TIMESTAMP() LIMIT 1",[$claim['sub'],$claim['install'],$claim['key'],$claim['package']]);
+        // An explicit approval starts delivery, not another waiting attempt.
+        // Old clients may already have exhausted the waiting/IP allowance.
+        // Both phases remain bounded; identity and signature checks still precede them.
+        $approved=$continuation&&($continuation['status']==='approved'||$continuation['recovery_state']==='owner_authorized');
+        $this->auth->limit($approved?'enrollment-register-approved-ip':'enrollment-register-ip',$ip,120,3600);
+        if($continuation)$this->auth->limit($approved?'enrollment-register-approved-continuation':'enrollment-register-continuation',$continuation['id'],20,3600);
         else $this->auth->limit('enrollment-register-account',$claim['sub'],20,3600);
         return $this->db->transaction(function () use($nonce,$claim,$encoded,$label,$model,$os,$version,$enabled,$recovery,$hintHash):array {
             if(!$enabled&&!$this->db->one("SELECT r.id FROM enrollment_requests r JOIN devices d ON d.id=r.device_id WHERE r.installation_id=? AND r.key_fingerprint=? AND r.account_ref=? AND r.app_package=? AND r.status='approved' AND d.policy!='removed'",[$claim['install'],$claim['key'],$claim['sub'],$claim['package']])) {

@@ -10,7 +10,9 @@ import re
 import shutil
 import tempfile
 
-VERSION = "0.44.0"
+VERSION = "0.45.0"
+PREVIOUS_VERSION = "0.44.0"
+ENROLLMENT_BASELINE = "750cd09092047bf99af3278c005875448d0efac4348eb26acfe4f93ae72ad4db"
 
 
 def normalize(html):
@@ -33,10 +35,15 @@ def atomic(path, content):
 
 def install(source, baseline, site, backups, apply=False):
     current = (site / "VERSION").read_text().strip()
-    if current != "0.43.1":
-        raise ValueError("Expected deployed 0.43.1; recapture and review a changed site.")
+    if current != PREVIOUS_VERSION:
+        raise ValueError("Expected deployed " + PREVIOUS_VERSION + "; recapture and review a changed site.")
     index = site / "public/index.html"
     original = index.read_bytes()
+    enrollment = site / "src/Enrollment.php"
+    original_enrollment = enrollment.read_bytes()
+    if hashlib.sha256(original_enrollment).hexdigest() != ENROLLMENT_BASELINE:
+        raise ValueError("Enrollment service changed since review.")
+    updated_enrollment = (source / "src/Enrollment.php").read_bytes()
     if normalize(original.decode()) != normalize((baseline / "index.html").read_text()):
         raise ValueError("The live HTML shell changed since review.")
     manifest = json.loads((baseline / "manifest.json").read_text())
@@ -46,14 +53,16 @@ def install(source, baseline, site, backups, apply=False):
             raise ValueError("Reviewed live asset changed: " + url)
     html = (source / "public/index.html").read_text()
     assets = re.findall(r'(?:href|src)="/assets/([a-z0-9-]+\.(?:css|js))\?v=[0-9.]+"', html)
-    if len(assets) != len(set(assets)) or not {"consumer.css", "app.js", "connection-center.js", "customer-hub.js", "workspace-search.js"} <= set(assets):
+    if len(assets) != len(set(assets)) or not {"experience.css", "app.js", "connection-center.js", "customer-hub.js", "workspace-search.js"} <= set(assets):
         raise ValueError("Unexpected source entry assets.")
     payload = {name: (source / "public/assets" / name).read_bytes() for name in assets}
-    html = html.replace("/assets/", "/assets/consumer-" + VERSION + "/")
+    for name in ["InterVariable.woff2", "Inter-LICENSE.txt"]:
+        payload[name] = (source / "public/assets" / name).read_bytes()
+    html = html.replace("/assets/", "/assets/experience-" + VERSION + "/")
     html = re.sub(r"(?<=\?v=)[0-9.]+", VERSION, html)
     html = re.sub(r'(name="control-version" content=")[0-9.]+', lambda m: m[1] + VERSION, html)
     html = re.sub(r"Version [0-9.]+", "Version " + VERSION, html)
-    target = site / "public/assets" / ("consumer-" + VERSION)
+    target = site / "public/assets" / ("experience-" + VERSION)
     if target.exists():
         raise ValueError("Immutable release directory already exists; review it before retrying.")
     if not apply:
@@ -62,6 +71,7 @@ def install(source, baseline, site, backups, apply=False):
     backup.mkdir(parents=True, mode=0o700)
     shutil.copy2(index, backup / "index.html")
     shutil.copy2(site / "VERSION", backup / "VERSION")
+    shutil.copy2(enrollment, backup / "Enrollment.php")
     (backup / "release.json").write_text(json.dumps({"assets": str(target), "previous_version": current}))
     stage = Path(tempfile.mkdtemp(prefix=".consumer-stage-", dir=target.parent))
     try:
@@ -70,10 +80,12 @@ def install(source, baseline, site, backups, apply=False):
             (stage / name).write_bytes(content)
             os.chmod(stage / name, 0o644)
         os.replace(stage, target)
+        atomic(enrollment, updated_enrollment)
         atomic(index, html.encode())
         atomic(site / "VERSION", (VERSION + "\n").encode())
     except Exception:
         atomic(index, original)
+        atomic(enrollment, original_enrollment)
         atomic(site / "VERSION", (backup / "VERSION").read_bytes())
         raise
     finally:
