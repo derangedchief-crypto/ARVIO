@@ -37,7 +37,8 @@ final class RecoveryHolds {
     }
     public function decide(array $actor,string $id,array $input):array {
         Input::keys($input,['action','device_id','expected_revision','confirm']);
-        if(($input['confirm']??null)!==true||!in_array($input['action']??null,['allow','reject'],true))throw new Problem(422,'Explicit allow or reject confirmation is required.');
+        if(($input['confirm']??null)!==true||!in_array($input['action']??null,['allow','restore_allow','reject'],true))throw new Problem(422,'Explicit recovery confirmation is required.');
+        if($input['action']==='restore_allow')Auth::owner($actor);
         $expected=EnrollmentProof::hex($input['expected_revision']??null,64);
         $initial=$this->review($actor,$id);
         $recovery=new DeviceRecovery($this->db,$this->config,new Secrets($this->config),$this->auth);
@@ -58,7 +59,9 @@ final class RecoveryHolds {
             $target=Input::id($input['device_id']??null);$device=null;
             foreach($v['devices'] as $d)if($d['id']===$target)$device=$d;
             if(!$device)throw new Problem(409,'Select an existing device belonging to this account and app.');
-            if($device['policy']!=='active')throw new Problem(409,'Reactivate the existing device through its policy controls first; owner blocks cannot be bypassed by enrollment.');
+            $restore=$input['action']==='restore_allow';
+            if($restore&&$device['policy']!=='removed')throw new Problem(409,'This device is no longer removed. Refresh and use its current recovery controls.');
+            if(!$restore&&$device['policy']!=='active')throw new Problem(409,'Reactivate the existing device through its policy controls first; removed records require owner restore and reconnection.');
             if($actor['role']!=='owner'&&!empty($device['reseller_detached']))throw new Problem(404,'Recovery hold not found.');
             $valid=$this->db->one("SELECT id FROM enrollment_requests WHERE id=? AND poll_expires_at>UTC_TIMESTAMP() AND last_request_at>DATE_SUB(UTC_TIMESTAMP(),INTERVAL 15 MINUTE)",[$id]);
             if(!$valid||empty($r['recovery_hint_hash']))throw new Problem(409,'Open the app and retry to provide a fresh signed recovery request.');
@@ -71,6 +74,15 @@ final class RecoveryHolds {
             if($device['hint_hash']!==null&&$device['hint_hash']!==$r['recovery_hint_hash'])throw new Problem(409,'This request has a different known device hint. It cannot replace that device.');
             $conflict=$this->db->one('SELECT device_id FROM device_recovery_hints WHERE account_ref=? AND app_package=? AND panel_reseller_id=? AND hint_hash=? AND device_id<>?',[$r['account_ref'],$r['app_package'],$r['panel_reseller_id'],$r['recovery_hint_hash'],$target]);
             if($conflict)throw new Problem(409,'More than one device may match; owner review is required.');
+            if($restore){
+                $tenant=$this->db->one('SELECT device_limit FROM tenants WHERE id=?',[$r['bound_tenant']]);
+                $used=(int)$this->db->query("SELECT COUNT(*) FROM devices WHERE tenant_id=? AND policy!='removed'",[$r['bound_tenant']])->fetchColumn();
+                if($used>=(int)$tenant['device_limit'])throw new Problem(409,'Restore would exceed this workspace device allocation. Adjust its allocation before retrying.');
+                // Restoring the record never revives old bearer credentials.
+                // The pending installation still needs a fresh signed enrollment.
+                $this->db->query("UPDATE devices SET policy='active' WHERE id=?",[$target]);
+                $this->auth->audit($actor,'device.restored_for_recovery',$target,$r['bound_tenant'],['request_id'=>$id,'previous_policy'=>'removed']);
+            }
             if($device['hint_hash']===null)$this->db->query('INSERT INTO device_recovery_hints (device_id,account_ref,app_package,panel_reseller_id,hint_hash) VALUES (?,?,?,?,?)',[$target,$r['account_ref'],$r['app_package'],$r['panel_reseller_id'],$r['recovery_hint_hash']]);
             $this->db->query("UPDATE enrollment_requests SET recovery_state='owner_authorized',reviewed_by=? WHERE id=?",[$actor['id'],$id]);
             $this->auth->audit($actor,'recovery_hold.allowed',$id,$r['bound_tenant'],['device_id'=>$target,'requires_fresh_signed_retry'=>true]);

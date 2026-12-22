@@ -207,6 +207,29 @@ function deviceRecoveryCases(array &$tests,ControlCenter\Application $app,Contro
         $app->management->updateDevice($owner,$old['device_id'],['policy'=>'active']);
         $app->db->query('UPDATE enrollment_requests SET poll_expires_at=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 SECOND) WHERE id=?',[$pending['request_id']]);problem(409,fn()=> $decide());
     };
+    $tests['owner can restore a removed record through recovery without reviving credentials or creating a duplicate']=function()use($app,$config,$owner,$identity,$legacyRegister,$register,$poll,$quiet,$count,&$actor,&$tenant):void{
+        $holds=new ControlCenter\RecoveryHolds($app->db,$config,$app->auth,$app->management);
+        $a=$identity();$old=$poll($register($a));$quiet($old['device_id']);
+        $app->management->updateDevice($owner,$old['device_id'],['policy'=>'removed']);
+        $b=$identity($a['account']);$hint=hash('sha256',$b['install']);$pending=$legacyRegister($b,$hint);$total=$count();
+        $preview=$holds->preview($owner,$pending['request_id']);
+        $input=['action'=>'restore_allow','device_id'=>$old['device_id'],'confirm'=>true,'expected_revision'=>$preview['expected_revision']];
+        problem(403,fn()=> $holds->decide($actor,$pending['request_id'],$input));
+        problem(409,fn()=> $holds->decide($owner,$pending['request_id'],array_replace($input,['action'=>'allow'])));
+        problem(409,fn()=> $holds->decide($owner,$pending['request_id'],array_replace($input,['expected_revision'=>str_repeat('0',64)])));
+        $used=(int)$app->db->query("SELECT COUNT(*) FROM devices WHERE tenant_id=? AND policy!='removed'",[$tenant['id']])->fetchColumn();
+        $app->db->query('UPDATE tenants SET device_limit=? WHERE id=?',[$used,$tenant['id']]);
+        try{problem(409,fn()=> $holds->decide($owner,$pending['request_id'],$input));}
+        finally{$app->db->query('UPDATE tenants SET device_limit=100 WHERE id=?',[$tenant['id']]);}
+        same('removed',$app->db->one('SELECT policy FROM devices WHERE id=?',[$old['device_id']])['policy']);
+        same('awaiting_signed_retry',$holds->decide($owner,$pending['request_id'],$input)['state']);
+        same($total,$count());same('pending',$poll($pending)['status']);
+        problem(401,fn()=> $app->commands->deviceIdentity($old['credential']));
+        check($app->db->one("SELECT id FROM audit_events WHERE action='device.restored_for_recovery' AND resource_id=?",[$old['device_id']])!==null);
+        $quiet($old['device_id']);$new=$poll($register($b,$hint));
+        same('approved',$new['status']);same($old['device_id'],$new['device_id']);same($total,$count());
+        same('active',$app->commands->checkIn($new['credential'],[],'127.0.0.91')['policy']);
+    };
     $tests['recovery hints are bound into the new enrollment signature']=function()use($app,$identity,$body,$count):void{
         $request=$body($identity(),str_repeat('a',64));$request['recovery_hint']=str_repeat('b',64);$total=$count();
         problem(403,fn()=> $app->enrollment->register($request,'127.0.0.91'));same($total,$count());
