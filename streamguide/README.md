@@ -38,8 +38,9 @@ StreamGuide code.
   short OK plays on release. EPG parsing remains unchanged.
   `Models.kt` exposes existing guide
   entries/aliases for cache persistence without changing guide matching.
-  `UPSTREAM.sha256` covers the seven
-  unchanged implementation files.
+  `UPSTREAM.sha256` covers three unmodified files. `HUB.sha256` separately
+  pins the reviewed Hub changes to XMLTV metadata, provider integration,
+  TV styling and logo caching. Verify both with `sha256sum -c UPSTREAM.sha256 HUB.sha256`.
 - Search is now a dedicated full-screen page based on the original TiviMate
   reference captures: search entry, voice action, history, horizontal channel
   cards and matching programmes. It searches the StreamGuide library, not

@@ -30,7 +30,7 @@ val brandProperties = brandDirectory?.let { directory ->
     Properties().apply { directory.resolve("brand.properties").reader(Charsets.UTF_8).use { load(it) } }
 }
 val brandId = brandProperties?.getProperty("brand_id") ?: ""
-val brandName = brandProperties?.getProperty("brand_name") ?: "Extreme TV"
+val brandName = brandProperties?.getProperty("brand_name") ?: "Extreme Hub"
 val platformVersionName = "2.0.146"
 val platformVersionCode = 487
 val brandRevision = brandProperties?.getProperty("brand_version")?.toIntOrNull() ?: 0

@@ -4,6 +4,11 @@ name: Build Unpublished Customer Candidate
 # and no reseller fanout, even if this manually dispatched build succeeds.
 on:
   workflow_dispatch:
+    inputs:
+      retain_apk:
+        description: Retain the verified APK as a workflow artifact
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -64,11 +69,19 @@ jobs:
           test "$certificate_sha" = 3273d0b0294a689565ab4b0c8ef7e1887e2ca680240718f5521628b5c46328b7
       - name: Verify StreamGuide source and integration
         run: |
-          (cd streamguide && sha256sum -c UPSTREAM.sha256)
+          (cd streamguide && sha256sum -c UPSTREAM.sha256 HUB.sha256)
           ./gradlew :streamguide:testDebugUnitTest :streamguide:lintDebug :app:testSideloadDebugUnitTest --tests com.arflix.tv.access.ActivationVaultTest --no-daemon --max-workers=2
       - name: Build artifact only
         run: ./gradlew :app:assembleSideloadStaging --no-daemon --stacktrace
+      - name: Verify signed customer APK before optional retention
+        run: |
+          set -euo pipefail
+          apks=(app/build/outputs/apk/sideload/staging/*.apk)
+          test "${#apks[@]}" = 1
+          python3 branding/verify_customer_apk.py "${apks[0]}"
+          sha256sum "${apks[0]}"
       - uses: actions/upload-artifact@v4
+        if: inputs.retain_apk == true
         with:
           name: unpublished-customer-candidate-${{ github.sha }}
           path: app/build/outputs/apk/sideload/staging/*.apk

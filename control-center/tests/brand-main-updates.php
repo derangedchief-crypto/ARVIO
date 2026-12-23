@@ -6,6 +6,12 @@ function brandMainUpdateCases(array &$tests,ControlCenter\Application $app,Contr
         $apk=['name'=>'ExtremeTV-2.0.124.apk','state'=>'uploaded','size'=>123,'digest'=>'sha256:'.str_repeat('b',64)];
         $release=['tag_name'=>'v2.0.124','draft'=>false,'prerelease'=>false,'published_at'=>'2026-10-28T00:00:00Z','assets'=>[$apk]];
         same(true,ControlCenter\BrandMainUpdates::publishedCustomerMatches($input,$release,$commit));
+        $alias=array_replace($apk,['name'=>'ExtremeTV.apk']);
+        foreach([[$apk,$alias],[$alias,$apk]] as $assets)
+            same(true,ControlCenter\BrandMainUpdates::publishedCustomerMatches($input,array_replace($release,['assets'=>$assets]),$commit));
+        foreach([[$alias],[$apk,$alias,$alias],[$apk,array_replace($alias,['digest'=>'sha256:'.str_repeat('d',64)])],
+            [$apk,array_replace($alias,['size'=>124])],[$apk,array_replace($alias,['state'=>'new'])],[$apk,array_replace($alias,['name'=>'other.apk'])]] as $assets)
+            same(false,ControlCenter\BrandMainUpdates::publishedCustomerMatches($input,array_replace($release,['assets'=>$assets]),$commit));
         foreach([['draft'=>true],['prerelease'=>true],['published_at'=>null],['assets'=>[]],['tag_name'=>'staging-testing'],['assets'=>[array_replace($apk,['name'=>'ExtremeTV-Test-latest.apk'])]],['assets'=>[$apk,$apk]]] as $override)
             same(false,ControlCenter\BrandMainUpdates::publishedCustomerMatches($input,array_replace($release,$override),$commit));
         same(false,ControlCenter\BrandMainUpdates::publishedCustomerMatches($input,$release,['sha'=>str_repeat('c',40)]));

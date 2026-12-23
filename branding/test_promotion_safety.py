@@ -27,6 +27,9 @@ class PromotionSafetyTests(unittest.TestCase):
     def test_candidate_has_no_release_tag_feed_or_rollout_write(self):
         s=(ROOT/'.github/workflows/build-customer-candidate.yml').read_text()
         self.assertIn('contents: read',s);self.assertIn('actions/upload-artifact@',s)
+        self.assertRegex(s,r'retain_apk:\s+description: [^\n]+\s+type: boolean\s+default: false')
+        self.assertRegex(s,r'uses: actions/upload-artifact@\S+\s+if: inputs.retain_apk == true')
+        self.assertLess(s.index('branding/verify_customer_apk.py'),s.index('actions/upload-artifact@'))
         for forbidden in ['contents: write','action-gh-release','gh release','rollout_main.py','prepare_customer_source.py']:
             self.assertNotIn(forbidden,s)
         self.assertIn('ref: ${{ github.sha }}',s)
