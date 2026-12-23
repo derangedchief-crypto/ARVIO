@@ -87,8 +87,9 @@ class GuideScreen(
         header.addView(settingsButton,LinearLayout.LayoutParams(context.dp(38),-1))
         header.addView(ImageView(context).apply {
             setImageDrawable(brandLogo);scaleType=ImageView.ScaleType.FIT_CENTER
-            contentDescription="Extreme Hub";isFocusable=true
-            setOnClickListener { onHome() }
+            contentDescription="Extreme Hub"
+            isFocusable=false
+            isClickable=false
         },LinearLayout.LayoutParams(context.dp(56),context.dp(36)))
         content.addView(header,LinearLayout.LayoutParams(-1,context.dp(38)))
         content.addView(View(context).apply { setBackgroundColor(TvStyle.line) },LinearLayout.LayoutParams(-1,context.dp(1)))
@@ -136,7 +137,7 @@ class GuideScreen(
                     contentDescription = "Guide settings"
                 }, LinearLayout.LayoutParams(context.dp(48), -1))
             }, LinearLayout.LayoutParams(-1, context.dp(48)))
-        } else menu.addView(menuTitle,LinearLayout.LayoutParams(-1,context.dp(48)))
+        } else menu.addView(menuTitle,LinearLayout.LayoutParams(-1,context.dp(32)))
         menu.addView(menuRule(), LinearLayout.LayoutParams(-1, context.dp(1)).apply {
             bottomMargin = context.dp(12)
         })
@@ -150,24 +151,17 @@ class GuideScreen(
             addView(groups)
         }
         menu.addView(groupScroll,LinearLayout.LayoutParams(-1,0,1f))
-        menu.addView(menuRule(), LinearLayout.LayoutParams(-1, context.dp(1)).apply {
-            topMargin = context.dp(8); bottomMargin = context.dp(8)
-        })
-        menu.addView(TvStyle.button(context,if (mobileControls) "Done" else "TV Guide  ›") { closePanels() }.apply {
-            background = menuRow()
-            contentDescription = "Return to TV Guide"
-        },LinearLayout.LayoutParams(-1,context.dp(38)))
         addView(menu,LayoutParams(context.dp(300),-1,Gravity.START).apply {
             leftMargin = context.dp(6); topMargin = context.dp(8); bottomMargin = context.dp(8)
         })
         grid.onExitLeft={showGroups()}
-        grid.onExitUp={if (mobileControls) heading.requestFocus() else showGroups()}
+        grid.onExitUp={if (mobileControls && menu.visibility != VISIBLE) heading.requestFocus() else showGroups()}
         setGroups(emptyList())
         refreshClock()
     }
     override fun onMeasure(widthMeasureSpec:Int,heightMeasureSpec:Int) {
         val width = View.MeasureSpec.getSize(widthMeasureSpec)
-        val sidebarWidth = minOf(context.dp(280), (width * .4f).toInt())
+        val sidebarWidth = minOf(context.dp(208), (width * .24f).toInt())
         val mobilePanel = mobileControls && menu.visibility == VISIBLE
         val inset = if (!mobileControls && menu.visibility == VISIBLE) sidebarWidth else 0
         (content.layoutParams as LayoutParams).leftMargin = inset
@@ -194,15 +188,16 @@ class GuideScreen(
         description.textSize = if (narrow) 12f else 14f
         menu.layoutParams.width = if (mobileControls) width - context.dp(12) else sidebarWidth - context.dp(6)
         menu.layoutParams.height = if (mobileControls) context.dp(112) else -1
-        val menuPadding = context.dp(if (sidebarWidth < context.dp(200)) 8 else 18)
+        val menuPadding = context.dp(10)
         menu.setPadding(menuPadding, context.dp(12), menuPadding, context.dp(12))
-        menuTitle.textSize = if (sidebarWidth < context.dp(200)) 16f else 20f
-        menuHome.layoutParams.height = context.dp(if (mobileControls) 48 else 38)
-        menu.getChildAt(menu.childCount - 1).layoutParams.height = context.dp(if (mobileControls) 48 else 38)
+        menuTitle.textSize = 16f
+        menuHome.textSize = if (mobileControls) 14f else 13f
+        menuHome.layoutParams.height = context.dp(if (mobileControls) 48 else 32)
         groupButtons.values.forEach {
-            it.textSize = if (mobileControls) 14f else 16f
+            it.textSize = if (mobileControls) 14f else 13f
             it.maxLines = if (mobileControls) 2 else 1
-            it.layoutParams.height = context.dp(if (mobileControls) 48 else 44)
+            it.layoutParams.height = context.dp(if (mobileControls) 48 else 34)
+            (it.layoutParams as LinearLayout.LayoutParams).bottomMargin = context.dp(if (mobileControls) 4 else 2)
             it.setPadding(context.dp(12), 0, context.dp(8), 0)
             it.layoutParams.width = if (mobileControls) context.dp(136) else -1
             (it.layoutParams as LinearLayout.LayoutParams).rightMargin = if (mobileControls) context.dp(6) else 0
@@ -215,8 +210,6 @@ class GuideScreen(
             menu.getChildAt(0).visibility = GONE
             menuHome.visibility = GONE
             menu.getChildAt(2).visibility = GONE
-            menu.getChildAt(menu.childCount - 2).visibility = GONE
-            menu.getChildAt(menu.childCount - 1).visibility = GONE
             groups.orientation = LinearLayout.HORIZONTAL
             groups.isBaselineAligned = false
             for (i in 0 until groups.childCount) {
@@ -254,7 +247,7 @@ class GuideScreen(
         addState(intArrayOf(android.R.attr.state_focused), row(0xFF244D65.toInt(),0xFF173047.toInt(),TvStyle.accent,true))
         addState(intArrayOf(android.R.attr.state_pressed), row(0xFF244D65.toInt(),0xFF173047.toInt(),TvStyle.accent,true))
         addState(intArrayOf(android.R.attr.state_selected), row(0xFF182F40.toInt(),0xFF122331.toInt(),0xFF35546A.toInt(),true))
-        addState(intArrayOf(), row(0x00132230,0x00132230,0x183B5365))
+        addState(intArrayOf(), row(0x00132230,0x00132230,Color.TRANSPARENT))
     }
     fun setGroups(names:List<String>) {
         groups.removeAllViews();groupButtons.clear()
@@ -338,8 +331,20 @@ class GuideScreen(
     }
     override fun dispatchKeyEvent(event:KeyEvent):Boolean {
         if(event.action==KeyEvent.ACTION_DOWN && menu.hasFocus()) {
-            if(event.keyCode==KeyEvent.KEYCODE_DPAD_RIGHT) {closePanels();return true}
-            if(event.keyCode==KeyEvent.KEYCODE_DPAD_LEFT) {menuHome.requestFocus();return true}
+            if (mobileControls) {
+                if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) { closePanels(); return true }
+                if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    val buttons = groupButtons.values.toList()
+                    val index = buttons.indexOf(findFocus())
+                    if (index >= 0) {
+                        buttons.getOrNull(index + if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1)?.requestFocus()
+                        return true
+                    }
+                }
+            } else {
+                if(event.keyCode==KeyEvent.KEYCODE_DPAD_RIGHT) {closePanels();return true}
+                if(event.keyCode==KeyEvent.KEYCODE_DPAD_LEFT) {menuHome.requestFocus();return true}
+            }
         }
         if(event.action==KeyEvent.ACTION_DOWN && event.keyCode==KeyEvent.KEYCODE_GUIDE) {showGroups();return true}
         return super.dispatchKeyEvent(event)

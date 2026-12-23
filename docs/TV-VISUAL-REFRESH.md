@@ -68,6 +68,11 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
+- TV Categories uses at most 208dp / 24% of the screen with 34dp rows,
+  13sp labels and borderless inactive entries. Home stays at the top;
+  the scrolling list extends to the bottom without a TV Guide footer.
+  Right focuses the listings. Mobile chips retain their touch sizing.
+
 - Hub Home startup restores cached categories even when Continue Watching or
   placeholder rows arrive first. Fresh rows remain intact, and delayed skeleton
   setup no longer overwrites a restored feed. Regression coverage exercises both
