@@ -20,6 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.Image
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalContext
@@ -31,7 +36,6 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import com.arflix.tv.ui.components.HubLogo
-import com.arflix.tv.ui.components.HubBackdrop
 import com.arflix.tv.ui.components.HubRed
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.CircularProgressIndicator
@@ -422,12 +426,20 @@ internal fun ProfilePicker(
         val screenHeight = maxHeight
         val screenWidth = maxWidth
         if (com.arflix.tv.branding.AppBrand.id.isBlank()) {
-            HubBackdrop(artwork = rememberProfileScene())
+            val scene = rememberProfileScene()
+            // Anchor the bottom on wide panels and keep the off-centre subject in view on phones.
+            Image(painterResource(scene), null, Modifier.fillMaxSize(),
+                alignment = BiasAlignment(if (scene == R.drawable.hub_scene_galaxy) .62f else 0f, 1f),
+                contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to Color(0x99070A10), .42f to Color(0xAA070A10),
+                .68f to Color(0xB0070A10), 1f to Color(0x66070A10))))
         } else {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 listOf(Color(0xFF171A24), Color(0xFF07080B)))))
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        val safeArea = if (LocalDeviceType.current.isTouchDevice()) Modifier.safeDrawingPadding() else Modifier
+        Column(Modifier.fillMaxSize().then(safeArea).verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth().padding(horizontal = screenWidth * .046f)
                 .height(screenHeight * if (phone) .11f else .12f),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {

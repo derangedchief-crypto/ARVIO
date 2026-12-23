@@ -778,6 +778,9 @@ fun ArflixApp(
 
     val isPlayerRoute = iptvFullscreen || currentRoute?.startsWith("tv") == true ||
         currentRoute?.contains("player") == true
+    // Profile artwork fills the window; only its interactive content needs safe insets.
+    val insetContent = isMobile && !isPlayerRoute &&
+        (currentRoute ?: startDestination) != Screen.ProfileSelection.route
 
     val hostActivity = remember(context) { context.findActivity() }
     LaunchedEffect(isPlayerRoute, isMobile) {
@@ -817,8 +820,8 @@ fun ArflixApp(
             // Applied AFTER background so the gradient fills behind the bars.
             // statusBarsPadding() reads live WindowInsets, so it automatically
             // becomes 0 when the player hides the bars.
-            .then(if (isMobile && !isPlayerRoute) Modifier.statusBarsPadding() else Modifier)
-            .then(if (isMobile && !isPlayerRoute && (!showBottomBar || activeProfile?.isKidsProfile == true))
+            .then(if (insetContent) Modifier.statusBarsPadding() else Modifier)
+            .then(if (insetContent && (!showBottomBar || activeProfile?.isKidsProfile == true))
                 Modifier.navigationBarsPadding() else Modifier)
     ) {
         Box(modifier = Modifier.weight(1f)) {
