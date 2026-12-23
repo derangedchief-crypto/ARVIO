@@ -70,17 +70,19 @@ sealed class Screen(val route: String) {
     data object TelegramSettings : Screen("telegram_settings")
     data object ProfileSelection : Screen("profile_selection")
 
-    data object Details : Screen("details/{mediaType}/{mediaId}?initialSeason={initialSeason}&initialEpisode={initialEpisode}") {
+    data object Details : Screen("details/{mediaType}/{mediaId}?initialSeason={initialSeason}&initialEpisode={initialEpisode}&playNow={playNow}") {
         fun createRoute(
             mediaType: MediaType,
             mediaId: Int,
             initialSeason: Int? = null,
-            initialEpisode: Int? = null
+            initialEpisode: Int? = null,
+            playNow: Boolean = false
         ): String {
             val base = "details/${mediaType.name.lowercase()}/$mediaId"
             val params = mutableListOf<String>()
             initialSeason?.let { params.add("initialSeason=$it") }
             initialEpisode?.let { params.add("initialEpisode=$it") }
+            if (playNow) params.add("playNow=true")
             return if (params.isNotEmpty()) "$base?${params.joinToString("&")}" else base
         }
     }
@@ -162,7 +164,8 @@ fun AppNavigation(
         navController.navigate(route) {
             popUpTo(Screen.Home.route) { saveState = true }
             launchSingleTop = true
-            restoreState = true
+            // A saved TV entry can carry the previous favourite's launch arguments.
+            restoreState = route != "tv" && !route.startsWith("tv?")
         }
     }
 
@@ -233,6 +236,11 @@ fun AppNavigation(
         // Home screen
         composable(Screen.Home.route) {
             HomeScreen(
+                onPlayTitle = { item ->
+                    com.arflix.tv.util.HubTiming.mark("home_play")
+                    navController.navigate(Screen.Details.createRoute(item.mediaType, item.id,
+                        item.nextEpisode?.seasonNumber, item.nextEpisode?.episodeNumber, playNow = true))
+                },
                 preloadedCategories = preloadedCategories,
                 preloadedHeroItem = preloadedHeroItem,
                 preloadedHeroLogoUrl = preloadedHeroLogoUrl,
@@ -333,6 +341,7 @@ fun AppNavigation(
             val initialStreamUrl = backStackEntry.arguments?.getString("streamUrl")
             HubStreamGuideScreen(
                 currentProfile = currentProfile,
+                initialChannelId = backStackEntry.arguments?.getString("channelId"),
                 initialStreamUrl = initialStreamUrl,
                 onFullscreenChanged = onTvFullscreenChanged,
                 onNavigateToHome = { navigateHome() },
@@ -446,6 +455,7 @@ fun AppNavigation(
             arguments = listOf(
                 navArgument("mediaType") { type = NavType.StringType },
                 navArgument("mediaId") { type = NavType.IntType },
+                navArgument("playNow") { type = NavType.BoolType; defaultValue = false },
                 navArgument("initialSeason") {
                     type = NavType.IntType
                     defaultValue = -1
@@ -467,6 +477,7 @@ fun AppNavigation(
             val mediaType = if (mediaTypeStr == "tv") MediaType.TV else MediaType.MOVIE
 
             DetailsScreen(
+                playNow = backStackEntry.arguments?.getBoolean("playNow") == true,
                 mediaType = mediaType,
                 mediaId = mediaId,
                 initialSeason = initialSeason,
@@ -525,6 +536,7 @@ fun AppNavigation(
         // Player screen
         composable(
             route = Screen.Player.route,
+            enterTransition = { androidx.compose.animation.EnterTransition.None },
             arguments = listOf(
                 navArgument("mediaType") { type = NavType.StringType },
                 navArgument("mediaId") { type = NavType.IntType },

@@ -109,6 +109,7 @@ fun TelegramSettingsScreen(
     }
 
     Box(modifier = rootModifier) {
+        if (showHeader) com.arflix.tv.ui.components.HubHeaderArt()
         Box(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
             Column(modifier = Modifier.fillMaxSize()) {
                 if (showHeader) {

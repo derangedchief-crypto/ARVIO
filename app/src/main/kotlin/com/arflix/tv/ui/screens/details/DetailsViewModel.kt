@@ -85,6 +85,7 @@ data class DetailsUiState(
     val subtitles: List<Subtitle> = emptyList(),
     val isLoadingStreams: Boolean = false,
     val streamSearchStartTime: Long = 0L,
+    val verifiedLocalMiss: Boolean = false,
     val pluginScrapersLoading: Boolean = false,
     val loadingPluginNames: Set<String> = emptySet(),
     val completedAddons: Int = 0,
@@ -117,6 +118,7 @@ data class DetailsUiState(
     val playTmdbEpisode: Int? = null,
     val playLabel: String? = null,
     val playPositionMs: Long? = null,
+    val playTargetReady: Boolean = false,
     val autoPlaySingleSource: Boolean = true,
     val autoPlayMinQuality: String = "Any",
     // TMDB collection (franchise) info — populated for movies that belong to a collection
@@ -195,6 +197,11 @@ enum class ToastType {
 private fun isSupplementalStream(stream: StreamSource): Boolean =
     stream.addonId == "iptv_xtream_vod" || stream.addonId == HomeServerRepository.ADDON_ID
 
+// Addon snapshots replace earlier addon results, not independent plugin or local sources.
+internal fun mergeSourceSnapshot(snapshot: List<StreamSource>, visible: List<StreamSource>) =
+    (snapshot + visible.filter { isSupplementalStream(it) || it.addonId.startsWith("plugin_") })
+        .distinctBy(::providerScopedStreamIdentity)
+
 private fun Addon.isVodStreamingAddon(): Boolean =
     isEnabled &&
         type != AddonType.SUBTITLE &&
@@ -253,6 +260,7 @@ class DetailsViewModel @Inject constructor(
     private var vodAppendJob: kotlinx.coroutines.Job? = null
     private var homeServerAppendJob: kotlinx.coroutines.Job? = null
     private var loadStreamsJob: kotlinx.coroutines.Job? = null
+    private var pendingIds: Pair<Pair<MediaType, Int>, kotlinx.coroutines.Deferred<ExternalIds>>? = null
     private var activePluginScraperJob: kotlinx.coroutines.Job? = null
     private var cloudFallbackActive = false
     private data class SourcesRequest(val type:MediaType,val id:Int,val imdbId:String?,val identity:EpisodeIdentity?,val profile:String)
@@ -387,6 +395,8 @@ class DetailsViewModel @Inject constructor(
         )
     }
 
+    internal fun loadingItem(type: MediaType, id: Int) = mediaRepository.getCachedItem(type, id)
+
     fun loadDetails(mediaType: MediaType, mediaId: Int, initialSeason: Int? = null, initialEpisode: Int? = null) {
         currentMediaType = mediaType
         currentMediaId = mediaId
@@ -505,6 +515,7 @@ class DetailsViewModel @Inject constructor(
                 }
                 // Fetch real IMDB ID and TVDB ID from TMDB external_ids endpoint
                 val externalIdsDeferred = async { resolveExternalIds(mediaType, mediaId) }
+                pendingIds = (mediaType to mediaId) to externalIdsDeferred
                 val resumeDeferred = async { fetchResumeInfo(mediaId, mediaType, initialSeason, initialEpisode) }
                 // Fetch logo URL concurrently with details to avoid ~1s delay
                 val logoDeferred = async { mediaRepository.getLogoUrl(mediaType, mediaId) }
@@ -551,6 +562,14 @@ class DetailsViewModel @Inject constructor(
                     }
                 } else null
 
+                // Movies have no episode mapping. With a usable cached title, Play needs
+                // only resume data, not cast, ratings, watched flags or refreshed artwork.
+                if (mediaType == MediaType.MOVIE && !initialItem?.title.isNullOrBlank()) {
+                    launch {
+                        val resume = resumeDeferred.await()
+                        updateState { it.copy(playTargetReady = true, playPositionMs = resume?.positionMs) }
+                    }
+                }
                 val loadedItem = runCatching { itemDeferred.await() }.getOrNull()
                 val item = loadedItem ?: initialItem
                 if (item == null) {
@@ -709,7 +728,7 @@ class DetailsViewModel @Inject constructor(
 
                 if (mediaType == MediaType.TV) {
                     launch {
-                        val progress = runCatching { fetchSeasonProgress(mediaId) }.getOrNull()
+                        val progress = runCatching { seasonProgressDeferred?.await() }.getOrNull()
                         if (isCurrentRequest() && progress != null) {
                             updateState { state -> state.copy(seasonProgress = progress.progress) }
                         }
@@ -728,7 +747,9 @@ class DetailsViewModel @Inject constructor(
                         // cached in StreamRepository, so loading appears near-instant.
                         val prefetchSeason = if (mediaType == MediaType.TV) (initialSeason ?: 1) else null
                         val prefetchEpisode = if (mediaType == MediaType.TV) (initialEpisode ?: 1) else null
-                        prefetchStreamsInBackground(imdbId, prefetchSeason, prefetchEpisode)
+                        if (isCurrentRequest() && loadStreamsJob?.isActive != true) {
+                            prefetchStreamsInBackground(imdbId, prefetchSeason, prefetchEpisode)
+                        }
 
                         launch {
                             val imdbRating = runCatching {
@@ -1005,6 +1026,7 @@ class DetailsViewModel @Inject constructor(
                                 playLabel = displayTarget?.let {
                                     context.getString(R.string.continue_season_episode, it.displaySeason, it.displayEpisode)
                                 } ?: matchedResume?.label ?: context.getString(R.string.continue_season_episode, initialSeason, initialEpisode),
+                                playTargetReady = true,
                                 playPositionMs = matchedResume?.positionMs
                             )
                         }
@@ -1031,6 +1053,7 @@ class DetailsViewModel @Inject constructor(
                                         context.getString(R.string.continue_season_episode, it.displaySeason, it.displayEpisode)
                                     }
                                 } ?: playTarget?.label,
+                                playTargetReady = true,
                                 playPositionMs = playTarget?.positionMs
                             )
                         }
@@ -1055,6 +1078,7 @@ class DetailsViewModel @Inject constructor(
                                         context.getString(R.string.continue_season_episode, it.displaySeason, it.displayEpisode)
                                     }
                                 } ?: playTarget?.label,
+                                playTargetReady = true,
                                 playPositionMs = playTarget?.positionMs
                             )
                         }
@@ -1828,6 +1852,7 @@ class DetailsViewModel @Inject constructor(
     }
 
     fun loadStreams(imdbId: String?, identity: EpisodeIdentity? = null, preserveExisting:Boolean=false) {
+        com.arflix.tv.util.HubTiming.mark("sources_start")
         val retainedStreams=if(preserveExisting)_uiState.value.streams else emptyList()
         val retainedSubtitles=if(preserveExisting)_uiState.value.subtitles else emptyList()
         lastSourcesRequest=SourcesRequest(currentMediaType,currentMediaId,imdbId,identity,profileManager.getProfileIdSync())
@@ -1846,6 +1871,7 @@ class DetailsViewModel @Inject constructor(
             totalAddons = 0,
             streams = retainedStreams,
             subtitles = retainedSubtitles,
+            verifiedLocalMiss = false,
             streamSearchStartTime = System.currentTimeMillis(),
             pluginScrapersLoading = false
         )
@@ -1861,21 +1887,19 @@ class DetailsViewModel @Inject constructor(
             }
             if (!isCurrentRequest()) return@launch
 
-            // If the user clicked Play/Sources very fast (e.g. from Search), the background
-            // resolveExternalIds might still be running. Try to recover it from cache
-            // or wait for the UI state to be updated by the background fetch.
+            // Join the title's lookup directly. A completed miss can use TMDB immediately.
             var currentImdbId = imdbId ?: _uiState.value.imdbId
             if (currentImdbId.isNullOrBlank()) {
                 currentImdbId = mediaRepository.getCachedImdbId(requestMediaType, requestMediaId)
             }
             if (currentImdbId.isNullOrBlank()) {
-                withTimeoutOrNull(3500) {
-                    while (currentImdbId.isNullOrBlank() && isCurrentRequest()) {
-                        delay(200)
-                        currentImdbId = _uiState.value.imdbId
-                    }
+                val lookup = pendingIds?.takeIf { it.first == (requestMediaType to requestMediaId) }?.second
+                currentImdbId = withTimeoutOrNull(3500) {
+                    lookup?.join()
+                    if (lookup != null && !lookup.isCancelled) lookup.await().imdbId else null
                 }
             }
+            if (!isCurrentRequest()) return@launch
             val resolvedImdbId = currentImdbId
             val effectiveStreamId: String? = when {
                 !resolvedImdbId.isNullOrBlank() -> resolvedImdbId
@@ -1883,9 +1907,9 @@ class DetailsViewModel @Inject constructor(
                 else -> null
             }
 
-            val orderedAddonIds = streamRepository.installedAddons.first()
+            val enabledAddons = streamRepository.installedAddons.first()
                 .filter { it.isVodStreamingAddon() }
-                .map { it.id }
+            val orderedAddonIds = enabledAddons.map { it.id }
             _uiState.value = _uiState.value.copy(
                 isLoadingStreams = true,
                 completedAddons = 0,
@@ -1913,6 +1937,7 @@ class DetailsViewModel @Inject constructor(
                 val canonicalSeason = identity?.tmdbSeason
                 val canonicalEpisode = identity?.tmdbEpisode
                 val animeQueryOverride = identity?.kitsuQuery
+                var verified = true
                 val vod = try {
                     if (requestMediaType == MediaType.MOVIE) streamRepository.verifyMovieVodBeforeFallback(resolvedImdbId,
                         item?.title.orEmpty(), item?.year?.toIntOrNull(), requestMediaId)
@@ -1921,6 +1946,7 @@ class DetailsViewModel @Inject constructor(
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
+                    verified = false
                     if (!streamRepository.hasExtremeCloudAccess()) {
                         if (isCurrentRequest()) _uiState.value = _uiState.value.copy(
                             isLoadingStreams = false, pluginScrapersLoading = false,
@@ -1931,12 +1957,17 @@ class DetailsViewModel @Inject constructor(
                 }
                 if (!isCurrentRequest()) return@launch
                 if (vod.isNotEmpty()) {
+                    com.arflix.tv.util.HubTiming.mark("vod_results")
                     val sources = sortPlayableStreamsFirst(vod)
                     _uiState.value = _uiState.value.copy(streams = sources,
                         isLoadingStreams = false, pluginScrapersLoading = false, hasStreamingAddons = true)
                     prewarmVisibleStreams(sources)
                 }
-                val hasHomeServerConnections = streamRepository.hasHomeServerConnections()
+                val hasHomeServerConnections = streamRepository.hasHomeServerConnections(assumeOnError = true)
+                if (!isCurrentRequest()) return@launch
+                if (verified && vod.isEmpty() && !hasHomeServerConnections) {
+                    _uiState.value = _uiState.value.copy(verifiedLocalMiss = true)
+                }
                 // Personal media servers remain independent of Cloud entitlement.
                 homeServerAppendJob = if (hasHomeServerConnections) viewModelScope.launch {
                     appendHomeServerSourcesInBackground(
@@ -1956,6 +1987,7 @@ class DetailsViewModel @Inject constructor(
                     return@launch
                 }
                 cloudFallbackActive = true
+                com.arflix.tv.util.HubTiming.mark("cloud_search")
                 vodAppendJob?.cancel()
                 vodAppendJob = null
 
@@ -1985,6 +2017,7 @@ class DetailsViewModel @Inject constructor(
                                 // Plugin finished loading (with or without results)
                                 val updatedNames = current.loadingPluginNames - "Extreme Cloud"
                                 if (results.isNotEmpty()) {
+                                    com.arflix.tv.util.HubTiming.mark("plugin_results")
                                     val pluginStreams = results.map { it.toStreamSource().copy(displayAddonName = "Extreme Cloud") }
                                     val merged = sortPlayableStreamsFirst(
                                         (current.streams + pluginStreams)
@@ -2022,8 +2055,6 @@ class DetailsViewModel @Inject constructor(
                 activePluginScraperJob = pluginScraperJob
 
                 val result = if (currentMediaType == MediaType.MOVIE) {
-                    val enabledAddons = streamRepository.installedAddons.first()
-                        .filter { it.isVodStreamingAddon() }
                     val enabledStreamingAddons = enabledAddons.size
                     val stremioCount = enabledAddons.count { it.runtimeKind == com.arflix.tv.data.model.RuntimeKind.STREMIO }
                     val enabledAddonNames = enabledAddons.take(4).joinToString(",") { it.name }
@@ -2065,28 +2096,24 @@ class DetailsViewModel @Inject constructor(
                         vodSources = vod,
                     ).collect { progressive ->
                         if (!isCurrentRequest()) return@collect
-                        val existingVod = _uiState.value.streams.filter(::isSupplementalStream)
                         val mergedStreams = sortPlayableStreamsFirst(
-                            (progressive.streams + existingVod)
-                                .distinctBy(::providerScopedStreamIdentity)
+                            mergeSourceSnapshot(progressive.streams, _uiState.value.streams)
                         )
                         Log.d(
                             TAG,
                             "[MovieSources] progressive requestId=$requestId final=${progressive.isFinal} " +
                                 "incoming=${progressive.streams.size} merged=${mergedStreams.size} subtitles=${progressive.subtitles.size}"
                         )
-                        val addonCount = streamRepository.installedAddons.first()
-                            .count { it.isVodStreamingAddon() }
                         val supplementalSourcesStillLoading =
                             homeServerAppendJob?.isActive == true || vodAppendJob?.isActive == true
                         _uiState.value = _uiState.value.copy(
                             isLoadingStreams = mergedStreams.isEmpty() &&
-                                (!progressive.isFinal || hasHomeServerConnections || supplementalSourcesStillLoading || pluginScraperJob?.isActive == true),
+                                (!progressive.isFinal || supplementalSourcesStillLoading || pluginScraperJob?.isActive == true),
                             completedAddons = progressive.completedAddons,
                             totalAddons = progressive.totalAddons,
                             streams = mergedStreams,
                             subtitles = progressive.subtitles,
-                            hasStreamingAddons = addonCount > 0 || hasHomeServerConnections
+                            hasStreamingAddons = mergedStreams.isNotEmpty() || enabledAddons.isNotEmpty() || hasHomeServerConnections
                         )
                         prewarmVisibleStreams(mergedStreams)
                         if (progressive.isFinal) {
@@ -2128,23 +2155,19 @@ class DetailsViewModel @Inject constructor(
                         vodSources = vod,
                     ).collect { progressive ->
                         if (!isCurrentRequest()) return@collect
-                        val existingVod = _uiState.value.streams.filter(::isSupplementalStream)
                         val mergedStreams = sortPlayableStreamsFirst(
-                            (progressive.streams + existingVod)
-                                .distinctBy(::providerScopedStreamIdentity)
+                            mergeSourceSnapshot(progressive.streams, _uiState.value.streams)
                         )
-                        val addonCount = streamRepository.installedAddons.first()
-                            .count { it.isVodStreamingAddon() }
                         val supplementalSourcesStillLoading =
                             homeServerAppendJob?.isActive == true || vodAppendJob?.isActive == true
                         _uiState.value = _uiState.value.copy(
                             isLoadingStreams = mergedStreams.isEmpty() &&
-                                (!progressive.isFinal || hasHomeServerConnections || supplementalSourcesStillLoading || pluginScraperJob?.isActive == true),
+                                (!progressive.isFinal || supplementalSourcesStillLoading || pluginScraperJob?.isActive == true),
                             completedAddons = progressive.completedAddons,
                             totalAddons = progressive.totalAddons,
                             streams = mergedStreams,
                             subtitles = progressive.subtitles,
-                            hasStreamingAddons = addonCount > 0 || hasHomeServerConnections
+                            hasStreamingAddons = mergedStreams.isNotEmpty() || enabledAddons.isNotEmpty() || hasHomeServerConnections
                         )
                         prewarmVisibleStreams(mergedStreams)
                     }
@@ -3072,19 +3095,16 @@ class DetailsViewModel @Inject constructor(
             )
         }
         val validSources = sources.filter { !it.url.isNullOrBlank() }
+        if (requestId != loadStreamsRequestId || currentMediaType != requestMediaType ||
+            currentMediaId != requestMediaId) return
         if (validSources.isEmpty()) {
-            if (_uiState.value.streams.isEmpty() && vodAppendJob?.isActive != true) {
+            if (_uiState.value.streams.isEmpty() && vodAppendJob?.isActive != true &&
+                loadStreamsJob?.isActive != true && activePluginScraperJob?.isActive != true) {
                 _uiState.value = _uiState.value.copy(isLoadingStreams = false)
             }
             return
         }
         val latest = _uiState.value.streams
-        if (requestId != loadStreamsRequestId ||
-            currentMediaType != requestMediaType ||
-            currentMediaId != requestMediaId
-        ) {
-            return
-        }
         val mergedStreams = sortPlayableStreamsFirst(
             (latest + validSources)
                 .distinctBy(::providerScopedStreamIdentity)

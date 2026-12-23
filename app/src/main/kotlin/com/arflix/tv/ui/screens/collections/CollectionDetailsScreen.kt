@@ -1,5 +1,7 @@
 package com.arflix.tv.ui.screens.collections
 
+import com.arflix.tv.ui.components.HubRed
+import com.arflix.tv.ui.components.HubHeaderArt
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -758,6 +760,15 @@ fun CollectionDetailsScreen(
             }
     ) {
         CollectionBackdrop(catalog = uiState.catalog)
+        HubHeaderArt()
+        Column(Modifier.fillMaxSize()) {
+            androidx.tv.material3.Text(
+                uiState.catalog?.title.orEmpty(),
+                modifier = Modifier.padding(start = if (isMobile) 18.dp else 42.dp, top = 20.dp),
+                color = Color.White, fontWeight = FontWeight.Bold,
+                fontSize = if (isMobile) 24.sp else 32.sp, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
         val activeTab = selectedTab
         val items = if (activeTab == CollectionTab.MOVIES) {
             uiState.movieItems
@@ -855,6 +866,7 @@ fun CollectionDetailsScreen(
                 },
                 topContentPadding = if (isMobile) 18.dp else if (usePosterCards) 22.dp else 10.dp
             )
+        }
         }
     }
 }
@@ -972,19 +984,19 @@ private fun CollectionTabChip(
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(8.dp)
     val bg = when {
-        isSelected -> Color.White
+        isSelected -> HubRed
         isFocused -> Color.Transparent
         else -> Color.White.copy(alpha = 0.08f)
     }
     val fg = when {
-        isSelected -> appBackgroundDark()
+        isSelected -> Color.White
         isFocused -> Color.White
         else -> TextPrimary.copy(alpha = 0.75f)
     }
     val borderColor = when {
-        isSelected && isFocused -> Color(0xFF4F7FB0)
+        isSelected && isFocused -> Color.White
         isFocused -> Color.White
         else -> Color.Transparent
     }

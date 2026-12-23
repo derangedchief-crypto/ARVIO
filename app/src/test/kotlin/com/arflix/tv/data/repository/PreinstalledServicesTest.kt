@@ -19,6 +19,7 @@ class PreinstalledServicesTest {
 
     private val serviceOrder = listOf(
         "collection_service_netflix",
+        "collection_service_crave",
         "collection_service_disneyplus",
         "collection_service_apple_tvplus",
         "collection_service_prime_video",

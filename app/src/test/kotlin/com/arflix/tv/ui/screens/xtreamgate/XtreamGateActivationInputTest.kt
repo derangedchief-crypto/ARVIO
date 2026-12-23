@@ -47,6 +47,17 @@ class XtreamGateActivationInputTest {
         compose.onNodeWithText("Signing in…").assertExists().assertIsNotEnabled()
     }
 
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-port-mdpi")
+    fun phoneActivationHasOnlyTheCodeFieldAndNoBypass() {
+        mount()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(1)
+        compose.onNodeWithText("Skip for now").assertDoesNotExist()
+        compose.onNodeWithText("Create account").assertDoesNotExist()
+        compose.onNodeWithText("Activate").performScrollTo().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, submits) }
+    }
+
     @Test fun keyboardDoneSubmitsInsteadOfOnlyMovingFocusToActivate() {
         mount()
         compose.onNode(hasSetTextAction()).performImeAction()

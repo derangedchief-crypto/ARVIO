@@ -2349,11 +2349,6 @@ class HomeViewModel @Inject constructor(
         loadHomeJob?.cancel()
         val requestId = ++loadHomeRequestId
         loadHomeJob = viewModelScope.launch loadHome@{
-            // Skip delay - preloading now happens on profile focus for instant display
-            // Only add minimal delay if no preloaded data exists yet
-            if (!usedPreloadedData) {
-                delay(50) // Minimal delay for LaunchedEffect to potentially set preloaded data
-            }
             if (requestId != loadHomeRequestId) return@loadHome
             applyContentLanguageFromPrefs()
 
@@ -2405,7 +2400,7 @@ class HomeViewModel @Inject constructor(
                     }
                 }
 
-                val cachedContinueWatching = preloadStartupContinueWatchingItems()
+                val historySnapshot = async { preloadStartupContinueWatchingItems() }
                 val savedCatalogs = withContext(networkDispatcher) {
                     try {
                         streamRepository.removeCustomAddonsByUrl(
@@ -2439,6 +2434,8 @@ class HomeViewModel @Inject constructor(
                         }
                     }
                 }
+                val cachedContinueWatching = historySnapshot.await()
+                if (requestId != loadHomeRequestId) return@loadHome
                 currentSavedCatalogs = savedCatalogs
                 savedCatalogById.clear()
                 savedCatalogs.forEach { savedCatalogById[it.id] = it }

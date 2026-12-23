@@ -56,7 +56,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Circle
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -73,6 +75,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import com.arflix.tv.ui.components.HubLogo
+import com.arflix.tv.ui.components.HubRed
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -141,13 +147,10 @@ import com.arflix.tv.ui.components.MediaCard as ArvioMediaCard
 import com.arflix.tv.ui.components.TrailerPlayer
 import com.arflix.tv.ui.components.CardLayoutMode
 import com.arflix.tv.ui.components.AppTopBar
-import com.arflix.tv.ui.components.AppTopBarContentTopInset
 import com.arflix.tv.data.model.SportsAddonCapabilities
-import com.arflix.tv.ui.components.SkeletonMobileHeroBanner
 import com.arflix.tv.ui.components.SkeletonPosterCard
 import com.arflix.tv.ui.components.SkeletonMediaCard
 import androidx.compose.material3.TextButton
-import com.arflix.tv.ui.components.MobileHeroBanner
 import com.arflix.tv.ui.components.ProfileAvatarVisual
 import com.arflix.tv.util.LocalDeviceType
 import com.arflix.tv.ui.components.MediaContextMenu
@@ -194,6 +197,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import dagger.hilt.android.EntryPointAccessors
@@ -244,12 +248,14 @@ private val tvGenres = mapOf(
 )
 
 @Stable
-private class HomeFocusState(
+internal class HomeFocusState(
     initialRowIndex: Int = 0,
     initialItemIndex: Int = 0,
     initialSidebarIndex: Int = 1
 ) {
     var isSidebarFocused by mutableStateOf(false)
+    var heroFocus by mutableIntStateOf(-1)
+    var showRowPicker by mutableStateOf(false)
     var sidebarFocusIndex by mutableIntStateOf(initialSidebarIndex)
     var currentRowIndex by mutableIntStateOf(initialRowIndex)
     var currentItemIndex by mutableIntStateOf(initialItemIndex)
@@ -331,6 +337,47 @@ private fun chooseContinueWatchingCategory(first: Category, second: Category): C
         firstHasRealItems && !secondHasRealItems -> first
         second.items.size > first.items.size -> second
         else -> first
+    }
+}
+
+private fun homeRowsHeight(screenHeight: Int) =
+    (screenHeight * .56f).coerceAtMost(screenHeight - if (screenHeight < 515) 178f else 240f)
+        .dp.coerceIn(150.dp, 500.dp)
+
+@Composable
+private fun tvLandscapeWidth(): Dp {
+    val screen = LocalConfiguration.current
+    val viewport = homeRowsHeight(screen.screenHeightDp)
+    val preferred = (screen.screenWidthDp * .195f).dp.coerceIn(150.dp, 220.dp)
+    val twoRowWidth = (viewport / 2 - 56.dp) * (16f / 9f)
+    return if (twoRowWidth >= 140.dp) minOf(preferred, twoRowWidth) else preferred
+}
+
+private fun populatedHomeRows(categories: List<Category>) =
+    categories.indices.filter { index -> categories[index].items.any { !it.isPlaceholder } }
+
+@Composable
+private fun HomeRowPicker(
+    categories: List<Category>, rows: List<Int>, onDismiss: () -> Unit, onJump: (Int) -> Unit
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        val first = remember { FocusRequester() }
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.8f).background(Color(0xFF101116), RoundedCornerShape(18.dp))
+            .padding(20.dp)) {
+            Text(stringResource(R.string.hub_all_rows), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            LazyColumn(Modifier.padding(top = 12.dp)) {
+                itemsIndexed(rows, key = { _, index -> categories[index].id }) { position, index ->
+                    var focused by remember { mutableStateOf(false) }
+                    Text(localizedCategoryTitle(categories[index]), fontSize = 17.sp, color = Color.White,
+                        modifier = Modifier.fillMaxWidth()
+                            .then(if (position == 0) Modifier.focusRequester(first) else Modifier)
+                            .onFocusChanged { focused = it.isFocused }
+                            .background(if (focused) HubRed else Color.Transparent, RoundedCornerShape(8.dp))
+                            .clickable { onJump(index) }.padding(14.dp))
+                    if (position == 0) LaunchedEffect(Unit) { first.requestFocus() }
+                }
+            }
+        }
     }
 }
 
@@ -538,7 +585,7 @@ private fun HomeBackdropCrossfade(
         pendingAlpha.snapTo(0f)
         pendingAlpha.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 420)
+            animationSpec = tween(durationMillis = 220)
         )
         displayedBackdropUrl = target
         pendingBackdropUrl = null
@@ -580,7 +627,7 @@ private fun HomeBackdropCrossfade(
                 model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                onSuccess = { pendingBackdropReady = true },
+                onSuccess = { if (pendingBackdropUrl == nextBackdropUrl) pendingBackdropReady = true },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = pendingAlpha.value }
@@ -598,6 +645,7 @@ private fun HomeBackdropCrossfade(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun HomeScreen(
+    onPlayTitle: ((MediaItem) -> Unit)? = null,
     viewModel: HomeViewModel = hiltViewModel(),
     preloadedCategories: List<Category> = emptyList(),
     preloadedHeroItem: MediaItem? = null,
@@ -715,9 +763,15 @@ fun HomeScreen(
         } else {
             null
         }
-    val displayHeroLogo = uiState.heroLogoUrl ?: preloadedHeroLogoUrl
     val displayHeroOverview = uiState.heroOverviewOverride
     val latestDisplayCategories by rememberUpdatedState(displayCategories)
+    LaunchedEffect(currentProfile?.id) {
+        androidx.compose.runtime.snapshotFlow { latestDisplayCategories.any { row ->
+            row.items.any { !it.isPlaceholder }
+        } }.first { it }
+        androidx.compose.runtime.withFrameNanos { }
+        com.arflix.tv.util.HubTiming.mark("home_content_frame")
+    }
     val latestDisplayHeroItem by rememberUpdatedState(displayHeroItem)
 
     val context = LocalContext.current
@@ -764,7 +818,6 @@ fun HomeScreen(
         startupEffectsSettled = true
     }
     val allowHomeBackgroundWork = startupEffectsSettled || focusState.userHasNavigated
-    val showCinematicHomeLayer = isMobile || allowHomeBackgroundWork
     val limitRowsDuringStartup = !isMobile && !allowHomeBackgroundWork && !focusState.userHasNavigated
 
     LaunchedEffect(isMobile, focusState) {
@@ -804,8 +857,8 @@ fun HomeScreen(
     }
 
     // Preload artwork for the focused row and the next rows soon after DPAD settles.
-    LaunchedEffect(allowHomeBackgroundWork) {
-        if (!allowHomeBackgroundWork) return@LaunchedEffect
+    LaunchedEffect(allowHomeBackgroundWork, isMobile) {
+        if (isMobile || !allowHomeBackgroundWork) return@LaunchedEffect
         val rowPreloadIdleMs = 320L
         snapshotFlow {
             Triple(
@@ -834,8 +887,8 @@ fun HomeScreen(
     }
 
     // Update hero based on focused item with adaptive idle delay to avoid heavy churn while scrolling
-    LaunchedEffect(allowHomeBackgroundWork) {
-        if (!allowHomeBackgroundWork) return@LaunchedEffect
+    LaunchedEffect(allowHomeBackgroundWork, isMobile) {
+        if (isMobile || !allowHomeBackgroundWork) return@LaunchedEffect
         snapshotFlow {
             val focusedItem = latestDisplayCategories
                 .getOrNull(focusState.currentRowIndex)
@@ -868,7 +921,7 @@ fun HomeScreen(
                 val now = SystemClock.elapsedRealtime()
                 val isFastScrolling = now - focusState.lastNavEventTime < fastScrollThresholdMs
                 if (isFastScrolling) {
-                    delay(360L)
+                    delay(160L)
                     if (
                         focusState.currentRowIndex != focusSnapshot.rowIndex ||
                         focusState.currentItemIndex != focusSnapshot.itemIndex ||
@@ -885,15 +938,14 @@ fun HomeScreen(
                 if (homeRowItemKey(latestFocusedItem) != focusSnapshot.focusedItemKey) {
                     return@collectLatest
                 }
-                viewModel.onFocusChanged(focusSnapshot.rowIndex, focusSnapshot.itemIndex, shouldPrefetch = true)
                 if (restrictedContent != null) restrictedFocusedItem = latestFocusedItem
                 else viewModel.updateHeroItem(latestFocusedItem)
             }
     }
 
     // Infinite row pagination: keep initial Home fast, then append as user reaches row end.
-    LaunchedEffect(allowHomeBackgroundWork) {
-        if (!allowHomeBackgroundWork) return@LaunchedEffect
+    LaunchedEffect(allowHomeBackgroundWork, isMobile) {
+        if (isMobile || !allowHomeBackgroundWork) return@LaunchedEffect
         snapshotFlow {
             Triple(
                 focusState.currentRowIndex,
@@ -934,7 +986,8 @@ fun HomeScreen(
     var collectionVideoFinishedId by remember(displayHeroItem?.id) { mutableStateOf<Int?>(null) }
     var failedHeroVideoUrl by remember(displayHeroItem?.id) { mutableStateOf<String?>(null) }
     var renderedHeroVideoUrl by remember { mutableStateOf<String?>(null) }
-    val heroVideoAllowed = true
+    // Phones render a separate inline pager, never the TV preview surface.
+    val heroVideoAllowed = !isMobile
     val serviceHeroVideoUrl = displayHeroItem
         ?.takeIf { heroVideoAllowed && isHeroCollection && collectionVideoFinishedId != it.id }
         ?.let { viewModel.getCollectionHeroVideoUrl(it) }
@@ -1073,7 +1126,7 @@ fun HomeScreen(
             if (currentBackdrop == settledBackdrop) return@LaunchedEffect
 
             val elapsedSinceNav = SystemClock.elapsedRealtime() - focusState.lastNavEventTime
-            val settleDelayMs = (420L - elapsedSinceNav).coerceAtLeast(0L)
+            val settleDelayMs = (180L - elapsedSinceNav).coerceAtLeast(0L)
             if (settleDelayMs > 0L) {
                 delay(settleDelayMs)
             }
@@ -1086,7 +1139,7 @@ fun HomeScreen(
         if (!isMobile) {
             val backdropModifier = Modifier.fillMaxSize()
             Box(modifier = backdropModifier) {
-                if (!showCinematicHomeLayer || settledBackdrop == null) {
+                if (settledBackdrop == null) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1096,7 +1149,7 @@ fun HomeScreen(
                     )
                 }
 
-                if (showCinematicHomeLayer && settledBackdrop != null) {
+                if (settledBackdrop != null) {
                     HomeBackdropCrossfade(
                         backdropUrl = settledBackdrop,
                         backdropSize = backdropSize,
@@ -1145,70 +1198,13 @@ fun HomeScreen(
                     )
                 }
 
-                // === SCRIM SYSTEM ===
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawWithCache {
-                            val width = size.width
-                            val height = size.height
-                            val leftScrim = Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Black.copy(alpha = 0.95f),
-                                    0.12f to Color.Black.copy(alpha = 0.88f),
-                                    0.22f to Color.Black.copy(alpha = 0.72f),
-                                    0.32f to Color.Black.copy(alpha = 0.50f),
-                                    0.42f to Color.Black.copy(alpha = 0.30f),
-                                    0.55f to Color.Black.copy(alpha = 0.10f),
-                                    0.65f to Color.Transparent,
-                                    1.0f to Color.Transparent
-                                ),
-                                startX = 0f,
-                                endX = width
-                            )
-                            val topScrim = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Black.copy(alpha = 0.7f),
-                                    0.06f to Color.Black.copy(alpha = 0.45f),
-                                    0.15f to Color.Black.copy(alpha = 0.15f),
-                                    0.25f to Color.Transparent,
-                                    1.0f to Color.Transparent
-                                ),
-                                startY = 0f,
-                                endY = height
-                            )
-                            val bottomScrim = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Transparent,
-                                    0.85f to Color.Transparent,
-                                    0.92f to Color.Black.copy(alpha = 0.5f),
-                                    1.0f to Color.Black.copy(alpha = 0.85f)
-                                ),
-                                startY = 0f,
-                                endY = height
-                            )
-                            onDrawBehind {
-                                drawRect(
-                                    brush = leftScrim,
-                                    size = Size(width * 0.66f, height)
-                                )
-                                drawRect(
-                                    brush = topScrim,
-                                    size = Size(width, height * 0.26f)
-                                )
-                                drawRect(
-                                    brush = bottomScrim,
-                                    topLeft = Offset(0f, height * 0.84f),
-                                    size = Size(width, height * 0.16f)
-                                )
-                            }
-                        }
-                )
+                HomeScrim()
             }
         } // end if (!isMobile) backdrop
 
         Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = trailerOverlayAlpha.value }) {
         HomeInputLayer(
+            onPlayTitle = onPlayTitle,
             categories = displayCategories,
             cardLogoUrls = cardLogoUrls,
             cardImdbRatings = cardImdbRatings,
@@ -1224,6 +1220,7 @@ fun HomeScreen(
             onTrailerStop = { trailerSuppressed = true },
             isMobile = isMobile,
             heroItem = displayHeroItem,
+            showBudget = uiState.showBudget,
             heroOverviewOverride = displayHeroOverview,
             onPlay = {
                 displayHeroItem?.let { item ->
@@ -1233,6 +1230,9 @@ fun HomeScreen(
                         onNavigateToTv(viewModel.getIptvChannelId(item), viewModel.getIptvStreamUrl(item.id))
                     } else if (viewModel.isCollectionItem(item)) {
                         onNavigateToCollection(item.status?.removePrefix("collection:").orEmpty())
+                    } else if (onPlayTitle != null) {
+                        viewModel.cacheItem(item)
+                        onPlayTitle(item)
                     } else {
                         navigateToDetailsWithCache(item.mediaType, item.id, item.nextEpisode?.seasonNumber, item.nextEpisode?.episodeNumber)
                     }
@@ -1289,24 +1289,6 @@ fun HomeScreen(
             }
         )
         } // end trailer-dim wrapper
-
-        if (showCinematicHomeLayer) {
-            Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = trailerOverlayAlpha.value }) {
-            HomeHeroLayer(
-                heroItem = displayHeroItem,
-                heroLogoUrl = displayHeroLogo,
-                heroOverviewOverride = displayHeroOverview,
-                contentStartPadding = contentStartPadding,
-                isMobile = isMobile,
-                showBudget = uiState.showBudget,
-                onNavigateToDetails = navigateToDetailsWithCache,
-                onNavigateToTv = { channelId, streamUrl -> onNavigateToTv(channelId, streamUrl) },
-                isIptvItem = { item -> viewModel.isIptvItem(item) },
-                getIptvChannelId = { item -> viewModel.getIptvChannelId(item) },
-                getIptvStreamUrl = { itemId -> viewModel.getIptvStreamUrl(itemId) }
-            )
-            } // end trailer-dim wrapper
-        }
 
         // Error state - show message when loading failed and no content
         if (!uiState.isLoading && displayCategories.isEmpty() && uiState.error != null) {
@@ -1419,366 +1401,139 @@ fun HomeScreen(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun HeroSection(
-    item: MediaItem,
-    logoUrl: String?,
-    overviewOverride: String? = null,
-    // Hide the Budget line on the hero metadata row when false. Plumbed from
-    // HomeUiState.showBudget, which is loaded from the per-profile
-    // `show_budget_on_home` DataStore key and defaults to true so existing
-    // users see no behavior change. Issue #72.
-    showBudget: Boolean = true,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val metadataLogoImageLoader = context.imageLoader
-    val density = LocalDensity.current
-    val logoSize = remember(density) {
-        val widthPx = with(density) { 320.dp.roundToPx() }
-        val heightPx = with(density) { 72.dp.roundToPx() }
-        widthPx.coerceAtLeast(1) to heightPx.coerceAtLeast(1)
-    }
-
-    // === PREMIUM LAYERED TEXT SHADOWS ===
-    // Multiple shadows create depth and ensure readability on any background
-    val textShadowPrimary = Shadow(
-        color = Color.Black.copy(alpha = 0.9f),
-        offset = Offset(0f, 2f),
-        blurRadius = 8f  // Soft spread shadow
-    )
-    val textShadowSecondary = Shadow(
-        color = Color.Black.copy(alpha = 0.7f),
-        offset = Offset(1f, 3f),
-        blurRadius = 4f  // Medium shadow
-    )
-    // Use primary shadow for text (Compose only supports one shadow per text)
-    // But the frosted pill provides additional protection
-    val textShadow = textShadowPrimary
-    val heroTextWidth = 360.dp
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.Bottom
-    ) {
-        // Performance: Instant logo transition, no animation overhead
-        key(logoUrl, item.id) {
-            val currentLogoUrl = logoUrl
-            val currentItem = item
-            val configuration = LocalConfiguration.current
-            val showInCinema = remember(currentItem.releaseDate, currentItem.mediaType) {
-                isInCinema(currentItem)
-            }
-            val inCinemaColor = Color(0xFF8AD5FF)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier.height(72.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    if (currentLogoUrl != null) {
-                        val (logoWidthPx, logoHeightPx) = logoSize
-                        val request = remember(currentLogoUrl, logoWidthPx, logoHeightPx) {
-                            val cacheKey = "$currentLogoUrl|${logoWidthPx}x$logoHeightPx"
-                            ImageRequest.Builder(context)
-                                .data(currentLogoUrl)
-                                .bitmapConfig(Bitmap.Config.ARGB_8888)
-                                .allowRgb565(false)
-                                .size(logoWidthPx, logoHeightPx)
-                                .precision(Precision.INEXACT)
-                                .allowHardware(true)
-                                .memoryCacheKey(cacheKey)
-                                .placeholderMemoryCacheKey(cacheKey)
-                                .crossfade(false)
-                                .build()
-                        }
-                        AsyncImage(
-                            model = request,
-                            contentDescription = currentItem.title,
-                            contentScale = ContentScale.Fit,
-                            alignment = Alignment.CenterStart,
-                            modifier = Modifier
-                                .height(72.dp)
-                                .width(320.dp)
-                        )
-                    } else {
-                        // Fallback to title text
-                        Text(
-                            text = currentItem.title.uppercase(),
-                            style = ArflixTypography.heroTitle.copy(
-                                fontSize = 40.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 2.sp,
-                                shadow = textShadow
-                            ),
-                            color = TextPrimary,
-                            maxLines = 2
-                        )
-                    }
-                }
-
-                if (showInCinema) {
-                    Box(
-                        modifier = Modifier
-                            .background(inCinemaColor, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.in_cinema),
-                            style = ArflixTypography.caption.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = Color.Black
-                        )
-                    }
-                }
-            }
-        }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-        // Performance: Use key instead of AnimatedContent for faster transitions
-        key(item.id) {
-            val currentItem = item
-            val isIptvHero = currentItem.status?.startsWith("iptv:") == true
-            Column {
-                if (isIptvHero) {
-                    // IPTV hero: LIVE badge + channel group
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .background(AccentRed, RoundedCornerShape(4.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.live).uppercase(),
-                                style = ArflixTypography.caption.copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Black
-                                ),
-                                color = Color.White
-                            )
-                        }
-                        if (currentItem.subtitle.isNotBlank()) {
-                            Text(
-                                text = currentItem.subtitle,
-                                style = ArflixTypography.caption.copy(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    shadow = textShadow
-                                ),
-                                color = Color.White
-                            )
-                        }
-                    }
-                } else {
-                    // Get actual genre names from genre IDs (memoized to avoid list allocations per recomposition)
-                    val genreText = remember(currentItem.id, currentItem.genreIds) {
-                        val genreMap = if (currentItem.mediaType == MediaType.TV) tvGenres else movieGenres
-                        currentItem.genreIds.mapNotNull { genreMap[it] }.take(2).joinToString(" / ")
-                    }
-                    val displayDate = currentItem.releaseDate?.takeIf { it.isNotEmpty() } ?: currentItem.year
-                    val hasDuration = currentItem.duration.isNotEmpty() && currentItem.duration != "0m"
-                    val hasGenre = genreText.isNotEmpty()
-                    val primaryNetworkLogo = currentItem.primaryNetworkLogo?.takeIf { it.isNotBlank() }
-                    val budgetText = remember(currentItem.mediaType, currentItem.budget) {
-                        val budgetValue = currentItem.budget
-                        if (currentItem.mediaType == MediaType.MOVIE && budgetValue != null && budgetValue > 0L) {
-                            formatBudgetCompact(budgetValue)
-                        } else {
-                            null
-                        }
-                    }
-                    val rating = imdbRatingFor(currentItem)
-                    val ratingValue = parseRatingValue(rating)
-                    val hasRatingMetadata = ratingValue > 0f
-                    val hasBudgetMetadata = showBudget && !budgetText.isNullOrBlank()
-                    val hasSecondaryMetadata = primaryNetworkLogo != null ||
-                        hasRatingMetadata ||
-                        hasBudgetMetadata
-
-                    Column(
-                        modifier = Modifier.width(heroTextWidth),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (displayDate.isNotEmpty()) {
-                                Text(
-                                    text = displayDate,
-                                    style = ArflixTypography.caption.copy(
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        shadow = textShadow
-                                    ),
-                                    color = Color.White,
-                                    maxLines = 1
-                                )
-
-                                if (hasGenre || hasDuration) {
-                                    Text(
-                                        text = "|",
-                                        style = ArflixTypography.caption.copy(
-                                            fontSize = 13.sp,
-                                            shadow = textShadow
-                                        ),
-                                        color = Color.White.copy(alpha = 0.7f)
-                                    )
-                                }
-                            }
-
-                            if (hasGenre) {
-                                Text(
-                                    text = genreText,
-                                    style = ArflixTypography.caption.copy(
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        shadow = textShadow
-                                    ),
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                            }
-
-                            if (hasDuration) {
-                                if (hasGenre) {
-                                    Text(
-                                        text = "|",
-                                        style = ArflixTypography.caption.copy(
-                                            fontSize = 13.sp,
-                                            shadow = textShadow
-                                        ),
-                                        color = Color.White.copy(alpha = 0.7f)
-                                    )
-                                }
-                                Text(
-                                    text = currentItem.duration,
-                                    style = ArflixTypography.caption.copy(
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        shadow = textShadow
-                                    ),
-                                    color = Color.White,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        if (hasSecondaryMetadata) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                if (primaryNetworkLogo != null) {
-                                    val networkLogoRequest = remember(primaryNetworkLogo, context) {
-                                        ImageRequest.Builder(context)
-                                            .data(primaryNetworkLogo)
-                                            .bitmapConfig(Bitmap.Config.ARGB_8888)
-                                            .allowRgb565(false)
-                                            .build()
-                                    }
-                                    AsyncImage(
-                                        model = networkLogoRequest,
-                                        imageLoader = metadataLogoImageLoader,
-                                        contentDescription = stringResource(R.string.home_cd_primary_provider),
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .height(16.dp)
-                                            .width(58.dp)
-                                    )
-
-                                    if (hasRatingMetadata || hasBudgetMetadata) {
-                                        Text(
-                                            text = "|",
-                                            style = ArflixTypography.caption.copy(
-                                                fontSize = 12.sp,
-                                                shadow = textShadow
-                                            ),
-                                            color = Color.White.copy(alpha = 0.58f)
-                                        )
-                                    }
-                                }
-
-                                if (hasRatingMetadata) {
-                                    ImdbSvgRatingBadge(
-                                        rating = rating,
-                                        imageLoader = metadataLogoImageLoader,
-                                        ratingFontSize = 13,
-                                        logoWidth = 36.dp,
-                                        logoHeight = 15.dp,
-                                        textShadow = textShadow
-                                    )
-
-                                    if (hasBudgetMetadata) {
-                                        Text(
-                                            text = "|",
-                                            style = ArflixTypography.caption.copy(
-                                                fontSize = 12.sp,
-                                                shadow = textShadow
-                                            ),
-                                            color = Color.White.copy(alpha = 0.58f)
-                                        )
-                                    }
-                                }
-
-                                if (hasBudgetMetadata) {
-                                    Text(
-                                        text = "${stringResource(R.string.budget)} $budgetText",
-                                        style = ArflixTypography.caption.copy(
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            shadow = textShadow
-                                        ),
-                                        color = Color.White.copy(alpha = 0.74f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Overview text (EPG data for IPTV, synopsis for movies/shows)
-                val displayOverview = remember(overviewOverride, currentItem.overview) {
-                    cleanOverviewText(overviewOverride ?: currentItem.overview)
-                }
-
-                val overviewMaxHeight = 72.dp
-                Box(
-                    modifier = Modifier
-                        .width(360.dp)
-                        .height(overviewMaxHeight)
-                ) {
-                    Text(
-                        text = displayOverview,
-                        style = ArflixTypography.body.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Normal,
-                            lineHeight = 16.sp,
-                            shadow = textShadow
-                        ),
-                        color = Color.White.copy(alpha = 0.9f),
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis
+internal fun HomeScrim() {
+    // === SCRIM SYSTEM ===
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val width = size.width
+                val height = size.height
+                val leftScrim = Brush.horizontalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.Black.copy(alpha = 0.95f),
+                        0.12f to Color.Black.copy(alpha = 0.88f),
+                        0.22f to Color.Black.copy(alpha = 0.72f),
+                        0.32f to Color.Black.copy(alpha = 0.50f),
+                        0.42f to Color.Black.copy(alpha = 0.30f),
+                        0.55f to Color.Black.copy(alpha = 0.10f),
+                        0.65f to Color.Transparent,
+                        1.0f to Color.Transparent
+                    ),
+                    startX = 0f,
+                    endX = width
+                )
+                val topScrim = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.Black.copy(alpha = 0.7f),
+                        0.06f to Color.Black.copy(alpha = 0.45f),
+                        0.15f to Color.Black.copy(alpha = 0.15f),
+                        0.25f to Color.Transparent,
+                        1.0f to Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = height
+                )
+                val bottomScrim = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.Transparent,
+                        0.39f to Color.Transparent,
+                        0.58f to Color.Black.copy(alpha = 0.69f),
+                        0.78f to Color.Black.copy(alpha = 0.96f),
+                        1.0f to Color.Black
+                    ),
+                    startY = 0f,
+                    endY = height
+                )
+                onDrawBehind {
+                    drawRect(
+                        brush = leftScrim,
+                        size = Size(width * 0.66f, height)
                     )
+                    drawRect(
+                        brush = topScrim,
+                        size = Size(width, height * 0.26f)
+                    )
+                    drawRect(brush = bottomScrim)
                 }
+            }
+    )
+}
+
+@Composable
+private fun HubSpotlight(
+    item: MediaItem, label: String, action: String, onOpen: () -> Unit,
+    modifier: Modifier = Modifier, focused: Int = -1, onMoreInfo: (() -> Unit)? = null,
+    overview: String? = null, showBudget: Boolean = false, mobile: Boolean = false,
+    score: String = imdbRatingFor(item), logo: String? = null, onBrowse: (() -> Unit)? = null
+) {
+    val screenHeight = LocalConfiguration.current.screenHeightDp
+    val compact = mobile || screenHeight < 820
+    val short = screenHeight < 515
+    val genres = if (item.mediaType == MediaType.TV) tvGenres else movieGenres
+    val meta = listOfNotNull(
+        item.year.ifBlank { item.releaseDate.orEmpty() },
+        item.duration.takeUnless { it == "0m" },
+        score.takeIf { it.isNotBlank() }?.let { "★ $it" },
+        item.genreIds.mapNotNull { genres[it] }.take(2).joinToString(" / "),
+        item.budget?.takeIf { showBudget && it > 0 }?.let(::formatBudgetCompact),
+        item.subtitle
+    ).filter { it.isNotBlank() }.joinToString("  ·  ")
+    Column(modifier, horizontalAlignment = if (mobile) Alignment.CenterHorizontally else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(when { short -> 6.dp; mobile -> 14.dp; compact -> 10.dp; else -> 14.dp })) {
+        if (!compact) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Box(Modifier.size(22.dp, 2.dp).background(HubRed))
+            Text(label.uppercase(), fontSize = 11.sp, letterSpacing = 2.sp,
+                color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val logoHeight = when { short -> 32.dp; mobile -> 72.dp; compact -> 56.dp; else -> 92.dp }
+        var loaded by remember(logo) { mutableStateOf(false) }
+        val align = if (mobile) Alignment.Center else Alignment.CenterStart
+        Box(contentAlignment = align) {
+            if (!logo.isNullOrBlank()) {
+                AsyncImage(logo, item.title, Modifier.width(if (mobile) 268.dp else logoHeight * 4.8f).height(logoHeight),
+                    alignment = align, contentScale = ContentScale.Fit,
+                    onSuccess = { loaded = true }, onError = { loaded = false })
+            }
+            if (!loaded) Text(item.title, color = Color.White, fontWeight = FontWeight.ExtraBold,
+                textAlign = if (mobile) TextAlign.Center else TextAlign.Start,
+                letterSpacing = (-1).sp, fontSize = when { short -> 26.sp; compact -> 37.sp; else -> 52.sp },
+                lineHeight = when { short -> 28.sp; compact -> 40.sp; else -> 54.sp },
+                maxLines = if (short || !mobile) 1 else 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (meta.isNotBlank()) Text(meta, color = Color(0xFFEDEEF0), fontSize = if (mobile) 14.sp else 15.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!compact && !overview.isNullOrBlank()) {
+            Text(cleanOverviewText(overview), color = Color(0xFFE2E4EC), fontSize = 15.sp,
+                maxLines = 2, lineHeight = 19.sp, overflow = TextOverflow.Ellipsis)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = if (short) 0.dp else 4.dp)) {
+            @Composable fun androidx.compose.foundation.layout.RowScope.Button(text: String, index: Int, click: () -> Unit) {
+                val selected = focused == index
+                val ink = if (index == 0 && !selected) Color.Black else Color.White
+                Row(Modifier.then(if (mobile) Modifier.weight(1f) else Modifier)
+                    .height(when { mobile -> 48.dp; short -> 36.dp; else -> 43.dp }).clip(CircleShape)
+                    .background(when { selected -> HubRed; index == 0 -> Color.White; else -> Color.White.copy(.17f) })
+                    .then(if (selected) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
+                    .clickable(onClick = click).padding(horizontal = if (mobile) 6.dp else 23.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val play = index == 0 && (onMoreInfo != null || item.status?.startsWith("iptv:") == true)
+                    Icon(if (play) Icons.Filled.PlayArrow else Icons.Outlined.Info,
+                        null, tint = ink, modifier = Modifier.size(if (play) 24.dp else 20.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(text, fontSize = 15.sp, color = ink, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+            Button(action, 0, onOpen)
+            if (onMoreInfo != null) Button(stringResource(R.string.hub_more_info), 1, onMoreInfo)
+            if (onBrowse != null) {
+                Icon(Icons.Filled.GridView, stringResource(R.string.hub_all_rows), tint = Color.White,
+                    modifier = Modifier.size(if (short) 36.dp else 43.dp).clip(CircleShape)
+                        .background(if (focused == 2) HubRed else Color.White.copy(.17f))
+                        .then(if (focused == 2) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
+                        .clickable(onClick = onBrowse).padding(9.dp))
             }
         }
     }
@@ -1846,272 +1601,12 @@ private fun TopRankRibbon(
     )
 }
 
-@Composable
-private fun HomeHeroLayer(
-    heroItem: MediaItem?,
-    heroLogoUrl: String?,
-    heroOverviewOverride: String?,
-    contentStartPadding: androidx.compose.ui.unit.Dp,
-    isMobile: Boolean = false,
-    showBudget: Boolean = true,
-    onNavigateToDetails: (MediaType, Int, Int?, Int?) -> Unit = { _, _, _, _ -> },
-    onNavigateToTv: (channelId: String?, streamUrl: String?) -> Unit = { _, _ -> },
-    isIptvItem: (MediaItem) -> Boolean = { false },
-    getIptvChannelId: (MediaItem) -> String? = { null },
-    getIptvStreamUrl: (Int) -> String? = { null }
-) {
-    if (isMobile) {
-        // Mobile hero is rendered inline inside MobileHomeRowsLayer's LazyColumn — no fixed overlay needed.
-    } else {
-        // TV hero: full-screen overlay with clearlogo
-        val configuration = LocalConfiguration.current
-        val contentRowHeight = (configuration.screenHeightDp * 0.34f).dp.coerceIn(240.dp, 320.dp)
-        val contentRowBottomPadding = 12.dp
-        val contentRowTopPadding = contentRowHeight + contentRowBottomPadding
-        val buttonsBottomPadding = contentRowTopPadding - 10.dp
-        val heroBottomPadding = buttonsBottomPadding + if (configuration.screenHeightDp < 720) 34.dp else 34.dp
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = AppTopBarContentTopInset)
-                .zIndex(3f)
-        ) {
-            heroItem?.let { item ->
-                if (!item.status.orEmpty().startsWith("collection:")) {
-                    HeroSection(
-                        item = item,
-                        logoUrl = heroLogoUrl,
-                        overviewOverride = heroOverviewOverride,
-                        showBudget = showBudget,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(
-                                start = contentStartPadding,
-                                end = 400.dp
-                            )
-                            .offset(y = -heroBottomPadding)
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Compact mobile hero overlay with gradient, title, metadata, description, and action buttons. */
-@Composable
-private fun MobileHeroOverlay(
-    item: MediaItem,
-    overviewOverride: String?,
-    contentStartPadding: androidx.compose.ui.unit.Dp,
-    onPlay: () -> Unit,
-    onDetails: () -> Unit
-) {
-    val context = LocalContext.current
-    val metadataLogoImageLoader = context.imageLoader
-    val mobileHeroGradient = remember {
-        Brush.verticalGradient(
-            listOf(
-                Color.Transparent,
-                Color.Transparent,
-                Color.Black.copy(alpha = 0.7f),
-                Color.Black.copy(alpha = 0.95f)
-            )
-        )
-    }
-
-    val textShadow = Shadow(
-        color = Color.Black.copy(alpha = 0.9f),
-        offset = Offset(0f, 2f),
-        blurRadius = 8f
-    )
-
-    val genreText = remember(item.id, item.genreIds) {
-        val genreMap = if (item.mediaType == MediaType.TV) tvGenres else movieGenres
-        item.genreIds.mapNotNull { genreMap[it] }.take(2).joinToString(" | ")
-    }
-    val year = item.releaseDate?.take(4)?.takeIf { it.isNotEmpty() } ?: item.year
-    val rating = imdbRatingFor(item)
-    val ratingValue = parseRatingValue(rating)
-    val hasMetadata = genreText.isNotEmpty() || year.isNotEmpty() || ratingValue > 0f
-
-    val displayOverview = remember(overviewOverride, item.overview) {
-        cleanOverviewText(overviewOverride ?: item.overview)
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .fillMaxHeight(0.42f)
-            .zIndex(3f)
-    ) {
-        // Bottom gradient over the backdrop
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.6f)
-                .align(Alignment.BottomCenter)
-                .background(mobileHeroGradient)
-        )
-
-        // Content at the bottom
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = contentStartPadding, end = contentStartPadding, bottom = 12.dp)
-        ) {
-            // Title
-            Text(
-                text = item.title,
-                style = ArflixTypography.heroTitle.copy(
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    shadow = textShadow
-                ),
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            if (hasMetadata) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (genreText.isNotEmpty()) {
-                        Text(
-                            text = genreText,
-                            style = ArflixTypography.caption.copy(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                shadow = textShadow
-                            ),
-                            color = Color.White.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (year.isNotEmpty()) {
-                        if (genreText.isNotEmpty()) {
-                            Text(
-                                text = "|",
-                                style = ArflixTypography.caption.copy(fontSize = 12.sp, shadow = textShadow),
-                                color = Color.White.copy(alpha = 0.6f)
-                            )
-                        }
-                        Text(
-                            text = year,
-                            style = ArflixTypography.caption.copy(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                shadow = textShadow
-                            ),
-                            color = Color.White.copy(alpha = 0.8f),
-                            maxLines = 1
-                        )
-                    }
-                    if (ratingValue > 0f) {
-                        if (genreText.isNotEmpty() || year.isNotEmpty()) {
-                            Text(
-                                text = "|",
-                                style = ArflixTypography.caption.copy(fontSize = 12.sp, shadow = textShadow),
-                                color = Color.White.copy(alpha = 0.6f)
-                            )
-                        }
-                        ImdbSvgRatingBadge(
-                            rating = rating,
-                            imageLoader = metadataLogoImageLoader,
-                            ratingFontSize = 12,
-                            logoWidth = 32.dp,
-                            logoHeight = 13.dp,
-                            textShadow = textShadow
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = displayOverview,
-                style = ArflixTypography.body.copy(
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                    shadow = textShadow
-                ),
-                color = Color.White.copy(alpha = 0.75f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Action buttons
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Play button
-                Box(
-                    modifier = Modifier
-                        .background(AccentRed, RoundedCornerShape(8.dp))
-                        .clickable(onClick = onPlay)
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = stringResource(R.string.play),
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.play),
-                            style = ArflixTypography.caption.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = Color.White
-                        )
-                    }
-                }
-
-                // Details button
-                Box(
-                    modifier = Modifier
-                        .background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                        .clickable(onClick = onDetails)
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Info,
-                            contentDescription = stringResource(R.string.details),
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.details),
-                            style = ArflixTypography.caption.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = Color.White
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Netflix-style mobile hero carousel: card-based banner pager with profile/search overlay. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MobileHeroCarousel(
+    bannerHeight: Dp = (LocalConfiguration.current.screenHeightDp * .595f).dp.coerceIn(330.dp, 560.dp),
+    onBrowse: (() -> Unit)? = null,
+    onPlayTitle: ((MediaItem) -> Unit)? = null,
     categories: List<Category>,
     cardLogoUrls: Map<String, String> = emptyMap(),
     cardImdbRatings: Map<String, String> = emptyMap(),
@@ -2122,18 +1617,19 @@ internal fun MobileHeroCarousel(
     onPreloadHeroImdbRatings: (List<MediaItem>) -> Unit = {}
 ) {
     val heroItems = remember(categories) {
-        val eligibleRows = categories.filter {
-            it.id != "continue_watching" &&
-                !it.id.startsWith("collection_row_") &&
+        val eligibleRows = categories.asSequence().filter {
+            !it.id.startsWith("collection_row_") &&
+                it.items.none { entry -> entry.status?.startsWith("iptv:") == true } &&
                 it.id != SportsAddonCapabilities.SPORTS_CATEGORY_ROW_ID &&
                 it.id != SportsAddonCapabilities.POPULAR_LIVE_TV_ROW_ID
-        }
-        val firstCat = eligibleRows.getOrNull(0)
-            ?.items?.filter { !it.isPlaceholder && it.id > 0 && !SportsAddonCapabilities.isSportsHomeStatus(it.status) && !SportsAddonCapabilities.isSportsLockedStatus(it.status) }?.take(5)
-            .orEmpty()
-        val secondCat = eligibleRows.getOrNull(1)
-            ?.items?.filter { !it.isPlaceholder && it.id > 0 && !SportsAddonCapabilities.isSportsHomeStatus(it.status) && !SportsAddonCapabilities.isSportsLockedStatus(it.status) }?.take(5)
-            .orEmpty()
+        }.map { row ->
+            row.items.asSequence().filter {
+                isActionableHomeItem(it) && !SportsAddonCapabilities.isSportsHomeStatus(it.status) &&
+                    !SportsAddonCapabilities.isSportsLockedStatus(it.status)
+            }.take(5).toList()
+        }.filter { it.isNotEmpty() }.take(2).toList()
+        val firstCat = eligibleRows.getOrNull(0).orEmpty()
+        val secondCat = eligibleRows.getOrNull(1).orEmpty()
         // Interleave: first[0], second[0], first[1], second[1], …
         buildList {
             val maxLen = maxOf(firstCat.size, secondCat.size)
@@ -2150,206 +1646,64 @@ internal fun MobileHeroCarousel(
         }
     }
 
-    if (heroItems.isEmpty()) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Profile avatar + search icon row — above the pager, respects status bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(start = 26.dp, end = 26.dp, top = 12.dp, bottom = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (currentProfile != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .clickable { onSwitchProfile() }
-                    ) {
-                        ProfileAvatarVisual(
-                            profile = currentProfile,
-                            letterFontSize = 15.sp,
-                            iconPadding = 5.dp
-                        )
-                    }
-                } else {
-                    Spacer(modifier = Modifier.size(38.dp))
+    Box(Modifier.fillMaxWidth().background(Color.Black)) {
+        if (heroItems.isNotEmpty()) {
+            val pager = rememberPagerState(pageCount = { heroItems.size })
+            LaunchedEffect(pager.settledPage, heroItems.size) {
+                if (heroItems.size > 1) {
+                    delay(10000)
+                    pager.animateScrollToPage((pager.settledPage + 1) % heroItems.size)
                 }
-                Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = stringResource(R.string.search),
-                    tint = Color.White,
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clickable { onNavigateToSearch() }
-                )
             }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 64.dp)
-            ) {
-                SkeletonMobileHeroBanner()
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(bannerHeight)) { page ->
+                val item = heroItems[page]
+                val open = { onNavigateToDetails(item.mediaType, item.id, null, null) }
+                Box(Modifier.fillMaxSize().clickable(onClick = open)) {
+                    AsyncImage(item.backdrop?.ifBlank { null } ?: item.image, null, Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop)
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                        0f to Color(0xC0000000), .23f to Color.Transparent,
+                        .44f to Color.Transparent, .72f to Color(0xC0000000), 1f to Color.Black)))
+                    HubSpotlight(item, "", stringResource(when {
+                            onPlayTitle == null -> R.string.details
+                            item.progress > 0 -> R.string.hub_resume
+                            else -> R.string.play
+                        }), { if (onPlayTitle != null) onPlayTitle(item) else open() },
+                        onMoreInfo = if (onPlayTitle != null) open else null,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 38.dp).fillMaxWidth(.85f),
+                        logo = cardLogoUrls["${item.mediaType}_${item.id}"],
+                        mobile = true, score = cardImdbRatings["${item.mediaType}_${item.id}"]
+                            ?.takeIf { parseRatingValue(it) > 0f } ?: imdbRatingFor(item))
+                }
+            }
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(heroItems.size) { i ->
+                    val active = pager.currentPage == i
+                    Box(Modifier.size(if (active) 18.dp else 5.dp, 5.dp)
+                        .background(if (active) HubRed else Color.White.copy(.4f), CircleShape))
+                }
             }
         }
-        return
-    }
-
-    // Circular paging: use a large virtual page count that's a multiple of heroItems.size
-    // so page % heroItems.size always maps correctly and starts at item[0].
-    val virtualPageCount = heroItems.size * 1000
-    val initialPage = heroItems.size * 500
-    val pagerState = rememberPagerState(
-        initialPage = initialPage,
-        pageCount = { virtualPageCount }
-    )
-
-    // Restart the 10s countdown whenever the pager settles on a new page,
-    // whether from a user swipe or the previous auto-advance. This gives
-    // the user a full 10s after any manual interaction before the next advance.
-    LaunchedEffect(pagerState.settledPage, heroItems.size) {
-        if (heroItems.size <= 1) return@LaunchedEffect
-        delay(10000L)
-        pagerState.animateScrollToPage(
-            pagerState.currentPage + 1,
-            animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing)
-        )
-    }
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // Profile avatar + search icon row — above the pager, respects status bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = 26.dp, end = 26.dp, top = 12.dp, bottom = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (currentProfile != null) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .clickable { onSwitchProfile() }
-                ) {
-                    ProfileAvatarVisual(
-                        profile = currentProfile,
-                        letterFontSize = 15.sp,
-                        iconPadding = 5.dp
-                    )
-                }
-            } else {
-                Spacer(modifier = Modifier.size(38.dp))
-            }
-            Icon(
-                imageVector = Icons.Filled.Search,
-                contentDescription = stringResource(R.string.search),
-                tint = Color.White,
-                modifier = Modifier
-                    .size(26.dp)
-                    .clickable { onNavigateToSearch() }
-            )
-        }
-
-        // Banner card pager — circular, peeks at adjacent cards on both sides
-        HorizontalPager(
-            state = pagerState,
-            contentPadding = PaddingValues(horizontal = 64.dp),
-            pageSpacing = 18.dp,
-            beyondViewportPageCount = 1,
-            modifier = Modifier.fillMaxWidth()
-        ) { page ->
-            val item = heroItems[page % heroItems.size]
-            val genres = remember(item.id, item.genreIds) {
-                val genreMap = if (item.mediaType == MediaType.TV) tvGenres else movieGenres
-                item.genreIds.mapNotNull { genreMap[it] }.take(3)
-            }
-            // releaseDate is stored as "d MMM yyyy" by MediaRepository.formatDate()
-            val year = remember(item.id, item.releaseDate, item.year) {
-                val rd = item.releaseDate
-                if (!rd.isNullOrBlank()) {
-                    runCatching {
-                        val parsed = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.ENGLISH).parse(rd)
-                        parsed?.let { java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).format(it) }
-                    }.getOrNull() ?: item.year
-                } else {
-                    item.year
-                }
-            }
-            val dynamicImdb = cardImdbRatings["${item.mediaType}_${item.id}"]
-            val rating = remember(item.id, dynamicImdb, item.imdbRating, item.tmdbRating, item.rating) {
-                if (!dynamicImdb.isNullOrBlank() && parseRatingValue(dynamicImdb) > 0f) {
-                    dynamicImdb
-                } else {
-                    imdbRatingFor(item)
-                }
-            }
-            val logoUrl = remember(item.id) { cardLogoUrls["${item.mediaType}_${item.id}"] }
-
-            // Scale down cards that aren't in the center; animate smoothly as they scroll in/out
-            val scale by remember(page) {
-                derivedStateOf {
-                    val offset = abs(
-                        (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                    )
-                    (1f - offset * 0.13f).coerceIn(0.87f, 1f)
-                }
-            }
-
-            MobileHeroBanner(
-                imageUrl = item.backdrop ?: item.image ?: "",
-                title = item.title,
-                genres = genres,
-                year = year,
-                rating = rating,
-                logoUrl = logoUrl,
-                onClick = { onNavigateToDetails(item.mediaType, item.id, null, null) },
-                modifier = Modifier.graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-            )
-        }
-
-        // Animated pill indicators — centered below the pager
-        if (heroItems.size > 1) {
-            val currentIndex = pagerState.currentPage % heroItems.size
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                heroItems.forEachIndexed { index, _ ->
-                    if (index > 0) Spacer(modifier = Modifier.width(5.dp))
-                    val isSelected = currentIndex == index
-                    val expandFraction by animateFloatAsState(
-                        targetValue = if (isSelected) 1f else 0f,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "pill_$index"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .height(4.dp)
-                            .width(6.dp + 18.dp * expandFraction)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(
-                                if (isSelected) Color.White else Color.White.copy(alpha = 0.30f)
-                            )
-                    )
-                }
+        Row(Modifier.statusBarsPadding().fillMaxWidth().padding(16.dp, 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            HubLogo(Modifier.size(132.dp, 34.dp))
+            Spacer(Modifier.weight(1f))
+            if (onBrowse != null) Icon(Icons.Filled.GridView, stringResource(R.string.hub_all_rows), tint = Color.White,
+                modifier = Modifier.size(48.dp).clickable(onClick = onBrowse).padding(12.dp))
+            Icon(Icons.Filled.Search, stringResource(R.string.search), tint = Color.White,
+                modifier = Modifier.size(48.dp).clickable(onClick = onNavigateToSearch).padding(10.dp))
+            if (currentProfile != null) Box(Modifier.size(42.dp).clip(CircleShape)
+                .clickable(onClick = onSwitchProfile)) {
+                ProfileAvatarVisual(profile = currentProfile, letterFontSize = 16.sp, iconPadding = 4.dp)
             }
         }
     }
 }
 
 @Composable
-private fun HomeInputLayer(
+internal fun HomeInputLayer(
+    onPlayTitle: ((MediaItem) -> Unit)? = null,
     categories: List<Category>,
     cardLogoUrls: Map<String, String>,
     cardImdbRatings: Map<String, String> = emptyMap(),
@@ -2365,6 +1719,7 @@ private fun HomeInputLayer(
     onTrailerStop: () -> Unit = {},
     isMobile: Boolean = false,
     heroItem: MediaItem? = null,
+    showBudget: Boolean = true,
     heroOverviewOverride: String? = null,
     onPlay: () -> Unit = {},
     onDetails: () -> Unit = {},
@@ -2411,12 +1766,43 @@ private fun HomeInputLayer(
     // profile switcher). Focus navigation includes it as the first focusable item.
     val hasProfile = currentProfile != null
     val maxSidebarIndex = topBarMaxIndex(hasProfile)
+    fun selectNavigation(index: Int) {
+        if (hasProfile && index == 0) return onSwitchProfile()
+        when (topBarFocusedItem(index, hasProfile)) {
+            SidebarItem.SEARCH -> onNavigateToSearch()
+            SidebarItem.WATCHLIST -> onNavigateToWatchlist()
+            SidebarItem.TV -> onNavigateToTv(null, null)
+            SidebarItem.SETTINGS -> onNavigateToSettings()
+            SidebarItem.HOME, null -> Unit
+        }
+    }
+    val shortcuts = remember(categories) { populatedHomeRows(categories) }
+    val hasHero = isActionableHomeItem(heroItem)
+    val hasPlayAction = onPlayTitle != null && heroItem != null && !isSportsHomeItem(heroItem) &&
+        heroItem.status?.startsWith("iptv:") != true && heroItem.status?.startsWith("collection:") != true
+    LaunchedEffect(hasHero, hasPlayAction, shortcuts.isEmpty()) {
+        if (!hasHero || (focusState.heroFocus == 1 && !hasPlayAction) ||
+            (focusState.heroFocus == 2 && shortcuts.isEmpty())) focusState.heroFocus = -1
+        if (shortcuts.isEmpty()) focusState.showRowPicker = false
+    }
+    fun jumpToRow(row: Int) {
+        val category = categories.getOrNull(row) ?: return
+        focusState.heroFocus = -1
+        focusState.showRowPicker = false
+        focusState.isSidebarFocused = false
+        focusState.userHasNavigated = true
+        preferredCategoryId = category.id
+        focusState.currentRowIndex = row
+        focusState.currentItemIndex = (focusState.rowItemIndicesByCategoryId[category.id] ?: 0)
+            .coerceIn(0, category.items.lastIndex.coerceAtLeast(0))
+        focusState.lastNavEventTime = SystemClock.elapsedRealtime()
+    }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
     }
-    LaunchedEffect(rootHasFocus, isContextMenuOpen, isMobile) {
-        if (isMobile || isContextMenuOpen || rootHasFocus) return@LaunchedEffect
+    LaunchedEffect(rootHasFocus, isContextMenuOpen, isMobile, focusState.showRowPicker) {
+        if (isMobile || isContextMenuOpen || rootHasFocus || focusState.showRowPicker) return@LaunchedEffect
         delay(focusRecoveryDelayMs)
         if (!rootHasFocus && !isContextMenuOpen) {
             runCatching { focusRequester.requestFocus() }
@@ -2471,6 +1857,10 @@ private fun HomeInputLayer(
     BackHandler {
         selectPressedInHome = false
         selectDownAtMs = 0L
+        if (focusState.heroFocus >= 0) {
+            focusState.heroFocus = -1
+            return@BackHandler
+        }
         if (focusState.isSidebarFocused) {
             onExitApp()
         } else {
@@ -2545,6 +1935,34 @@ private fun HomeInputLayer(
                 return@onPreviewKeyEvent true
             }
 
+            if (focusState.heroFocus >= 0 && event.type == KeyEventType.KeyDown) {
+                when (event.key) {
+                    Key.DirectionLeft, Key.DirectionRight -> {
+                        val forward = (event.key == Key.DirectionRight) != isRtl
+                        focusState.heroFocus = when {
+                            forward && focusState.heroFocus == 0 && hasPlayAction -> 1
+                            forward && shortcuts.isNotEmpty() -> 2
+                            forward -> focusState.heroFocus
+                            focusState.heroFocus == 2 && hasPlayAction -> 1
+                            else -> 0
+                        }
+                    }
+                    Key.DirectionUp -> {
+                        focusState.heroFocus = -1
+                        focusState.isSidebarFocused = true
+                    }
+                    Key.DirectionDown -> focusState.heroFocus = -1
+                    Key.Enter, Key.DirectionCenter -> if (event.nativeKeyEvent.repeatCount == 0) {
+                        when (focusState.heroFocus) {
+                            2 -> focusState.showRowPicker = true
+                            1 -> onDetails()
+                            else -> onPlay()
+                        }
+                    }
+                    else -> return@onPreviewKeyEvent false
+                }
+                return@onPreviewKeyEvent true
+            }
             val moveNext = {
                 if (focusState.isSidebarFocused) {
                     if (focusState.sidebarFocusIndex < maxSidebarIndex) {
@@ -2565,6 +1983,7 @@ private fun HomeInputLayer(
             val movePrev = {
                 if (!focusState.isSidebarFocused) {
                     if (focusState.currentItemIndex == 0) {
+                        if (shortcuts.isNotEmpty()) focusState.showRowPicker = true
                         true
                     } else {
                         focusState.currentItemIndex--
@@ -2587,18 +2006,7 @@ private fun HomeInputLayer(
                         // Sidebar actions fire immediately; content items wait for KeyUp
                         // to distinguish tap (navigate) from long-press (context menu).
                         if (focusState.isSidebarFocused) {
-                            if (hasProfile && focusState.sidebarFocusIndex == 0) {
-                                onSwitchProfile()
-                            } else {
-                                when (topBarFocusedItem(focusState.sidebarFocusIndex, hasProfile)) {
-                                    SidebarItem.SEARCH -> onNavigateToSearch()
-                                    SidebarItem.HOME -> Unit
-                                    SidebarItem.WATCHLIST -> onNavigateToWatchlist()
-                                    SidebarItem.TV -> onNavigateToTv(null, null)
-                                    SidebarItem.SETTINGS -> onNavigateToSettings()
-                                    null -> Unit
-                                }
-                            }
+                            selectNavigation(focusState.sidebarFocusIndex)
                         } else {
                             if (!selectPressedInHome) {
                                 selectPressedInHome = true
@@ -2643,7 +2051,7 @@ private fun HomeInputLayer(
                             categories.getOrNull(focusState.currentRowIndex)?.id?.let { categoryId ->
                                 focusState.rowItemIndicesByCategoryId[categoryId] = focusState.currentItemIndex
                             }
-                            focusState.isSidebarFocused = true
+                            if (hasHero) focusState.heroFocus = 0 else focusState.isSidebarFocused = true
                             true
                         }
                     }
@@ -2653,6 +2061,7 @@ private fun HomeInputLayer(
                         focusState.userHasNavigated = true
                         if (focusState.isSidebarFocused) {
                             focusState.isSidebarFocused = false
+                            if (hasHero) focusState.heroFocus = 0
                             val targetCategoryId = categories.getOrNull(focusState.currentRowIndex)?.id
                             focusState.currentItemIndex = targetCategoryId
                                 ?.let(focusState.rowItemIndicesByCategoryId::get)
@@ -2773,11 +2182,15 @@ private fun HomeInputLayer(
                     selectDownAtMs = 0L
                 }
             }
-            .focusable()
             .then(keyEventModifier)
+            .focusable()
     ) {
         if (!isMobile) {
+            if (focusState.showRowPicker) {
+                HomeRowPicker(categories, shortcuts, { focusState.showRowPicker = false }, ::jumpToRow)
+            }
             AppTopBar(
+                onSelectIndex = ::selectNavigation,
                 selectedItem = SidebarItem.HOME,
                 isFocused = focusState.isSidebarFocused,
                 focusedIndex = focusState.sidebarFocusIndex,
@@ -2788,7 +2201,28 @@ private fun HomeInputLayer(
             )
         }
 
+        if (!isMobile && heroItem != null && hasHero) {
+            val height = LocalConfiguration.current.screenHeightDp
+            val title = focusedCategory?.let { localizedCategoryTitle(it) } ?: stringResource(R.string.featured)
+            val action = when {
+                heroItem.status?.startsWith("iptv:") == true -> R.string.epg_watch_live
+                heroItem.status?.startsWith("collection:") == true -> R.string.hub_explore
+                hasPlayAction && heroItem.progress > 0 -> R.string.hub_resume
+                hasPlayAction -> R.string.play
+                else -> R.string.details
+            }
+            Box(Modifier.fillMaxSize().padding(top = 70.dp, bottom = homeRowsHeight(height) + 8.dp,
+                start = contentStartPadding), contentAlignment = Alignment.CenterStart) {
+                HubSpotlight(heroItem, title, stringResource(action), onPlay,
+                    logo = cardLogoUrls["${heroItem.mediaType}_${heroItem.id}"],
+                    modifier = Modifier.fillMaxWidth(.56f), focused = focusState.heroFocus,
+                    onBrowse = if (shortcuts.isNotEmpty()) ({ focusState.showRowPicker = true }) else null,
+                    onMoreInfo = if (hasPlayAction) onDetails else null,
+                    overview = heroOverviewOverride ?: heroItem.overview, showBudget = showBudget)
+            }
+        }
         HomeRowsLayer(
+            onPlayTitle = onPlayTitle,
             categories = categories,
             cardLogoUrls = cardLogoUrls,
             cardImdbRatings = cardImdbRatings,
@@ -2850,6 +2284,7 @@ private fun HomeInputLayer(
 
 @Composable
 private fun HomeRowsLayer(
+    onPlayTitle: ((MediaItem) -> Unit)? = null,
     categories: List<Category>,
     cardLogoUrls: Map<String, String>,
     cardImdbRatings: Map<String, String> = emptyMap(),
@@ -2883,6 +2318,7 @@ private fun HomeRowsLayer(
 ) {
     if (isMobile) {
         MobileHomeRowsLayer(
+            onPlayTitle = onPlayTitle,
             categories = categories,
             cardLogoUrls = cardLogoUrls,
             cardImdbRatings = cardImdbRatings,
@@ -2933,6 +2369,7 @@ private fun HomeRowsLayer(
 /** Mobile-optimized rows: free-scrolling LazyColumn with smaller cards, no viewport constraint. */
 @Composable
 private fun MobileHomeRowsLayer(
+    onPlayTitle: ((MediaItem) -> Unit)? = null,
     categories: List<Category>,
     cardLogoUrls: Map<String, String>,
     cardImdbRatings: Map<String, String> = emptyMap(),
@@ -2952,15 +2389,43 @@ private fun MobileHomeRowsLayer(
     onCategoryVisiblePosition: (String, Int) -> Unit = { _, _ -> }
 ) {
     val mobileItemSpacing = 14.dp
+    val mobileList = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val shortcuts = remember(categories) { populatedHomeRows(categories) }
+    var showPicker by remember { mutableStateOf(false) }
+    fun jump(row: Int) {
+        showPicker = false
+        scope.launch { mobileList.scrollToItem(row + 1) }
+    }
+    if (showPicker) HomeRowPicker(categories, shortcuts, { showPicker = false }, ::jump)
 
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Reserve complete opening rails after the host has measured its navigation bars.
+    val openingRows = categories.take(2).map { row ->
+        val poster = rememberCatalogueRowLayoutMode("home:${row.id}") == CardLayoutMode.POSTER
+        val caption = row.id == "continue_watching" || row.items.firstOrNull()?.status?.startsWith("iptv:") == true
+        when {
+            row.isPortrait(poster) -> 266.dp
+            caption -> 202.dp
+            else -> 148.dp
+        }
+    }
+    val first = openingRows.firstOrNull() ?: 148.dp
+    val both = first + (openingRows.getOrNull(1) ?: 148.dp)
+    val reserved = if (maxHeight - both >= 330.dp) both else first
+    val bannerHeight = (maxHeight - reserved - 6.dp).coerceIn(280.dp, 560.dp)
     LazyColumn(
+        state = mobileList,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Hero carousel — profile/search row + banner card pager
         item(key = "mobile_hero", contentType = "mobile_hero") {
             MobileHeroCarousel(
+                bannerHeight = bannerHeight,
+                onBrowse = if (shortcuts.isNotEmpty()) ({ showPicker = true }) else null,
+                onPlayTitle = onPlayTitle,
                 categories = categories,
                 cardLogoUrls = cardLogoUrls,
                 cardImdbRatings = cardImdbRatings,
@@ -2983,7 +2448,7 @@ private fun MobileHomeRowsLayer(
             val rowKey = remember(category.id) { "home:${category.id}" }
             val rowUsePosterCards = rememberCatalogueRowLayoutMode(rowKey) == CardLayoutMode.POSTER
             val isPortrait = category.isPortrait(rowUsePosterCards)
-            val rowMobileItemWidth = if (isPortrait) 120.dp else 200.dp
+            val rowMobileItemWidth = if (isPortrait) 120.dp else 168.dp
             val rowState = rememberLazyListState()
 
             LaunchedEffect(rowState, category.id) {
@@ -3003,7 +2468,7 @@ private fun MobileHomeRowsLayer(
                 Row(
                     modifier = Modifier.padding(
                         start = contentStartPadding,
-                        bottom = 4.dp
+                        bottom = 9.dp
                     ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -3011,7 +2476,7 @@ private fun MobileHomeRowsLayer(
                     Text(
                         text = localizedCategoryTitle(category),
                         style = ArflixTypography.sectionTitle.copy(
-                            fontSize = 16.sp,
+                            fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
                             shadow = Shadow(
                                 color = Color.Black.copy(alpha = 0.8f),
@@ -3099,6 +2564,8 @@ private fun MobileHomeRowsLayer(
                                         logoImageUrl = cardLogoUrl,
                                         showProgress = false,
                                         showTitle = !item.collectionHideTitle,
+                                        showSubtitle = isContinueWatching,
+                                        titleOnArtwork = !isContinueWatching && item.status?.contains(':') != true,
                                         isFocusedOverride = false,
                                         enableSystemFocus = false,
                                         onFocused = {},
@@ -3124,6 +2591,8 @@ private fun MobileHomeRowsLayer(
                                     logoImageUrl = cardLogoUrl,
                                     showProgress = isContinueWatching,
                                     showTitle = !item.collectionHideTitle,
+                                    showSubtitle = isContinueWatching,
+                                    titleOnArtwork = !isContinueWatching && item.status?.contains(':') != true,
                                     isFocusedOverride = false,
                                     enableSystemFocus = false,
                                     onFocused = {},
@@ -3167,6 +2636,7 @@ private fun MobileHomeRowsLayer(
                 }
             }
         }
+    }
     }
 }
 
@@ -3239,10 +2709,18 @@ private fun TvHomeRowsLayer(
     val rowLayoutModes = renderedCategories.map { category ->
         rememberCatalogueRowLayoutMode("home:${category.id}") == CardLayoutMode.POSTER
     }
-    val categoryHeightsPx = remember(renderedCategories, rowLayoutModes, density) {
+    val landscapeHeight = tvLandscapeWidth() * (9f / 16f)
+    fun rowHeight(index: Int): Dp {
+        val row = renderedCategories[index]
+        return when {
+            row.isPortrait(rowLayoutModes[index]) -> 245.dp
+            row.id == "continue_watching" || row.items.firstOrNull()?.status?.contains(':') == true -> landscapeHeight + 82.dp
+            else -> landscapeHeight + 54.dp
+        }
+    }
+    val categoryHeightsPx = remember(renderedCategories, rowLayoutModes, density, landscapeHeight) {
         renderedCategories.mapIndexed { idx, _ ->
-            val usePoster = rowLayoutModes.getOrNull(idx) ?: false
-            val heightDp = if (usePoster) 245.dp else 202.dp
+            val heightDp = rowHeight(idx)
             with(density) { heightDp.toPx() }
         }
     }
@@ -3269,10 +2747,22 @@ private fun TvHomeRowsLayer(
             .fillMaxSize()
             .padding(top = 24.dp)
     ) {
-        val rowsViewportHeight = (maxHeight * 0.31f).coerceIn(260.dp, 340.dp)
+        val rowsViewportHeight = homeRowsHeight(LocalConfiguration.current.screenHeightDp)
         val listState = rememberLazyListState()
         var lastAppliedTargetIndex by remember { mutableIntStateOf(-1) }
         val targetIndex = localCurrentRowIndex.coerceIn(0, (renderedCategories.size - 1).coerceAtLeast(0))
+        // Keep the first rail anchored, but don't reveal a slice of the next rail.
+        var visibleHeight = 0.dp
+        for (index in targetIndex until renderedCategories.size) {
+            val height = if (index == targetIndex && featuredTrailerKey != null) {
+                rowHeight(index).coerceAtLeast(202.dp)
+            } else rowHeight(index)
+            if (visibleHeight + height > rowsViewportHeight) {
+                if (index == targetIndex) visibleHeight = rowsViewportHeight
+                break
+            }
+            visibleHeight += height
+        }
         LaunchedEffect(targetIndex) {
             val currentIndex = listState.firstVisibleItemIndex
             val currentOffset = listState.firstVisibleItemScrollOffset
@@ -3319,14 +2809,14 @@ private fun TvHomeRowsLayer(
                         listState.scrollToItem(index = targetIndex, scrollOffset = 0)
                     }
                 } else {
-                    listState.animateScrollToItem(index = targetIndex, scrollOffset = 0)
+                    listState.scrollToItem(index = targetIndex, scrollOffset = 0)
                 }
             }
             lastAppliedTargetIndex = targetIndex
         }
         // Keep rows in the lower portion of the screen so hero metadata has dedicated space,
         // matching the separation used on Details.
-        Box(
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
@@ -3338,7 +2828,8 @@ private fun TvHomeRowsLayer(
                 state = listState,
                 contentPadding = PaddingValues(bottom = rowsViewportHeight),
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .height(visibleHeight)
                     .arvioDpadFocusGroup(enableFocusRestorer = false)
                     .clipToBounds(),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -3355,10 +2846,12 @@ private fun TvHomeRowsLayer(
                     }
                 ) { index, category ->
                     val actualRowIndex = rowWindowStart + index
-                    val rowIsFocused = !focusState.isSidebarFocused && actualRowIndex == focusState.currentRowIndex
-                    val rowKey = remember(category.id) { "home:${category.id}" }
-                    val rowUsePosterCards = rememberCatalogueRowLayoutMode(rowKey) == CardLayoutMode.POSTER
-                    val rowHeight = if (rowUsePosterCards) 245.dp else 202.dp
+                    val rowIsFocused = !focusState.isSidebarFocused && focusState.heroFocus < 0 &&
+                        actualRowIndex == focusState.currentRowIndex
+                    val rowUsePosterCards = rowLayoutModes[index]
+                    val railHeight = if (rowIsFocused && featuredTrailerKey != null) {
+                        rowHeight(index).coerceAtLeast(202.dp)
+                    } else rowHeight(index)
                     val onRowLoadMore = remember(category.id) {
                         { onLoadMoreCategory(category.id) }
                     }
@@ -3374,7 +2867,7 @@ private fun TvHomeRowsLayer(
                     Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(rowHeight)
+                        .height(railHeight)
                         .clipToBounds()
                     ) {
                         ContentRow(
@@ -3625,7 +3118,7 @@ private fun ContentRow(
         usePosterCards
     }
     val cardAspectRatio = if (effectivePosterMode) 2f / 3f else 16f / 9f
-    val itemWidth = if (effectivePosterMode) 105.dp else 210.dp
+    val itemWidth = if (effectivePosterMode) 105.dp else tvLandscapeWidth()
     val itemSpacing = 14.dp
     val itemsToRender = remember(category.items, effectiveCategoryHasMore, effectivePosterMode) {
         if (category.items.isEmpty()) {
@@ -3674,18 +3167,15 @@ private fun ContentRow(
     val featuredExpanded = hasFeaturedCard && isCurrentRow &&
         featuredExpandedForIndex == focusedItemIndex && focusedItemIndex >= 0
     val context = LocalContext.current
-    val trailerExtractor = remember {
-        EntryPointAccessors.fromApplication(
-            context.applicationContext,
-            TrailerPlayerEntryPoint::class.java
-        ).inAppYouTubeExtractor()
-    }
     // Pre-warm the URL cache the moment a card gets focus — races ahead of the
     // expansion delay so the cache is populated by the time the card expands.
     LaunchedEffect(focusedItemIndex, featuredTrailerKey) {
         val key = featuredTrailerKey ?: return@LaunchedEffect
         if (!hasFeaturedCard || !isCurrentRow || focusedItemIndex < 0) return@LaunchedEffect
         withContext(Dispatchers.IO) {
+            val trailerExtractor = EntryPointAccessors.fromApplication(
+                context.applicationContext, TrailerPlayerEntryPoint::class.java
+            ).inAppYouTubeExtractor()
             try { trailerExtractor.extractPlaybackSource("https://www.youtube.com/watch?v=$key") }
             catch (_: Exception) {}
         }
@@ -3781,7 +3271,7 @@ private fun ContentRow(
                     rowState.scrollToItem(index = scrollTargetIndex, scrollOffset = extraOffset)
                 }
             } else {
-                rowState.animateScrollToItem(index = scrollTargetIndex, scrollOffset = extraOffset)
+                rowState.scrollToItem(index = scrollTargetIndex, scrollOffset = extraOffset)
             }
         } else {
             rowState.scrollToItem(index = scrollTargetIndex, scrollOffset = extraOffset)
@@ -3801,7 +3291,7 @@ private fun ContentRow(
             Text(
                 text = localizedCategoryTitle(category),
                 style = ArflixTypography.sectionTitle.copy(
-                    fontSize = 18.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     shadow = Shadow(
                         color = Color.Black.copy(alpha = 0.8f),
@@ -3907,7 +3397,9 @@ private fun ContentRow(
                                 showLogoImage = true,
                                 raiseOnFocus = !isFastScrolling,
                                 showProgress = false,
-                                showTitle = isCollectionRow && !item.collectionHideTitle,
+                                showTitle = !item.collectionHideTitle,
+                                showSubtitle = false,
+                                titleOnArtwork = !isContinueWatching && item.status?.contains(':') != true,
                                 isFocusedOverride = itemIsFocused && !railFocusOverlayActive,
                                 focusedScale = 1f,
                                 enableFocusedImageSwap = !isCollectionRow && !isFastScrolling,
@@ -3955,7 +3447,9 @@ private fun ContentRow(
                             showLogoImage = true,
                             raiseOnFocus = !isFastScrolling,
                             showProgress = isContinueWatching,
-                            showTitle = isCollectionRow && !item.collectionHideTitle,
+                            showTitle = !item.collectionHideTitle,
+                            showSubtitle = false,
+                            titleOnArtwork = !isContinueWatching && item.status?.contains(':') != true,
                             isFocusedOverride = itemIsFocused && !railFocusOverlayActive,
                             focusedScale = 1f,
                             enableFocusedImageSwap = !isCollectionRow && !isFastScrolling,

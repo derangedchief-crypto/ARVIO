@@ -14,11 +14,13 @@ internal class OnNowChannels(private val seed: Int = Random.nextInt()) {
     private val foreignPrefix = Regex("(?i)^\\s*(MX|MEX|UK|GB|IN|IND|AU|NZ|FR|DE|IT|ES|PT|BR|AR|PK|BD|TR)\\s*[:|\\-]")
     private val quality = Regex("(?i)\\b(FHD|UHD|HD|SD|4K|HEVC|H265|H264)\\b")
 
-    fun select(channels: List<Channel>, guide: Guide, now: Long): List<Channel> {
+    fun select(channels: List<Channel>, guide: Guide, now: Long, loadingGuide: Boolean = false): List<Channel> {
+        if (guide.count == 0 && !loadingGuide) return emptyList()
         val random = Random(seed)
         val buckets = Array(3) { mutableListOf<Channel>() }
         val seen = mutableSetOf<String>()
         for (channel in channels) {
+            if (Thread.currentThread().isInterrupted) return emptyList()
             if (foreignPrefix.containsMatchIn(channel.name) ||
                 !region.containsMatchIn("${channel.group} ${channel.name}") ||
                 excluded.containsMatchIn("${channel.group} ${channel.name}")) continue
@@ -29,8 +31,10 @@ internal class OnNowChannels(private val seed: Int = Random.nextInt()) {
                 entertainment.containsMatchIn(name) -> 2
                 else -> continue
             }
-            val programme = guide.now(channel, now) ?: continue
-            if (programme.title.isBlank() || unavailable.containsMatchIn(programme.title)) continue
+            if (guide.count > 0) {
+                val programme = guide.now(channel, now) ?: continue
+                if (programme.title.isBlank() || unavailable.containsMatchIn(programme.title)) continue
+            }
             val identity = name.replace(quality, "").replace(Regex("[^a-zA-Z0-9]"), "").lowercase()
             if (seen.add(identity)) buckets[bucket].add(channel)
         }

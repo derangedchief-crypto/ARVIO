@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun HubStreamGuideScreen(
     currentProfile: Profile?,
+    initialChannelId: String?,
     initialStreamUrl: String?,
     onFullscreenChanged: (Boolean) -> Unit,
     onNavigateToHome: () -> Unit,
@@ -78,7 +79,7 @@ fun HubStreamGuideScreen(
     val scope = remember(currentProfile?.id, credentials) {
         tv.streamguide.app.streamGuideScope(currentProfile?.id.orEmpty(),credentials.username)
     }
-    val controller = remember(context, scope, binding) {
+    val controller = remember(context, scope, binding, initialChannelId, initialStreamUrl) {
         StreamGuideController(
             context = context,
             credentials = credentials,
@@ -99,6 +100,7 @@ fun HubStreamGuideScreen(
             onSignOut = { coroutineScope.launch { access.signOut() } },
             onFullscreenChanged = { fullscreen(it) },
             initialStreamUrl = initialStreamUrl,
+            initialChannelId = initialChannelId,
             artworkMetadata = { title ->
                 // Reuse Hub's configured DNS, cache and optional TMDB proxy.
                 val key = com.arflix.tv.util.Constants.TMDB_API_KEY
@@ -124,6 +126,9 @@ fun HubStreamGuideScreen(
             },
             mobileControls = com.arflix.tv.util.detectDeviceType(context) != com.arflix.tv.util.DeviceType.TV,
             brandLogo = androidx.core.content.ContextCompat.getDrawable(context, com.arflix.tv.R.drawable.arvio_loading_logo),
+            sportsLogo = androidx.core.content.ContextCompat.getDrawable(context,
+                if (com.arflix.tv.branding.AppBrand.id.isBlank()) com.arflix.tv.R.drawable.hub_wordmark
+                else com.arflix.tv.R.drawable.arvio_loading_logo),
             onVoiceSearch = { callback ->
                 voiceResult = callback
                 try {

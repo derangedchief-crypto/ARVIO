@@ -486,6 +486,8 @@ class PlayerViewModel @Inject constructor(
         "has_selected_url" to (!_uiState.value.selectedStreamUrl.isNullOrBlank()).toString()
     ).apply { putAll(extra) }
 
+    internal fun loadingItem(type: MediaType, id: Int) = mediaRepository.getCachedItem(type, id)
+
     fun loadMedia(
         mediaType: MediaType,
         mediaId: Int,
@@ -517,6 +519,7 @@ class PlayerViewModel @Inject constructor(
         currentPreferredBingeGroup = preferredBingeGroup?.trim()?.takeIf { it.isNotBlank() }
         currentIsLiveStreamPlayback = isLiveStreamPlayback
         playbackSessionStartTime = System.currentTimeMillis()
+        com.arflix.tv.util.HubTiming.mark("player_load")
         playbackDiag(
             "loadMedia type=$mediaType id=$mediaId season=$seasonNumber episode=$episodeNumber " +
                 "providedUrl=${!providedStreamUrl.isNullOrBlank()} preferredAddon=${currentPreferredAddonId.orEmpty()} " +
@@ -653,6 +656,10 @@ class PlayerViewModel @Inject constructor(
                 subtitlePreloadComplete = normalizeLanguage(preferredSub).isBlank()
             )
 
+            // Both direct playback and discovery need the same resume snapshot.
+            val resumeDataDeferred = async {
+                resolveResumeData(mediaType, mediaId, seasonNumber, episodeNumber, startPositionMs)
+            }
             val providedIsMagnet = providedStreamUrl?.startsWith("magnet:", ignoreCase = true) == true
             val providedStreamCandidate = providedStreamUrl
                 ?.takeUnless { providedIsMagnet }
@@ -699,13 +706,6 @@ class PlayerViewModel @Inject constructor(
             // If a playable stream URL was provided, use it directly. An unresolved HubCloud
             // page deliberately falls through to normal source discovery instead of playing HTML.
             if (effectiveProvidedStreamUrl != null) {
-                val resumeData = resolveResumeData(
-                    mediaType = mediaType,
-                    mediaId = mediaId,
-                    seasonNumber = seasonNumber,
-                    episodeNumber = episodeNumber,
-                    navigationStartPositionMs = startPositionMs
-                )
                 val isMagnet = providedIsMagnet
                 val providedStream = preResolvedHubStream ?: providedStreamCandidate
                 // Show a status while the debrid/source link resolves. Without this the initial-play
@@ -720,6 +720,7 @@ class PlayerViewModel @Inject constructor(
                         null
                     } ?: stream
                 }
+                val resumeData = resumeDataDeferred.await()
                 val resolvedProvidedUrl = resolvedProvidedStream?.url
                     ?: if (isMagnet) null else effectiveProvidedStreamUrl
                 if(primaryPlaybackBinding(primaryBinding)==null)return@launch
@@ -889,17 +890,6 @@ class PlayerViewModel @Inject constructor(
                 // INSTANT MODE: Fetch streams in parallel with metadata
                 // Start metadata fetch in background (non-blocking)
                 val metadataJob = launch { fetchMediaMetadata(mediaType, mediaId) }
-
-                // Fetch saved position from watch history (for resume playback)
-                val resumeDataDeferred = async {
-                    resolveResumeData(
-                        mediaType = mediaType,
-                        mediaId = mediaId,
-                        seasonNumber = seasonNumber,
-                        episodeNumber = episodeNumber,
-                        navigationStartPositionMs = startPositionMs
-                    )
-                }
 
                 // Get IMDB ID and TVDB ID as fast as possible
                 val cachedImdbId = mediaRepository.getCachedImdbId(mediaType, mediaId)

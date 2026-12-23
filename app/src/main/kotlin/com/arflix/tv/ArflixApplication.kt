@@ -101,6 +101,7 @@ class ArflixApplication : Application(), Configuration.Provider, ImageLoaderFact
     lateinit var xtreamEntitlementsGuard: XtreamEntitlementsGuard
 
     override fun onCreate() {
+        com.arflix.tv.util.HubTiming.mark("process_start")
         super.onCreate()
         instance = this
 
@@ -268,6 +269,7 @@ class ArflixApplication : Application(), Configuration.Provider, ImageLoaderFact
             // (the card surface background is the fallback visual).
             .error(android.R.color.transparent)
             .components {
+                add(com.arflix.tv.util.CollectionCoverInterceptor)
                 add(com.arflix.tv.util.LegacyWebpGuard())
                 add(SvgDecoder.Factory())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

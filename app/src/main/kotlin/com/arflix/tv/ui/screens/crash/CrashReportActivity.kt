@@ -129,7 +129,7 @@ fun CrashReportScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F1115))
+            .background(com.arflix.tv.ui.components.HubSurface)
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -140,8 +140,9 @@ fun CrashReportScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            com.arflix.tv.ui.components.HubNoticeLogo()
             Text(
-                text = "⚠️ ${com.arflix.tv.branding.AppBrand.name} Encountered an Error",
+                text = " ${com.arflix.tv.branding.AppBrand.name} Encountered an Error",
                 color = Color.White,
                 fontSize = if (isTv) 26.sp else 22.sp,
                 fontWeight = FontWeight.Bold,

@@ -53,9 +53,14 @@ class StreamGuideController(
     private val sportsScreenFactory: (Context, TvArtwork) -> SportsScreen = { ctx, art -> SportsScreen(ctx, art) },
     private val sportsMatcher: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor(),
     private val onPlaybackEvent: (String) -> Unit = {},
+    private val initialChannelId: String? = null,
+    private val sportsLogo: android.graphics.drawable.Drawable? = null,
 ) : ContextThemeWrapper(context, R.style.AppTheme) {
+    private var pendingHubTune = initialChannelId != null || initialStreamUrl != null
     private val handler = Handler(Looper.getMainLooper())
     private val logos = LogoStore()
+    // XMLTV fetch, parsing and disk writes can occupy the provider worker for seconds.
+    private val lineupWorker = Executors.newSingleThreadExecutor()
     private val artwork = TvArtwork(artworkMetadata)
     private var sportsScreen: SportsScreen? = null
     private lateinit var repository: Repository
@@ -222,7 +227,7 @@ class StreamGuideController(
         }
         screen.previewSlot.addView(video, 0, FrameLayout.LayoutParams(-1, -1))
         root.addView(screen, FrameLayout.LayoutParams(-1, -1))
-        tvHome = TvHomeScreen(this, logos, brandLogo, artwork, executor).apply {
+        tvHome = TvHomeScreen(this, logos, brandLogo, artwork, lineupWorker).apply {
             onSports = ::showSports
             onHub = ::returnToHub
             onGuide = ::showTvGuide
@@ -253,7 +258,7 @@ class StreamGuideController(
         screen.setGroups(channels.map { it.group }.distinct())
         searchScreen?.submit(channels, guide)
         filterChannels()
-        tvHome.submit(channels, guide, favorites, repository.history())
+        tvHome.submit(channels, guide, favorites, repository.history(), loadingGuide = busy)
     }
 
     private fun moveVideoTo(slot: FrameLayout) {
@@ -267,7 +272,7 @@ class StreamGuideController(
         screen.visibility = View.GONE
         tvHome.visibility = View.VISIBLE
         moveVideoTo(tvHome.backdrop)
-        tvHome.submit(channels, guide, favorites, repository.history())
+        tvHome.submit(channels, guide, favorites, repository.history(), loadingGuide = busy)
         tvHome.focusNavigation()
     }
 
@@ -325,31 +330,34 @@ class StreamGuideController(
                 }
             }
         }
-        sports = sportsScreenFactory(this, artwork).apply {
-            onBack = ::showTvHome
-            onGuide = ::showTvGuide
-            onPreviewEvent = { event -> findMatches(event) {} }
-            onEvent = { event ->
-                val request = ++selection
-                showMatching()
-                findMatches(event) { matches ->
-                    if (request == selection) {
-                        finishMatching()
-                        if (matches.isEmpty()) {
-                            track(AlertDialog.Builder(this@StreamGuideController).setTitle(event.title)
-                                .setMessage("${event.status}\n${event.networks.joinToString(", ")}\n\nNo matching guide listing or dedicated team channel was found.")
-                                .setPositiveButton("TV Guide") { _, _ -> showTvGuide() }
-                                .setNegativeButton("Close", null).show())
-                        } else {
-                            track(AlertDialog.Builder(this@StreamGuideController).setTitle(event.title)
-                                .setItems(matches.map { it.name }.toTypedArray()) { _, index ->
-                                    tune(matches[index])
-                                    enterFullscreen()
-                                }.setNegativeButton("Cancel", null).show())
-                        }
-                    }
+        fun playMatch(channel: Channel) {
+            if (sportsScreen !== sports || fullscreen || !authorized(channel.url) ||
+                channels.none { it.id == channel.id && it.url == channel.url }) return
+            tune(channel)
+            if (playingChannel == channel) enterFullscreen()
+        }
+        fun select(event: SportsEvent, autoplay: Boolean) {
+            val request = ++selection
+            sports.showMatching()
+            findMatches(event) { matches ->
+                if (request == selection && !fullscreen) {
+                    sports.finishMatching()
+                    if (autoplay && matches.size == 1) playMatch(matches.single())
+                    else sports.showPicker(event, matches, ::playMatch)
                 }
             }
+        }
+        sports = sportsScreenFactory(this, artwork).apply {
+            logo = sportsLogo ?: brandLogo?.constantState?.newDrawable()
+            onBack = ::showTvHome
+            onGuide = ::showTvGuide
+            onPreviewEvent = { event ->
+                selection++
+                finishMatching()
+                findMatches(event) {}
+            }
+            onEvent = { select(it, true) }
+            onChannels = { select(it, false) }
         }
         sportsScreen = sports
         tvHome.visibility = View.GONE
@@ -377,6 +385,7 @@ class StreamGuideController(
 
     private fun tune(channel: Channel) {
         if (destroyed || account == null || !XtreamProvider.permitsStream(channel.url) || !authorized(channel.url)) return
+        pendingHubTune = false
         clearLastFrame()
         renderedFrame = false
         playingChannel = channel
@@ -549,12 +558,40 @@ class StreamGuideController(
         screen.status.text = session.guideWarning ?: libraryMessage()
     }
 
+    private fun openHubChannel(finalList: Boolean = false) {
+        if (!pendingHubTune || destroyed || !authorized(null)) return
+        // Hub and the guide use different channel keys. Resolve against the active,
+        // managed lineup only; never play a URL supplied by a navigation argument.
+        val id = initialChannelId?.takeIf { it.startsWith("xtream:") }
+            ?.substringAfter(':')?.toLongOrNull()?.takeIf { it > 0 }
+        val channel = if (id != null) {
+            channels.firstOrNull { it.url.endsWith("/$id.ts") || it.url.endsWith("/$id.m3u8") }
+        } else {
+            channels.firstOrNull { it.url == initialStreamUrl || it.id == initialChannelId }
+        }
+        if (channel == null) {
+            if (finalList) {
+                pendingHubTune = false
+                toast("This channel is unavailable")
+            }
+            return
+        }
+        tune(channel)
+        if (playingChannel == channel) {
+            homeVisible = false // Back restores the guide, with tune()'s selection.
+            enterFullscreen()
+        }
+    }
+
     private fun signIn(credentials: ProviderCredentials) {
         if (busy || destroyed || !authorized(null)) return
         busy = true
+        var displayed: ProviderSession? = null
         repository.cached(credentials)?.let {
+            displayed = it
             applySession(it)
             screen.grid.selectChannel(repository.lastChannel)
+            if (pendingHubTune) handler.post { openHubChannel() }
         }
         screen.status.visibility = if (channels.isEmpty()) View.VISIBLE else View.GONE
         screen.status.text = "Loading channels…"
@@ -563,12 +600,16 @@ class StreamGuideController(
                 handler.post {
                     if (!destroyed && authorized(null)) {
                         val first = channels.isEmpty()
-                        applySession(available)
+                        if (displayed?.guide !== available.guide || displayed?.channels != available.channels) {
+                            applySession(available)
+                        }
+                        displayed = available
                         screen.status.visibility = View.GONE
                         if (first) {
                             screen.grid.selectChannel(repository.lastChannel)
                             if (!homeVisible) screen.grid.requestFocus()
                         }
+                        openHubChannel()
                     }
                 }
             } }
@@ -576,10 +617,11 @@ class StreamGuideController(
                 if (destroyed || !authorized(null)) return@post
                 busy = false
                 result.onSuccess {
-                    applySession(it)
+                    if (displayed !== it || it.guide.count == 0) applySession(it)
+                    else screen.status.text = it.guideWarning ?: libraryMessage()
                     screen.status.visibility = if (it.guideWarning == null) View.GONE else View.VISIBLE
                     if (!homeVisible && searchScreen == null && !screen.hasFocus()) screen.grid.requestFocus()
-                    initialStreamUrl?.let { url -> channels.firstOrNull { channel -> channel.url == url }?.let(::tune) }
+                    openHubChannel(finalList = true)
                 }.onFailure {
                     screen.status.text = providerError(it)
                     if (channels.isNotEmpty()) {
@@ -687,6 +729,8 @@ class StreamGuideController(
 
     fun onBackPressed() {
         if (destroyed) return
+        if (!fullscreen && sportsScreen?.dismissPicker() == true) return
+        pendingHubTune = false
         if (capturingFrame) return
         if (renderedFrame && playingChannel != null) {
             captureLastFrame {
@@ -848,6 +892,7 @@ class StreamGuideController(
         player.release()
         logos.close()
         executor.shutdownNow()
+        lineupWorker.shutdownNow()
         sportsMatcher.shutdownNow()
         onFullscreenChanged(false)
     }

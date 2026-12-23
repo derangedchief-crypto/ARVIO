@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalConfiguration
@@ -121,11 +122,7 @@ fun Screensaver(
                     .size(200.dp, 100.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "ARFLIX",
-                    style = ArflixTypography.heroTitle,
-                    color = Pink.copy(alpha = alpha)
-                )
+                HubLogo(Modifier.size(190.dp, 52.dp).alpha(alpha))
             }
 
             // Subtle hint at bottom

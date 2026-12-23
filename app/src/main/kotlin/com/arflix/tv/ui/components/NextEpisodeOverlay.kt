@@ -178,7 +178,7 @@ fun NextEpisodeOverlay(
                         brush = Brush.horizontalGradient(
                             colors = listOf(
                                 Color.Black.copy(alpha = 0.95f),
-                                Color(0xFF1A1A1A).copy(alpha = 0.98f)
+                                HubPanel.copy(alpha = 0.98f)
                             )
                         ),
                         shape = RoundedCornerShape(20.dp)
@@ -264,7 +264,7 @@ fun NextEpisodeOverlay(
                                     modifier = Modifier
                                         .fillMaxHeight()
                                         .width((160 * progress).dp)
-                                        .background(Pink)
+                                        .background(HubRed)
                                 )
                             }
                         }

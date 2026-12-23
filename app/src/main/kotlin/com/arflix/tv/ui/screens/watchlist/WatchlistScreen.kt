@@ -1,5 +1,7 @@
 package com.arflix.tv.ui.screens.watchlist
 
+import com.arflix.tv.ui.components.HubRed
+import com.arflix.tv.ui.components.HubHeaderArt
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
@@ -599,6 +601,7 @@ fun WatchlistScreen(
                 }
             }
     ) {
+        HubHeaderArt()
         if (!isMobile) {
             AppTopBar(
                 selectedItem = SidebarItem.WATCHLIST,
@@ -613,14 +616,12 @@ fun WatchlistScreen(
                 .fillMaxSize()
                 .padding(top = if (isMobile) 0.dp else AppTopBarHeight - 10.dp)
         ) {
-            if (isMobile) {
-                Text(
+            Text(
                     text = stringResource(R.string.nav_library),
                     style = ArflixTypography.heroTitle.copy(fontSize = 28.sp),
                     color = TextPrimary,
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 12.dp)
+                    modifier = Modifier.padding(start = if (isMobile) 24.dp else 36.dp, top = 10.dp, bottom = 10.dp)
                 )
-            }
 
             ProviderTabs(
                 providers = providers,
@@ -1332,7 +1333,7 @@ private fun SelectablePill(
         label = "pill-focus-scale"
     )
     val background = when {
-        selected -> Color.White.copy(alpha = if (focused) 0.16f else 0.11f)
+        selected -> com.arflix.tv.ui.components.HubRed.copy(alpha = if (focused) 1f else 0.82f)
         focused -> Color.White.copy(alpha = 0.065f)
         else -> Color.White.copy(alpha = 0.045f)
     }

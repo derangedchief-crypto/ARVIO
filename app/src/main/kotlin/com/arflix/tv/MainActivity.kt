@@ -30,7 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.Image
@@ -630,7 +630,7 @@ fun ArvioLoadingScreen() {
             val lineEndX = center.x + halfWidth
 
             drawLine(
-                color = Color(0xFF00F0D0).copy(alpha = 0.32f * progress),
+                color = com.arflix.tv.ui.components.HubRed.copy(alpha = 0.8f * progress),
                 start = Offset(lineStartX, baselineY),
                 end = Offset(lineEndX, baselineY),
                 strokeWidth = 1.6.dp.toPx(),
@@ -650,13 +650,12 @@ fun ArvioLoadingScreen() {
             )
         }
 
-        Image(
-            painter = painterResource(id = R.drawable.arvio_loading_logo),
-            contentDescription = com.arflix.tv.branding.AppBrand.name,
+        com.arflix.tv.ui.components.HubLogo(
+            stacked = true,
             modifier = Modifier
                 .padding(horizontal = 24.dp)
-                .fillMaxWidth(0.52f)
-                .widthIn(max = 320.dp)
+                .widthIn(max = 422.dp)
+                .fillMaxWidth()
                 .graphicsLayer {
                     alpha = reveal.value * logoAlpha
                     val scale = 0.88f + (0.12f * reveal.value)
@@ -664,7 +663,6 @@ fun ArvioLoadingScreen() {
                     scaleY = scale
                     translationY = (1f - reveal.value) * 18.dp.toPx()
                 },
-            contentScale = ContentScale.Fit,
         )
     }
 }
@@ -711,19 +709,16 @@ fun ArflixApp(
         iptvRepository.observeGateOnboardingComplete()
     }.collectAsStateWithLifecycle(initialValue = null)
 
-    var startupIntroComplete by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(1350)
-        startupIntroComplete = true
-    }
-
     val activeProfile = (activeProfileState as? ActiveProfileLoadState.Loaded)?.profile
     val startupReady = skipProfileSelection != null &&
         activeProfileState is ActiveProfileLoadState.Loaded &&
         authState !is AuthState.Loading &&
         gateOnboardingDone != null
 
-    if (!startupReady || !startupIntroComplete) {
+    LaunchedEffect(startupReady) {
+        if (startupReady) com.arflix.tv.util.HubTiming.mark("startup_state_ready")
+    }
+    if (!startupReady) {
         ArvioLoadingScreen()
         return
     }
@@ -783,6 +778,9 @@ fun ArflixApp(
 
     val isPlayerRoute = iptvFullscreen || currentRoute?.startsWith("tv") == true ||
         currentRoute?.contains("player") == true
+    // Profile artwork fills the window; only its interactive content needs safe insets.
+    val insetContent = isMobile && !isPlayerRoute &&
+        (currentRoute ?: startDestination) != Screen.ProfileSelection.route
 
     val hostActivity = remember(context) { context.findActivity() }
     LaunchedEffect(isPlayerRoute, isMobile) {
@@ -822,7 +820,9 @@ fun ArflixApp(
             // Applied AFTER background so the gradient fills behind the bars.
             // statusBarsPadding() reads live WindowInsets, so it automatically
             // becomes 0 when the player hides the bars.
-            .then(if (isMobile && !isPlayerRoute) Modifier.statusBarsPadding() else Modifier)
+            .then(if (insetContent) Modifier.statusBarsPadding() else Modifier)
+            .then(if (insetContent && (!showBottomBar || activeProfile?.isKidsProfile == true))
+                Modifier.navigationBarsPadding() else Modifier)
     ) {
         Box(modifier = Modifier.weight(1f)) {
             AppNavigation(
@@ -855,27 +855,16 @@ fun ArflixApp(
         // currentRoute is null for the first frame after launch; skipping the bar
         // entirely there (and on the onboarding gates) avoids reserving its height
         // before the route is known, so no empty strip is left behind.
-        if (isMobile && activeProfile?.isKidsProfile != true && !isPlayerRoute && !isOnboardingGateRoute && currentRoute != null) {
-            val bottomBarAlpha by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (showBottomBar) 1f else 0f,
-                animationSpec = androidx.compose.animation.core.tween(250),
-                label = "bottom_bar_alpha"
-            )
+        if (showBottomBar && activeProfile?.isKidsProfile != true) {
             AppBottomBar(
                 currentRoute = currentRoute,
                 onNavigate = { route ->
-                    if (showBottomBar) {
-                        navController.navigate(route) {
-                            popUpTo("home") { inclusive = false }
-                            launchSingleTop = true
-                        }
+                    navController.navigate(route) {
+                        popUpTo("home") { inclusive = false }
+                        launchSingleTop = true
                     }
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        alpha = bottomBarAlpha
-                    }
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }

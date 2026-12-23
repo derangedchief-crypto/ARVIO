@@ -5744,11 +5744,7 @@ class IptvRepository @Inject constructor(
             val normalizedImdb = normalizeImdbId(imdbId)
                 ?.takeIf { it != IptvIdSentinels.IMDB_NONE }
 
-            // Fast path: ID-based linear scan over the catalog. No index build
-            // needed — preserves the pre-index hot-path performance for movies
-            // whose TMDB/IMDb id is present in the provider catalog (the common
-            // case). The full token index is built lazily only if both ID
-            // lookups miss and we need to fall back to title-based matching.
+            // Only build the title index if both provider ID lookups miss.
             fun finalizeIdMatches(
                 matches: List<XtreamVodStream>,
                 fallbackTitle: String
@@ -5789,8 +5785,6 @@ class IptvRepository @Inject constructor(
             val matches = findMovieCandidatesIndexed(
                 filteredIndex,
                 normalizedTitle,
-                normalizedTmdb,
-                normalizedImdb,
                 inputYear
             )
 
@@ -7178,12 +7172,22 @@ class IptvRepository @Inject constructor(
         val streamsUrl = "${creds.baseUrl}/player_api.php?username=${creds.username}&password=${creds.password}&action=get_live_streams"
 
         onProgress(IptvLoadProgress("Loading categories...", 10))
-        val categories: List<XtreamLiveCategory> =
-            requestJson(
+        val (categories, streams) = coroutineScope {
+            val live = async(Dispatchers.IO) {
+                requestJson<List<XtreamLiveStream>>(
+                    streamsUrl,
+                    TypeToken.getParameterized(List::class.java, XtreamLiveStream::class.java).type,
+                    client = iptvCatalogHttpClient
+                ).orEmpty()
+            }
+            val groups = requestJson<List<XtreamLiveCategory>>(
                 categoriesUrl,
                 TypeToken.getParameterized(List::class.java, XtreamLiveCategory::class.java).type,
                 client = iptvCatalogHttpClient
-            ) ?: emptyList()
+            ).orEmpty()
+            onProgress(IptvLoadProgress(context.getString(R.string.iptv_progress_loading_live), 35))
+            groups to live.await()
+        }
         val categoryMap = LinkedHashMap<String, String>(categories.size)
         val categoryOrder = ArrayList<String>(categories.size)
         categories.forEach { category ->
@@ -7193,13 +7197,6 @@ class IptvRepository @Inject constructor(
             categoryOrder += categoryId
         }
 
-        onProgress(IptvLoadProgress(context.getString(R.string.iptv_progress_loading_live), 35))
-        val streams: List<XtreamLiveStream> =
-            requestJson(
-                streamsUrl,
-                TypeToken.getParameterized(List::class.java, XtreamLiveStream::class.java).type,
-                client = iptvCatalogHttpClient
-            ) ?: emptyList()
         if (streams.isEmpty()) return emptyList()
 
         val total = streams.size.coerceAtLeast(1)
@@ -10481,31 +10478,20 @@ class IptvRepository @Inject constructor(
     // ── VOD catalog index (O(1) ID lookup + O(k) token intersection) ────────
 
     private data class VodCatalogIndex(
-        val createdAtMs: Long,
         val items: List<XtreamVodStream>,
-        val tmdbMap: Map<String, List<Int>>,
-        val imdbMap: Map<String, List<Int>>,
         val canonicalTitleMap: Map<String, List<Int>>,
-        val tokenMap: Map<String, List<Int>>
+        val tokenMap: Map<String, List<Int>>,
+        val compactTitles: Map<String, List<Int>>
     )
 
     @Volatile
     private var cachedVodIndex: VodCatalogIndex? = null
 
     private fun buildVodCatalogIndex(catalog: List<XtreamVodStream>): VodCatalogIndex {
-        val tmdbMap = HashMap<String, MutableList<Int>>()
-        val imdbMap = HashMap<String, MutableList<Int>>()
         val canonicalTitleMap = HashMap<String, MutableList<Int>>()
         val tokenMap = HashMap<String, MutableList<Int>>()
+        val compactTitles = HashMap<String, MutableList<Int>>()
         catalog.forEachIndexed { idx, item ->
-            val tmdbKey = normalizeTmdbId(item.tmdb)
-            if (!tmdbKey.isNullOrBlank()) {
-                tmdbMap.getOrPut(tmdbKey) { mutableListOf() }.add(idx)
-            }
-            val imdbKey = normalizeImdbId(item.imdb)
-            if (!imdbKey.isNullOrBlank() && imdbKey != IptvIdSentinels.IMDB_NONE) {
-                imdbMap.getOrPut(imdbKey) { mutableListOf() }.add(idx)
-            }
             val name = item.name?.trim().orEmpty()
             if (name.isNotBlank()) {
                 val normalized = normalizeLookupText(name)
@@ -10514,6 +10500,8 @@ class IptvRepository @Inject constructor(
                     val canonical = toCanonicalTitleKeyFromTokens(tokens)
                     if (canonical.isNotBlank()) {
                         canonicalTitleMap.getOrPut(canonical) { mutableListOf() }.add(idx)
+                        val compact = compactKey(canonical)
+                        if (compact.isNotEmpty()) compactTitles.getOrPut(compact) { mutableListOf() }.add(idx)
                     }
                     tokens.forEach { token ->
                         tokenMap.getOrPut(token) { mutableListOf() }.add(idx)
@@ -10522,14 +10510,14 @@ class IptvRepository @Inject constructor(
             }
         }
         return VodCatalogIndex(
-            createdAtMs = System.currentTimeMillis(),
             items = catalog,
-            tmdbMap = tmdbMap,
-            imdbMap = imdbMap,
+            compactTitles = compactTitles,
             canonicalTitleMap = canonicalTitleMap,
             tokenMap = tokenMap
         )
     }
+
+    private fun compactKey(key: String) = key.split(' ').filterNot { YEAR_REGEX.matches(it) }.joinToString("")
 
     private fun ensureVodCatalogIndex(vod: List<XtreamVodStream>): VodCatalogIndex {
         val existing = cachedVodIndex
@@ -10546,20 +10534,10 @@ class IptvRepository @Inject constructor(
     private fun findMovieCandidatesIndexed(
         index: VodCatalogIndex,
         normalizedTitle: String,
-        normalizedTmdb: String?,
-        normalizedImdb: String?,
         inputYear: Int?
     ): List<XtreamVodStream> {
         if (index.items.isEmpty()) return emptyList()
 
-        if (!normalizedTmdb.isNullOrBlank()) {
-            val hits = index.tmdbMap[normalizedTmdb].orEmpty()
-            if (hits.isNotEmpty()) return hits.map { index.items[it] }
-        }
-        if (!normalizedImdb.isNullOrBlank() && normalizedImdb != IptvIdSentinels.IMDB_NONE) {
-            val hits = index.imdbMap[normalizedImdb].orEmpty()
-            if (hits.isNotEmpty()) return hits.map { index.items[it] }
-        }
         if (normalizedTitle.isBlank()) return emptyList()
 
         val canonical = toCanonicalTitleKey(normalizedTitle)
@@ -10573,14 +10551,11 @@ class IptvRepository @Inject constructor(
         queryTokens.forEach { token ->
             index.tokenMap[token]?.forEach { idx -> candidatePoolIdx.add(idx) }
         }
-        fun compactKey(canonicalKey: String) = canonicalKey.split(' ').filterNot { YEAR_REGEX.matches(it) }.joinToString("")
         val compactQuery = compactKey(canonical)
         if (candidatePoolIdx.isEmpty() && canonicalHits.isEmpty() && compactQuery.isNotBlank()) {
             // Providers may spell a fused title as separate words (Masterplan /
             // Master Plan). Compare complete canonical keys, not loose substrings.
-            index.canonicalTitleMap.forEach { (key, ids) ->
-                if (compactKey(key) == compactQuery) candidatePoolIdx.addAll(ids)
-            }
+            candidatePoolIdx.addAll(index.compactTitles[compactQuery].orEmpty())
         }
         if (candidatePoolIdx.isEmpty() && canonicalHits.isEmpty() && queryTokens.isEmpty()) {
             // Token indexing intentionally drops words shorter than 3 letters.

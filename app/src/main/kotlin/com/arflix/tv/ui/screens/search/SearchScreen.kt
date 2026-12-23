@@ -1,5 +1,7 @@
 package com.arflix.tv.ui.screens.search
 
+import com.arflix.tv.ui.components.HubRed
+import com.arflix.tv.ui.components.HubHeaderArt
 import androidx.activity.compose.BackHandler
 import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
@@ -124,7 +126,7 @@ fun SearchScreen(
     val isTouchDevice = LocalDeviceType.current.isTouchDevice()
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val searchBarWidth = if (isTouchDevice) configuration.screenWidthDp.dp - 24.dp
-        else (configuration.screenWidthDp.dp * 0.48f).coerceIn(460.dp, 680.dp)
+        else configuration.screenWidthDp.dp - 84.dp
 
     val hasSearchResults = uiState.movieResults.isNotEmpty() || uiState.tvResults.isNotEmpty() || uiState.personResults.isNotEmpty()
     val hasAiResults = uiState.isAiSearch && uiState.aiResults.isNotEmpty()
@@ -509,6 +511,7 @@ fun SearchScreen(
     } else Modifier
 
     Box(modifier = Modifier.fillMaxSize().background(appBackgroundDark()).then(dpadModifier)) {
+        HubHeaderArt()
         if (!isTouchDevice) AppTopBar(selectedItem = SidebarItem.SEARCH, isFocused = focusZone == FocusZone.SIDEBAR, focusedIndex = sidebarFocusIndex, profile = currentProfile)
 
         Column(modifier = Modifier.fillMaxSize().padding(top = if (isTouchDevice) 16.dp else AppTopBarContentTopInset).padding(horizontal = if (isTouchDevice) 12.dp else if (isCompactHeight) 20.dp else 28.dp)) {
@@ -693,7 +696,7 @@ private fun SearchInputBar(
                 cursorColor = Color.White,
                 focusedContainerColor = BackgroundCard,
                 unfocusedContainerColor = BackgroundCard,
-                focusedIndicatorColor = Color.White,
+                focusedIndicatorColor = com.arflix.tv.ui.components.HubRed,
                 unfocusedIndicatorColor = Color.White.copy(alpha = 0.18f)
             ),
             shape = RoundedCornerShape(10.dp),
@@ -852,13 +855,13 @@ private fun GlowChip(
     val chipShape = RoundedCornerShape(7.dp)
     val accentColor = resolveAccentColor(fallback = Color.White)
     val backgroundColor = when {
-        focused -> Color.White.copy(alpha = 0.12f)
-        isSelected -> Color.White.copy(alpha = 0.92f)
+        focused -> Color.White
+        isSelected -> com.arflix.tv.ui.components.HubRed
         else -> Color.White.copy(alpha = 0.075f)
     }
     val borderColor = when {
         focused -> accentColor
-        isSelected -> Color.White.copy(alpha = 0.92f)
+        isSelected -> Color.Transparent
         else -> Color.White.copy(alpha = 0.24f)
     }
     Box(
@@ -888,8 +891,8 @@ private fun GlowChip(
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
             ),
             color = when {
-                focused -> Color.White                // White text on dark bg
-                isSelected -> Color.Black             // Black text on bright bg
+                focused -> Color.Black
+                isSelected -> Color.White
                 else -> Color.White.copy(alpha = 0.84f)
             },
             maxLines = 1

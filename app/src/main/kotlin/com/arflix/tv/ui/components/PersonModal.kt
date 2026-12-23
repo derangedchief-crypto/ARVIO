@@ -144,9 +144,9 @@ fun PersonModal(
                 .background(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFF1a0a20), // Dark purple center
-                            Color(0xFF0f0812), // Darker purple
-                            Color(0xFF0a0a0a)  // Almost black edges
+                            Color(0xFF33151C),
+                            HubPanel,
+                            HubSurface
                         ),
                         radius = 1200f
                     )

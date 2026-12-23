@@ -40,12 +40,6 @@ fun ProfileAvatarVisual(
     iconPadding: Dp = 4.dp
 ) {
     val context = LocalContext.current
-    val avatarManager = remember(context) {
-        EntryPointAccessors.fromApplication(
-            context.applicationContext,
-            ProfileAvatarVisualEntryPoint::class.java
-        ).profileAvatarImageManager()
-    }
     var customFile by remember(profile.id, profile.avatarImageVersion, context) {
         mutableStateOf(
             ProfileAvatarFiles.localFile(context, profile)?.takeIf { it.exists() && it.length() > 0L }
@@ -65,7 +59,9 @@ fun ProfileAvatarVisual(
             return@LaunchedEffect
         }
 
-        avatarManager.restoreAvatarIfNeeded(profile)
+        EntryPointAccessors.fromApplication(
+            context.applicationContext, ProfileAvatarVisualEntryPoint::class.java
+        ).profileAvatarImageManager().restoreAvatarIfNeeded(profile)
         customFile = ProfileAvatarFiles.localFile(context, profile)
             ?.takeIf { it.exists() && it.length() > 0L }
     }
@@ -108,12 +104,9 @@ fun ProfileAvatarVisual(
                     .background(Color(profile.avatarColor)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = profile.name.firstOrNull()?.uppercase() ?: "?",
-                    fontSize = letterFontSize,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+                // A stable built-in portrait for legacy profiles without a chosen avatar.
+                val fallbackId = 1 + (profile.id.hashCode() and Int.MAX_VALUE) % AvatarRegistry.totalAvatars
+                AvatarIcon(fallbackId, Modifier.fillMaxSize().padding(iconPadding))
             }
         }
     }

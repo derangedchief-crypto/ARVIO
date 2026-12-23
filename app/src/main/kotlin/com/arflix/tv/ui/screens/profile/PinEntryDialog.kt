@@ -1,6 +1,10 @@
 package com.arflix.tv.ui.screens.profile
 
+import com.arflix.tv.ui.components.HubBackdrop
+import com.arflix.tv.ui.components.HubPanel
+import com.arflix.tv.ui.components.HubRed
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,14 +80,16 @@ fun PinEntryDialog(
                 .background(Color.Black.copy(alpha = 0.90f)),
             contentAlignment = Alignment.Center
         ) {
+            HubBackdrop()
             Column(
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF141414))
-                    .padding(40.dp)
+                    .background(HubPanel)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                    .padding(22.dp)
                     .width(300.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Icon + Title
                 Icon(
@@ -99,7 +105,7 @@ fun PinEntryDialog(
                         isSetup && isConfirmingSetup -> stringResource(R.string.profile_confirm_pin)
                         else -> title
                     },
-                    fontSize = 18.sp,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     textAlign = TextAlign.Center
@@ -130,10 +136,10 @@ fun PinEntryDialog(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF2A2A2A))
+                                .background(Color(0xFF292C38))
                                 .border(
                                     width = 2.dp,
-                                    color = if (index < currentPin.length) Color(0xFF4CAF50) else Color(0xFF444444),
+                                    color = if (index < currentPin.length) HubRed else Color(0xFF444444),
                                     shape = RoundedCornerShape(8.dp)
                                 ),
                             contentAlignment = Alignment.Center
@@ -142,7 +148,7 @@ fun PinEntryDialog(
                                 Text(
                                     text = "•",
                                     fontSize = 24.sp,
-                                    color = Color(0xFF4CAF50),
+                                    color = HubRed,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -261,7 +267,7 @@ fun PinEntryDialog(
                     PinActionButton(
                         label = stringResource(R.string.cancel),
                         onClick = onDismiss,
-                        containerColor = Color(0xFF2A2A2A),
+                        containerColor = Color(0xFF292C38),
                         modifier = Modifier
                             .weight(1f)
                             .height(44.dp)
@@ -289,7 +295,7 @@ fun PinEntryDialog(
                                 onPinConfirmed(current)
                             }
                         },
-                        containerColor = Color(0xFF4CAF50),
+                        containerColor = HubRed,
                         modifier = Modifier
                             .weight(1f)
                             .height(44.dp)
@@ -363,7 +369,7 @@ private fun PinKeyButton(
         Box(
             modifier = modifier
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF2A2A2A))
+                .background(Color(0xFF292C38))
                 .clickable { onClick() }
         ) {
             content()
@@ -372,7 +378,7 @@ private fun PinKeyButton(
         Surface(
             onClick = onClick,
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color(0xFF2A2A2A)
+                containerColor = Color(0xFF292C38)
             ),
             modifier = modifier
         ) {

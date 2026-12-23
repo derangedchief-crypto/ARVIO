@@ -19,6 +19,35 @@ import java.io.File
 @Config(sdk = [35], qualifiers = "land-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TvHomeScreenTest {
+    @Test fun channelsCanBeWatchedBeforeGuideArrivesAndThenShowCurrentTitles() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val logos = LogoStore()
+        val home = TvHomeScreen(activity.get(), logos)
+        activity.get().setContentView(home)
+        val channel = Channel("CA | CP24", "https://example.test/news", tvgId = "news")
+        val items = listOf(channel, Channel("UK | BBC", "https://example.test/other"))
+        fun cards() = arrayListOf<View>().also { home.findViewsWithText(it, "CA | CP24,", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }
+        var watched: Channel? = null
+        home.onWatch = { watched = it }
+        home.submit(items, Guide(emptyList()), emptySet(), emptyList(), loadingGuide = true)
+        cards().single().performClick()
+        assertEquals(channel, watched)
+        val now = System.currentTimeMillis()
+        home.submit(items, Guide(listOf(Programme("news", "Morning News", now - 1000, now + 60000))), setOf(items.last().id), emptyList())
+        assertEquals("CA | CP24, Morning News", cards().single().contentDescription)
+        home.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
+        home.layout(0, 0, 1920, 1080)
+        val card = cards().single() as ViewGroup
+        val viewport = generateSequence(card.parent) { it.parent }.filterIsInstance<android.widget.ScrollView>().first()
+        val bounds = android.graphics.Rect(0, 0, card.width, card.height)
+        viewport.offsetDescendantRectToMyCoords(card, bounds)
+        assertTrue(card.getChildAt(0).height > 0)
+        assertTrue("On Now $bounds outside ${viewport.height}", bounds.top >= 0 && bounds.bottom <= viewport.height)
+        logos.close()
+        activity.pause().stop().destroy()
+    }
+
     @Test fun largeOnNowSelectionIsQueuedAndStaleResultsCannotReplaceNewLineup() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         val logos = LogoStore()

@@ -5,6 +5,10 @@
 
     <!-- Navigation -->
     <string name="home">Home</string>
+    <string name="hub_all_rows">All rows</string>
+    <string name="hub_explore">Explore</string>
+    <string name="hub_more_info">More info</string>
+    <string name="hub_resume">Resume</string>
     <string name="search">Search</string>
     <string name="watchlist">Watchlist</string>
     <string name="settings">Settings</string>
@@ -214,6 +218,7 @@
     <string name="connected">Connected</string>
     <string name="connect">Connect</string>
     <string name="whos_watching">Who\'s watching?</string>
+    <string name="profile_last_used">Last used</string>
     <string name="profiles">Profiles</string>
     <string name="manage_profiles">Manage Profiles</string>
     <string name="add_profile">Add Profile</string>
@@ -872,6 +877,9 @@
     <string name="search_filter_all">All</string>
     <string name="search_filter_anime">Anime</string>
     <string name="player_cd_rewind">Rewind 10s</string>
+    <string name="hub_loading_title">Loading your title…</string>
+    <string name="hub_audio_subtitles">Audio &amp; Subtitles</string>
+    <string name="hub_seek">Playback position</string>
     <string name="player_cd_forward">Forward 10s</string>
     <string name="player_cd_pip">Picture in Picture</string>
     <string name="player_cd_volume">Volume</string>

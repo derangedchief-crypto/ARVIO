@@ -84,6 +84,7 @@ class XtreamGateViewModel @Inject constructor(
             _uiState.value = current.copy(errorMessage = "Enter your six-digit activation code.")
             return
         }
+        com.arflix.tv.util.HubTiming.mark("activation_submit")
         _uiState.value = current.copy(isSubmitting = true, errorMessage = null, progressText = "Signing in…")
         com.arflix.tv.util.AppLogger.breadcrumb("ActivationGate", "submit_started")
         viewModelScope.launch {
@@ -174,6 +175,7 @@ class XtreamGateViewModel @Inject constructor(
 
                 _uiState.value = _uiState.value.copy(isSubmitting = false, progressText = null)
                 com.arflix.tv.util.AppLogger.breadcrumb("ActivationGate", "submit_completed")
+                com.arflix.tv.util.HubTiming.mark("activation_complete")
                 onSuccess()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -99,8 +101,11 @@ fun AppTopBar(
     clockFormat: String = "24h",
     syncStatus: com.arflix.tv.data.repository.CloudSyncStatus = com.arflix.tv.data.repository.CloudSyncStatus.NOT_SIGNED_IN,
     hasUpdateBadge: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSelectIndex: ((Int) -> Unit)? = null
 ) {
+    fun target(index: Int) = if (onSelectIndex == null) Modifier
+        else Modifier.clickable { onSelectIndex(index) }
     // Always show the profile avatar when a profile exists — it's clickable
     // and opens the profile switcher. The name text was removed per the mockup
     // (avatar-only, no label).
@@ -134,9 +139,11 @@ fun AppTopBar(
                 .padding(start = AppTopBarHorizontalPadding, end = AppTopBarHorizontalPadding, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // ── LEFT: Profile avatar (only if multiple profiles) ──
+            HubLogo(Modifier.width(139.dp).height(36.dp))
+            Spacer(Modifier.width(16.dp))
             if (showProfile && profile != null) {
                 TopBarProfileAvatar(
+                    modifier = target(0),
                     profile = profile,
                     isFocused = isFocused && focusedIndex == 0
                 )
@@ -156,6 +163,7 @@ fun AppTopBar(
                     NAV_ITEMS.forEachIndexed { index, item ->
                         val itemFocusIndex = if (hasProfile) index + 1 else index
                         TopBarNavChip(
+                            modifier = target(itemFocusIndex),
                             item = item,
                             isFocused = isFocused && focusedIndex == itemFocusIndex,
                             isSelected = selectedIndex == itemFocusIndex
@@ -171,6 +179,7 @@ fun AppTopBar(
             ) {
                 // Settings gear icon (no text label)
                 TopBarSettingsGear(
+                    modifier = target(settingsIndex),
                     isFocused = settingsFocused,
                     isSelected = settingsSelected,
                     hasBadge = hasUpdateBadge
@@ -190,16 +199,16 @@ fun AppTopBar(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun TopBarNavChip(
+    modifier: Modifier,
     item: SidebarItem,
     isFocused: Boolean,
     isSelected: Boolean
 ) {
-    val accent = resolveAccentColor(fallback = Color.White)
+    val accent = resolveAccentColor(fallback = HubRed)
 
     val containerColor by animateColorAsState(
         targetValue = when {
-            isFocused -> Color.White.copy(alpha = 0.2f)
-            isSelected -> Color.White.copy(alpha = 0.1f)
+            isFocused -> Color.White
             else -> Color.Transparent
         },
         animationSpec = tween(AnimationConstants.DURATION_FAST),
@@ -207,8 +216,8 @@ private fun TopBarNavChip(
     )
     val iconColor by animateColorAsState(
         targetValue = when {
-            isFocused -> Color.White  // focused icon stays white (wins over selected)
-            isSelected -> accent  // selected icon gets accent
+            isFocused -> Color.Black
+            isSelected -> Color.White
             else -> Color.White.copy(alpha = 0.62f)
         },
         animationSpec = tween(AnimationConstants.DURATION_FAST),
@@ -216,8 +225,8 @@ private fun TopBarNavChip(
     )
     val textColor by animateColorAsState(
         targetValue = when {
-            isFocused -> Color.White  // focused text stays white (wins over selected)
-            isSelected -> accent  // selected text gets accent
+            isFocused -> Color.Black
+            isSelected -> Color.White
             else -> Color.White.copy(alpha = 0.68f)
         },
         animationSpec = tween(AnimationConstants.DURATION_FAST),
@@ -235,18 +244,24 @@ private fun TopBarNavChip(
     }
 
     Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
+        modifier = modifier
+            .drawBehind {
+                if (isSelected && !isFocused) {
+                    drawLine(accent, androidx.compose.ui.geometry.Offset(10.dp.toPx(), size.height),
+                        androidx.compose.ui.geometry.Offset(size.width - 10.dp.toPx(), size.height), 5.dp.toPx())
+                }
+            }
+            .clip(RoundedCornerShape(9.dp))
             .background(containerColor)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 9.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(
+        if (item == SidebarItem.SEARCH) Icon(
             imageVector = item.icon,
             contentDescription = label,
             tint = iconColor,
@@ -269,6 +284,7 @@ private fun TopBarNavChip(
  */
 @Composable
 private fun TopBarSettingsGear(
+    modifier: Modifier,
     isFocused: Boolean,
     isSelected: Boolean,
     hasBadge: Boolean = false
@@ -300,7 +316,7 @@ private fun TopBarSettingsGear(
     )
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(36.dp)
             .clip(CircleShape)
             .background(containerColor)
@@ -338,6 +354,7 @@ private fun TopBarSettingsGear(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun TopBarProfileAvatar(
+    modifier: Modifier,
     profile: Profile,
     isFocused: Boolean
 ) {
@@ -353,7 +370,7 @@ private fun TopBarProfileAvatar(
     )
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(40.dp)
             .clip(CircleShape)
             .background(containerColor)
