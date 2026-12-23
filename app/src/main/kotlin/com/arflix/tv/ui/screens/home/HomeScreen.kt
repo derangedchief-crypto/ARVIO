@@ -56,7 +56,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Circle
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -339,7 +341,7 @@ private fun chooseContinueWatchingCategory(first: Category, second: Category): C
     }
 }
 
-private fun homeRowsHeight(screenHeight: Int) = (screenHeight * .454f).dp.coerceIn(237.dp, 395.dp)
+private fun homeRowsHeight(screenHeight: Int) = (screenHeight * .43f).dp.coerceIn(180.dp, 395.dp)
 
 private fun populatedHomeRows(categories: List<Category>) =
     categories.indices.filter { index -> categories[index].items.any { !it.isPlaceholder } }
@@ -362,21 +364,26 @@ private fun HomeShortcuts(
     LazyRow(
         state = list,
         contentPadding = PaddingValues(horizontal = inset),
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().height(48.dp)
     ) {
         items(rows.size + 1) { index ->
             val row = rows.getOrNull(index - 1)
             val selected = focus == index
-            Box(
-                Modifier.clip(RoundedCornerShape(20.dp))
-                    .background(if (selected) Color.White else Color(0xF222242C))
+            val ink = if (selected) Color.Black else if (row == null) Color.White else Color(0xFFE1E2E6)
+            Row(
+                Modifier.clip(CircleShape)
+                    .background(if (selected) Color.White else Color.Transparent)
                     .clickable { if (row == null) onAll() else onJump(row) }
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = 7.dp).height(44.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
+                if (row == null) Icon(Icons.Filled.GridView, null, tint = ink, modifier = Modifier.size(18.dp))
                 Text(if (row == null) stringResource(R.string.hub_all_rows) else localizedCategoryTitle(categories[row]),
-                    color = if (selected) Color.Black else Color.White, fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    color = ink, fontSize = 14.sp, fontWeight = if (row == null || selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1, style = TextStyle(shadow = if (selected) null else Shadow(Color.Black, blurRadius = 8f)))
             }
         }
     }
@@ -1464,9 +1471,10 @@ internal fun HomeScrim() {
                 val bottomScrim = Brush.verticalGradient(
                     colorStops = arrayOf(
                         0.0f to Color.Transparent,
-                        0.47f to Color.Transparent,
-                        0.72f to Color.Black.copy(alpha = 0.85f),
-                        1.0f to Color.Black.copy(alpha = 0.85f)
+                        0.39f to Color.Transparent,
+                        0.58f to Color.Black.copy(alpha = 0.69f),
+                        0.78f to Color.Black.copy(alpha = 0.96f),
+                        1.0f to Color.Black
                     ),
                     startY = 0f,
                     endY = height
@@ -1491,9 +1499,11 @@ private fun HubSpotlight(
     item: MediaItem, label: String, action: String, onOpen: () -> Unit,
     modifier: Modifier = Modifier, focused: Int = -1, onMoreInfo: (() -> Unit)? = null,
     overview: String? = null, showBudget: Boolean = false, mobile: Boolean = false,
-    score: String = imdbRatingFor(item)
+    score: String = imdbRatingFor(item), logo: String? = null
 ) {
-    val compact = mobile || LocalConfiguration.current.screenHeightDp < 600
+    val screenHeight = LocalConfiguration.current.screenHeightDp
+    val compact = mobile || screenHeight < 680
+    val short = screenHeight < 515
     val genres = if (item.mediaType == MediaType.TV) tvGenres else movieGenres
     val meta = listOfNotNull(
         item.year.ifBlank { item.releaseDate.orEmpty() },
@@ -1502,34 +1512,51 @@ private fun HubSpotlight(
         item.genreIds.mapNotNull { genres[it] }.take(2).joinToString(" / "),
         item.budget?.takeIf { showBudget && it > 0 }?.let(::formatBudgetCompact),
         item.subtitle
-    ).filter { it.isNotBlank() }.joinToString("   •   ")
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 12.dp)) {
-        if (!mobile) Text(label.uppercase(), fontSize = 12.sp, letterSpacing = 2.sp,
-            color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(item.title, color = Color.White, fontWeight = FontWeight.Bold,
-            fontSize = if (compact) 32.sp else 48.sp, lineHeight = if (compact) 35.sp else 51.sp,
-            maxLines = if (compact && !mobile) 1 else 2, overflow = TextOverflow.Ellipsis)
-        if (meta.isNotBlank()) Text(meta, color = Color.White, fontSize = 15.sp,
+    ).filter { it.isNotBlank() }.joinToString("  ·  ")
+    Column(modifier, horizontalAlignment = if (mobile) Alignment.CenterHorizontally else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(when { short -> 6.dp; mobile -> 14.dp; compact -> 10.dp; else -> 14.dp })) {
+        if (!mobile && !short) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Box(Modifier.size(22.dp, 2.dp).background(HubRed))
+            Text(label.uppercase(), fontSize = 11.sp, letterSpacing = 2.sp,
+                color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val logoHeight = when { short -> 32.dp; mobile -> 72.dp; compact -> 64.dp; else -> 92.dp }
+        var loaded by remember(logo) { mutableStateOf(false) }
+        val align = if (mobile) Alignment.Center else Alignment.CenterStart
+        Box(contentAlignment = align) {
+            if (!logo.isNullOrBlank()) {
+                AsyncImage(logo, item.title, Modifier.width(if (mobile) 268.dp else logoHeight * 4.8f).height(logoHeight),
+                    alignment = align, contentScale = ContentScale.Fit,
+                    onSuccess = { loaded = true }, onError = { loaded = false })
+            }
+            if (!loaded) Text(item.title, color = Color.White, fontWeight = FontWeight.ExtraBold,
+                textAlign = if (mobile) TextAlign.Center else TextAlign.Start,
+                letterSpacing = (-1).sp, fontSize = when { short -> 26.sp; compact -> 37.sp; else -> 52.sp },
+                lineHeight = when { short -> 28.sp; compact -> 40.sp; else -> 54.sp },
+                maxLines = if (short || !mobile) 1 else 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (meta.isNotBlank()) Text(meta, color = Color(0xFFEDEEF0), fontSize = if (mobile) 14.sp else 15.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (!compact && !overview.isNullOrBlank()) {
             Text(cleanOverviewText(overview), color = Color(0xFFE2E4EC), fontSize = 15.sp,
                 maxLines = 2, lineHeight = 19.sp, overflow = TextOverflow.Ellipsis)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = if (short) 0.dp else 4.dp)) {
             @Composable fun androidx.compose.foundation.layout.RowScope.Button(text: String, index: Int, click: () -> Unit) {
-                val shape = RoundedCornerShape(8.dp)
-                Row(Modifier.then(if (mobile) Modifier.weight(1f) else Modifier).height(if (mobile) 48.dp else 42.dp).clip(shape)
-                    .background(if (index == 0) HubRed else Color(0xED282A35))
-                    .then(if (focused == index) Modifier.border(3.dp, Color.White, shape) else Modifier)
-                    .clickable(onClick = click).padding(horizontal = if (mobile) 6.dp else 18.dp),
+                val selected = focused == index
+                val ink = if (index == 0 && !selected) Color.Black else Color.White
+                Row(Modifier.then(if (mobile) Modifier.weight(1f) else Modifier)
+                    .height(when { mobile -> 48.dp; short -> 36.dp; else -> 43.dp }).clip(CircleShape)
+                    .background(when { selected -> HubRed; index == 0 -> Color.White; else -> Color.White.copy(.17f) })
+                    .then(if (selected) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
+                    .clickable(onClick = click).padding(horizontal = if (mobile) 6.dp else 23.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (index == 0) {
-                        Icon(if (onMoreInfo != null || item.status?.startsWith("iptv:") == true) Icons.Filled.PlayArrow else Icons.Filled.Info,
-                            null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(7.dp))
-                    }
-                    Text(text, fontSize = 15.sp, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                    val play = index == 0 && (onMoreInfo != null || item.status?.startsWith("iptv:") == true)
+                    Icon(if (play) Icons.Filled.PlayArrow else Icons.Outlined.Info,
+                        null, tint = ink, modifier = Modifier.size(if (play) 24.dp else 20.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(text, fontSize = 15.sp, color = ink, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
             Button(action, 0, onOpen)
@@ -1643,7 +1670,7 @@ internal fun MobileHeroCarousel(
         }
     }
 
-    Box(Modifier.fillMaxWidth().background(Color(0xFF07080D))) {
+    Box(Modifier.fillMaxWidth().background(Color.Black)) {
         if (heroItems.isNotEmpty()) {
             val pager = rememberPagerState(pageCount = { heroItems.size })
             LaunchedEffect(pager.settledPage, heroItems.size) {
@@ -1652,7 +1679,7 @@ internal fun MobileHeroCarousel(
                     pager.animateScrollToPage((pager.settledPage + 1) % heroItems.size)
                 }
             }
-            val height = (LocalConfiguration.current.screenHeightDp * .56f).dp.coerceIn(314.dp, 520.dp)
+            val height = (LocalConfiguration.current.screenHeightDp * .595f).dp.coerceIn(330.dp, 560.dp)
             HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(height)) { page ->
                 val item = heroItems[page]
                 val open = { onNavigateToDetails(item.mediaType, item.id, null, null) }
@@ -1660,35 +1687,36 @@ internal fun MobileHeroCarousel(
                     AsyncImage(item.backdrop?.ifBlank { null } ?: item.image, null, Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop)
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                        0f to Color(0xCD000000), .28f to Color.Transparent,
-                        .7f to Color(0xAC07080D), 1f to Color(0xFF07080D))))
+                        0f to Color(0xC0000000), .23f to Color.Transparent,
+                        .44f to Color.Transparent, .72f to Color(0xC0000000), 1f to Color.Black)))
                     HubSpotlight(item, "", stringResource(when {
                             onPlayTitle == null -> R.string.details
                             item.progress > 0 -> R.string.hub_resume
                             else -> R.string.play
                         }), { if (onPlayTitle != null) onPlayTitle(item) else open() },
                         onMoreInfo = if (onPlayTitle != null) open else null,
-                        modifier = Modifier.align(Alignment.BottomStart).padding(18.dp, 34.dp),
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 38.dp).fillMaxWidth(.85f),
+                        logo = cardLogoUrls["${item.mediaType}_${item.id}"],
                         mobile = true, score = cardImdbRatings["${item.mediaType}_${item.id}"]
                             ?.takeIf { parseRatingValue(it) > 0f } ?: imdbRatingFor(item))
                 }
             }
-            Row(Modifier.align(Alignment.BottomStart).padding(18.dp, 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(heroItems.size) { i ->
                     val active = pager.currentPage == i
-                    Box(Modifier.size(if (active) 28.dp else 8.dp, 4.dp)
-                        .background(if (active) HubRed else Color.DarkGray, CircleShape))
+                    Box(Modifier.size(if (active) 18.dp else 5.dp, 5.dp)
+                        .background(if (active) HubRed else Color.White.copy(.4f), CircleShape))
                 }
             }
         }
         Row(Modifier.statusBarsPadding().fillMaxWidth().padding(16.dp, 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            HubLogo(Modifier.size(154.dp, 38.dp))
+            HubLogo(Modifier.size(132.dp, 34.dp))
             Spacer(Modifier.weight(1f))
             Icon(Icons.Filled.Search, stringResource(R.string.search), tint = Color.White,
                 modifier = Modifier.size(48.dp).clickable(onClick = onNavigateToSearch).padding(10.dp))
-            if (currentProfile != null) Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+            if (currentProfile != null) Box(Modifier.size(42.dp).clip(CircleShape)
                 .clickable(onClick = onSwitchProfile)) {
                 ProfileAvatarVisual(profile = currentProfile, letterFontSize = 16.sp, iconPadding = 4.dp)
             }
@@ -2223,9 +2251,10 @@ internal fun HomeInputLayer(
                 hasPlayAction -> R.string.play
                 else -> R.string.details
             }
-            Box(Modifier.fillMaxSize().padding(top = 70.dp, bottom = homeRowsHeight(height) + 15.dp,
+            Box(Modifier.fillMaxSize().padding(top = 70.dp, bottom = homeRowsHeight(height) + 8.dp,
                 start = contentStartPadding), contentAlignment = Alignment.CenterStart) {
                 HubSpotlight(heroItem, title, stringResource(action), onPlay,
+                    logo = cardLogoUrls["${heroItem.mediaType}_${heroItem.id}"],
                     modifier = Modifier.fillMaxWidth(.56f), focused = focusState.heroFocus,
                     onMoreInfo = if (hasPlayAction) onDetails else null,
                     overview = heroOverviewOverride ?: heroItem.overview, showBudget = showBudget)
@@ -2413,7 +2442,7 @@ private fun MobileHomeRowsLayer(
         state = mobileList,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Hero carousel — profile/search row + banner card pager
         item(key = "mobile_hero", contentType = "mobile_hero") {
@@ -2444,7 +2473,7 @@ private fun MobileHomeRowsLayer(
             val rowKey = remember(category.id) { "home:${category.id}" }
             val rowUsePosterCards = rememberCatalogueRowLayoutMode(rowKey) == CardLayoutMode.POSTER
             val isPortrait = category.isPortrait(rowUsePosterCards)
-            val rowMobileItemWidth = if (isPortrait) 120.dp else 200.dp
+            val rowMobileItemWidth = if (isPortrait) 120.dp else 168.dp
             val rowState = rememberLazyListState()
 
             LaunchedEffect(rowState, category.id) {
@@ -2464,7 +2493,7 @@ private fun MobileHomeRowsLayer(
                 Row(
                     modifier = Modifier.padding(
                         start = contentStartPadding,
-                        bottom = 4.dp
+                        bottom = 9.dp
                     ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2472,7 +2501,7 @@ private fun MobileHomeRowsLayer(
                     Text(
                         text = localizedCategoryTitle(category),
                         style = ArflixTypography.sectionTitle.copy(
-                            fontSize = 16.sp,
+                            fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
                             shadow = Shadow(
                                 color = Color.Black.copy(alpha = 0.8f),
@@ -2560,6 +2589,8 @@ private fun MobileHomeRowsLayer(
                                         logoImageUrl = cardLogoUrl,
                                         showProgress = false,
                                         showTitle = !item.collectionHideTitle,
+                                        showSubtitle = isContinueWatching,
+                                        titleOnArtwork = !isContinueWatching && item.status?.contains(':') != true,
                                         isFocusedOverride = false,
                                         enableSystemFocus = false,
                                         onFocused = {},
@@ -2585,6 +2616,8 @@ private fun MobileHomeRowsLayer(
                                     logoImageUrl = cardLogoUrl,
                                     showProgress = isContinueWatching,
                                     showTitle = !item.collectionHideTitle,
+                                    showSubtitle = isContinueWatching,
+                                    titleOnArtwork = !isContinueWatching && item.status?.contains(':') != true,
                                     isFocusedOverride = false,
                                     enableSystemFocus = false,
                                     onFocused = {},
@@ -3098,7 +3131,7 @@ private fun ContentRow(
     }
     val cardAspectRatio = if (effectivePosterMode) 2f / 3f else 16f / 9f
     val itemWidth = if (effectivePosterMode) 105.dp else
-        (LocalConfiguration.current.screenWidthDp * .17f).dp.coerceIn(150.dp, 210.dp)
+        (LocalConfiguration.current.screenWidthDp * .195f).dp.coerceIn(150.dp, 220.dp)
     val itemSpacing = 14.dp
     val itemsToRender = remember(category.items, effectiveCategoryHasMore, effectivePosterMode) {
         if (category.items.isEmpty()) {
@@ -3268,11 +3301,10 @@ private fun ContentRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (isCurrentRow) Box(Modifier.size(4.dp, 17.dp).background(HubRed, RoundedCornerShape(2.dp)))
             Text(
                 text = localizedCategoryTitle(category),
                 style = ArflixTypography.sectionTitle.copy(
-                    fontSize = 18.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     shadow = Shadow(
                         color = Color.Black.copy(alpha = 0.8f),
@@ -3380,6 +3412,7 @@ private fun ContentRow(
                                 showProgress = false,
                                 showTitle = !item.collectionHideTitle,
                                 showSubtitle = false,
+                                titleOnArtwork = !isContinueWatching && item.status?.contains(':') != true,
                                 isFocusedOverride = itemIsFocused && !railFocusOverlayActive,
                                 focusedScale = 1f,
                                 enableFocusedImageSwap = !isCollectionRow && !isFastScrolling,
@@ -3429,6 +3462,7 @@ private fun ContentRow(
                             showProgress = isContinueWatching,
                             showTitle = !item.collectionHideTitle,
                             showSubtitle = false,
+                            titleOnArtwork = !isContinueWatching && item.status?.contains(':') != true,
                             isFocusedOverride = itemIsFocused && !railFocusOverlayActive,
                             focusedScale = 1f,
                             enableFocusedImageSwap = !isCollectionRow && !isFastScrolling,

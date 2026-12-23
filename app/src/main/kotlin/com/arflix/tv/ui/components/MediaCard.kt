@@ -65,6 +65,9 @@ private val missingArtworkBrush = Brush.linearGradient(
         Color(0xFF0D0D14)
     )
 )
+private val homeTitleShade = Brush.verticalGradient(
+    .35f to Color.Transparent, 1f to Color.Black.copy(.85f)
+)
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -93,6 +96,7 @@ fun MediaCard(
     onClick: () -> Unit = {},
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    titleOnArtwork: Boolean = false,
 ) {
     // If this is a placeholder card, show skeleton only
     if (item.isPlaceholder) {
@@ -148,7 +152,7 @@ fun MediaCard(
 
     val context = LocalContext.current
     val density = LocalDensity.current
-    val overlayBrush: Brush? = null  // Gradient removed per user feedback
+    val inlineTitle = titleOnArtwork && showTitle && isLandscape && !isCollectionTile && !showProgress
     val imageRequest = remember(rawImageUrl, width, aspectRatio, isMobile) {
         if (rawImageUrl == null) return@remember null
         val widthPx = with(density) { width.roundToPx() }
@@ -222,7 +226,7 @@ fun MediaCard(
                         .background(missingArtworkBrush),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
+                    if (!inlineTitle) Text(
                         text = item.title,
                         style = ArvioSkin.typography.cardTitle,
                         color = Color.White.copy(alpha = 0.72f),
@@ -239,11 +243,13 @@ fun MediaCard(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                if (overlayBrush != null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(overlayBrush)
+                var logoReady by remember(logoRequest) { mutableStateOf(false) }
+                if (inlineTitle) {
+                    Box(Modifier.fillMaxSize().background(homeTitleShade))
+                    if (!logoReady) Text(
+                        item.title, modifier = Modifier.align(Alignment.BottomStart).padding(11.dp, 9.dp),
+                        fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -303,17 +309,19 @@ fun MediaCard(
                 if (logoRequest != null && isLandscape && !isCollectionTile) {
                     AsyncImage(
                         model = logoRequest,
+                        onSuccess = { if (inlineTitle) logoReady = true },
+                        onError = { logoReady = false },
                         contentDescription = stringResource(R.string.component_media_logo, item.title),
                         contentScale = ContentScale.Fit,
                         alignment = if (isLandscape) Alignment.BottomStart else Alignment.BottomCenter,
                         modifier = Modifier
                             .align(if (isLandscape) Alignment.BottomStart else Alignment.BottomCenter)
-                            .fillMaxWidth(if (isLandscape) 0.52f else 0.74f)
+                            .fillMaxWidth(if (inlineTitle) .67f else .52f)
                             .height(if (isLandscape) 48.dp else 42.dp)
                             .padding(
                                 start = if (isLandscape) 10.dp else 0.dp,
                                 end = if (isLandscape) 0.dp else 8.dp,
-                                bottom = if (isLandscape) 18.dp else 12.dp
+                                bottom = if (inlineTitle) 10.dp else 18.dp
                             )
                     )
                 }
@@ -450,7 +458,7 @@ fun MediaCard(
             }
         }
 
-        if (showTitle && !showCollectionTitleOverlay) {
+        if (showTitle && !showCollectionTitleOverlay && !inlineTitle) {
             Spacer(modifier = Modifier.height(ArvioSkin.spacing.x2))
 
             Text(

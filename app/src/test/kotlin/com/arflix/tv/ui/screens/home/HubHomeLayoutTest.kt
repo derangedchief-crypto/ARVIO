@@ -68,11 +68,13 @@ class HubHomeLayoutTest {
     private val art = System.getenv("HUB_FIXTURE_DIR")
     private val items = listOf("Dune: Part Two", "Severance", "F1", "The Wild Robot", "The Bear", "Interstellar").mapIndexed { i, title ->
         val url = art?.let { "file://$it/a$i-1.jpg" }.orEmpty()
-        MediaItem(i+1, title, year = "2024", duration = "2h 46m", imdbRating = "8.5",
+        MediaItem(i+1, title, year = "2024", duration = "2h 46m", imdbRating = "8.5", genreIds = listOf(878, 12),
             image = url, backdrop = if (art != null && i == 0) "file://$art/a0-3.jpg" else url)
     }
     private val rows = listOf("Trending Movies", "TV Shows", "Anime", "Sports", "K-Dramas", "Collections")
         .mapIndexed { i, name -> Category("row$i", name, items) }
+    private val titleArt = art?.let { File(it, "h6-title.png") }?.takeIf { it.exists() }
+        ?.let { mapOf("${items.first().mediaType}_1" to "file://${it.path}") }.orEmpty()
 
     // Wall time includes the Robolectric input harness and Compose synchronization.
     // Reuse the mounted screen so startup, fixture decoding and navigation are excluded.
@@ -296,7 +298,12 @@ class HubHomeLayoutTest {
         }
     }
 
-    @Test fun remoteCanReachHeroAndOpenDetails() {
+    @Test fun remoteCanReachHeroAndOpenDetails() = tvHome(false)
+
+    @Test @Config(qualifiers = "w640dp-h360dp-land-mdpi")
+    fun compactTvCanPlayWithoutLogo() = tvHome(true)
+
+    private fun tvHome(compact: Boolean) {
         var opened = 0
         compose.setContent {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -305,7 +312,7 @@ class HubHomeLayoutTest {
                     Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     HomeScrim()
                 }
-                HomeInputLayer({}, rows, emptyMap(), focusState = remember { HomeFocusState() },
+                HomeInputLayer({}, rows, if (compact) emptyMap() else titleArt, focusState = remember { HomeFocusState() },
                     limitRowsDuringStartup = false, suppressSelectUntilMs = 0, contentStartPadding = 40.dp,
                     fastScrollThresholdMs = 80, usePosterCards = false, isContextMenuOpen = false,
                     heroItem = items.first(), currentProfile = null, onPlay = { opened++ },
@@ -317,10 +324,10 @@ class HubHomeLayoutTest {
         }
         compose.onNodeWithText("Play").assertIsDisplayed()
         compose.onNodeWithText("More info").assertIsDisplayed()
-        capture("hub-tv")
+        capture(if (compact) "hub-compact" else "hub-tv")
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp); pressKey(Key.DirectionUp); pressKey(Key.Enter) }
         compose.runOnIdle { assertEquals(1, opened) }
-        measureInput("tv_play", { opened }) {
+        if (!compact) measureInput("tv_play", { opened }) {
             compose.onRoot().performKeyInput { pressKey(Key.Enter) }
         }
     }
@@ -332,7 +339,7 @@ class HubHomeLayoutTest {
         compose.setContent {
             CompositionLocalProvider(LocalDeviceType provides DeviceType.PHONE) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
-            HomeInputLayer({ opened = it.id; plays++ }, rows, emptyMap(), focusState = remember { HomeFocusState() },
+            HomeInputLayer({ opened = it.id; plays++ }, rows, titleArt, focusState = remember { HomeFocusState() },
                 limitRowsDuringStartup = false, suppressSelectUntilMs = 0, contentStartPadding = 16.dp,
                 fastScrollThresholdMs = 80, usePosterCards = false, isContextMenuOpen = false,
                 isMobile = true, currentProfile = null,
