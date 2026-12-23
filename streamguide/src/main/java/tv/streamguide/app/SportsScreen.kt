@@ -8,6 +8,8 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import coil.load
+import coil.size.Scale
 import org.json.JSONObject
 import tv.streamguide.app.TvStyle.dp
 import java.time.OffsetDateTime
@@ -75,7 +77,11 @@ internal object SportsFeed {
                     OffsetDateTime.parse(event.getString("date")).toInstant().toEpochMilli(),
                     type.optString("shortDetail", type.optString("detail")), type.optString("state") == "in",
                     type.optBoolean("completed"), teams.map { it.getJSONObject("team").getString("displayName") },
-                    teams.map { it.getJSONObject("team").optString("logo") },
+                    teams.map {
+                        val team = it.getJSONObject("team")
+                        team.optString("logo").takeUnless { url -> url.isBlank() || url == "null" }
+                            ?: team.optJSONArray("logos")?.optJSONObject(0)?.optString("href").orEmpty()
+                    },
                     teams.map { it.optString("score") }, networks)
             }.getOrNull()
         }
@@ -205,7 +211,7 @@ class SportsScreen(context: Context, private val art: TvArtwork,
             }
             val badges=LinearLayout(context).apply { gravity=Gravity.CENTER }
             event.badges.take(2).forEachIndexed { i,url ->
-                badges.addView(TvArtView(context,art).apply { crop=false;image={url} },LinearLayout.LayoutParams(0,context.dp(54),1f))
+                badges.addView(TeamBadgeView(context, url), LinearLayout.LayoutParams(0,context.dp(54),1f))
                 if(i==0)badges.addView(TvStyle.text(context,if(event.live||event.finished)event.scores.joinToString(" – ")else"vs",14f))
             }
             card.addView(badges,LinearLayout.LayoutParams(-1,context.dp(54)))
@@ -216,4 +222,32 @@ class SportsScreen(context: Context, private val art: TvArtwork,
         rows.addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled=false;addView(row) },LinearLayout.LayoutParams(-1,context.dp(148)))
     }
     fun close() { closed=true;worker.shutdownNow();handler.removeCallbacksAndMessages(null) }
+}
+
+/** Each league response can replace the entire shelf while a badge is in flight.
+ * Bind to the current ImageView so Coil cancels detached targets and redraws on delivery. */
+internal class TeamBadgeView(context: Context, private val url: String) : ImageView(context) {
+    private val retry = Runnable { if (isAttachedToWindow) requestBadge(false) }
+
+    init {
+        scaleType = ScaleType.FIT_CENTER
+        if (url.isNotBlank()) requestBadge(true)
+    }
+
+    private fun requestBadge(canRetry: Boolean) {
+        load(url) {
+            size(context.dp(54))
+            scale(Scale.FIT)
+            allowRgb565(false)
+            bitmapConfig(android.graphics.Bitmap.Config.ARGB_8888)
+            listener(onError = { _, _ ->
+                if (canRetry && isAttachedToWindow) postDelayed(retry, 1000)
+            })
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(retry)
+        super.onDetachedFromWindow()
+    }
 }
