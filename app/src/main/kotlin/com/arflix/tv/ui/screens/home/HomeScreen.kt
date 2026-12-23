@@ -255,7 +255,6 @@ internal class HomeFocusState(
 ) {
     var isSidebarFocused by mutableStateOf(false)
     var heroFocus by mutableIntStateOf(-1)
-    var shortcutIndex by mutableIntStateOf(-1)
     var showRowPicker by mutableStateOf(false)
     var sidebarFocusIndex by mutableIntStateOf(initialSidebarIndex)
     var currentRowIndex by mutableIntStateOf(initialRowIndex)
@@ -341,53 +340,12 @@ private fun chooseContinueWatchingCategory(first: Category, second: Category): C
     }
 }
 
-private fun homeRowsHeight(screenHeight: Int) = (screenHeight * .43f).dp.coerceIn(180.dp, 395.dp)
+private fun homeRowsHeight(screenHeight: Int) =
+    (screenHeight * .56f).coerceAtMost(screenHeight - if (screenHeight < 515) 178f else 240f)
+        .dp.coerceIn(150.dp, 500.dp)
 
 private fun populatedHomeRows(categories: List<Category>) =
     categories.indices.filter { index -> categories[index].items.any { !it.isPlaceholder } }
-
-@Composable
-private fun HomeShortcuts(
-    categories: List<Category>, rows: List<Int>, focus: Int,
-    inset: androidx.compose.ui.unit.Dp, onAll: () -> Unit, onJump: (Int) -> Unit
-) {
-    if (rows.isEmpty()) return
-    val list = rememberLazyListState()
-    LaunchedEffect(focus, rows.size) {
-        if (focus >= 0) {
-            val visible = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focus }
-            if (visible == null || visible.offset < 0 || visible.offset + visible.size > list.layoutInfo.viewportEndOffset) {
-                list.scrollToItem(focus.coerceAtMost(rows.size))
-            }
-        }
-    }
-    LazyRow(
-        state = list,
-        contentPadding = PaddingValues(horizontal = inset),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().height(48.dp)
-    ) {
-        items(rows.size + 1) { index ->
-            val row = rows.getOrNull(index - 1)
-            val selected = focus == index
-            val ink = if (selected) Color.Black else if (row == null) Color.White else Color(0xFFE1E2E6)
-            Row(
-                Modifier.clip(CircleShape)
-                    .background(if (selected) Color.White else Color.Transparent)
-                    .clickable { if (row == null) onAll() else onJump(row) }
-                    .padding(horizontal = 7.dp).height(44.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                if (row == null) Icon(Icons.Filled.GridView, null, tint = ink, modifier = Modifier.size(18.dp))
-                Text(if (row == null) stringResource(R.string.hub_all_rows) else localizedCategoryTitle(categories[row]),
-                    color = ink, fontSize = 14.sp, fontWeight = if (row == null || selected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1, style = TextStyle(shadow = if (selected) null else Shadow(Color.Black, blurRadius = 8f)))
-            }
-        }
-    }
-}
 
 @Composable
 private fun HomeRowPicker(
@@ -1499,10 +1457,10 @@ private fun HubSpotlight(
     item: MediaItem, label: String, action: String, onOpen: () -> Unit,
     modifier: Modifier = Modifier, focused: Int = -1, onMoreInfo: (() -> Unit)? = null,
     overview: String? = null, showBudget: Boolean = false, mobile: Boolean = false,
-    score: String = imdbRatingFor(item), logo: String? = null
+    score: String = imdbRatingFor(item), logo: String? = null, onBrowse: (() -> Unit)? = null
 ) {
     val screenHeight = LocalConfiguration.current.screenHeightDp
-    val compact = mobile || screenHeight < 680
+    val compact = mobile || screenHeight < 820
     val short = screenHeight < 515
     val genres = if (item.mediaType == MediaType.TV) tvGenres else movieGenres
     val meta = listOfNotNull(
@@ -1515,12 +1473,12 @@ private fun HubSpotlight(
     ).filter { it.isNotBlank() }.joinToString("  ·  ")
     Column(modifier, horizontalAlignment = if (mobile) Alignment.CenterHorizontally else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(when { short -> 6.dp; mobile -> 14.dp; compact -> 10.dp; else -> 14.dp })) {
-        if (!mobile && !short) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        if (!compact) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Box(Modifier.size(22.dp, 2.dp).background(HubRed))
             Text(label.uppercase(), fontSize = 11.sp, letterSpacing = 2.sp,
                 color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val logoHeight = when { short -> 32.dp; mobile -> 72.dp; compact -> 64.dp; else -> 92.dp }
+        val logoHeight = when { short -> 32.dp; mobile -> 72.dp; compact -> 56.dp; else -> 92.dp }
         var loaded by remember(logo) { mutableStateOf(false) }
         val align = if (mobile) Alignment.Center else Alignment.CenterStart
         Box(contentAlignment = align) {
@@ -1561,6 +1519,13 @@ private fun HubSpotlight(
             }
             Button(action, 0, onOpen)
             if (onMoreInfo != null) Button(stringResource(R.string.hub_more_info), 1, onMoreInfo)
+            if (onBrowse != null) {
+                Icon(Icons.Filled.GridView, stringResource(R.string.hub_all_rows), tint = Color.White,
+                    modifier = Modifier.size(if (short) 36.dp else 43.dp).clip(CircleShape)
+                        .background(if (focused == 2) HubRed else Color.White.copy(.17f))
+                        .then(if (focused == 2) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
+                        .clickable(onClick = onBrowse).padding(9.dp))
+            }
         }
     }
 }
@@ -1630,6 +1595,7 @@ private fun TopRankRibbon(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MobileHeroCarousel(
+    onBrowse: (() -> Unit)? = null,
     onPlayTitle: ((MediaItem) -> Unit)? = null,
     categories: List<Category>,
     cardLogoUrls: Map<String, String> = emptyMap(),
@@ -1714,6 +1680,8 @@ internal fun MobileHeroCarousel(
             verticalAlignment = Alignment.CenterVertically) {
             HubLogo(Modifier.size(132.dp, 34.dp))
             Spacer(Modifier.weight(1f))
+            if (onBrowse != null) Icon(Icons.Filled.GridView, stringResource(R.string.hub_all_rows), tint = Color.White,
+                modifier = Modifier.size(48.dp).clickable(onClick = onBrowse).padding(12.dp))
             Icon(Icons.Filled.Search, stringResource(R.string.search), tint = Color.White,
                 modifier = Modifier.size(48.dp).clickable(onClick = onNavigateToSearch).padding(10.dp))
             if (currentProfile != null) Box(Modifier.size(42.dp).clip(CircleShape)
@@ -1803,19 +1771,15 @@ internal fun HomeInputLayer(
     val hasHero = isActionableHomeItem(heroItem)
     val hasPlayAction = onPlayTitle != null && heroItem != null && !isSportsHomeItem(heroItem) &&
         heroItem.status?.startsWith("iptv:") != true && heroItem.status?.startsWith("collection:") != true
-    LaunchedEffect(hasHero, shortcuts.isEmpty()) {
-        if (!hasHero) focusState.heroFocus = -1
-        if (shortcuts.isEmpty()) {
-            focusState.shortcutIndex = -1
-            focusState.showRowPicker = false
-            if (focusState.heroFocus == 1) focusState.heroFocus = -1
-        }
+    LaunchedEffect(hasHero, hasPlayAction, shortcuts.isEmpty()) {
+        if (!hasHero || (focusState.heroFocus == 1 && !hasPlayAction) ||
+            (focusState.heroFocus == 2 && shortcuts.isEmpty())) focusState.heroFocus = -1
+        if (shortcuts.isEmpty()) focusState.showRowPicker = false
     }
     fun jumpToRow(row: Int) {
         val category = categories.getOrNull(row) ?: return
         focusState.heroFocus = -1
         focusState.showRowPicker = false
-        focusState.shortcutIndex = -1
         focusState.isSidebarFocused = false
         focusState.userHasNavigated = true
         preferredCategoryId = category.id
@@ -1884,9 +1848,8 @@ internal fun HomeInputLayer(
     BackHandler {
         selectPressedInHome = false
         selectDownAtMs = 0L
-        if (focusState.heroFocus >= 0 || focusState.shortcutIndex >= 0) {
+        if (focusState.heroFocus >= 0) {
             focusState.heroFocus = -1
-            focusState.shortcutIndex = -1
             return@BackHandler
         }
         if (focusState.isSidebarFocused) {
@@ -1965,38 +1928,27 @@ internal fun HomeInputLayer(
 
             if (focusState.heroFocus >= 0 && event.type == KeyEventType.KeyDown) {
                 when (event.key) {
-                    Key.DirectionLeft, Key.DirectionRight -> focusState.heroFocus =
-                        if (hasPlayAction && (event.key == Key.DirectionRight) != isRtl) 1 else 0
+                    Key.DirectionLeft, Key.DirectionRight -> {
+                        val forward = (event.key == Key.DirectionRight) != isRtl
+                        focusState.heroFocus = when {
+                            forward && focusState.heroFocus == 0 && hasPlayAction -> 1
+                            forward && shortcuts.isNotEmpty() -> 2
+                            forward -> focusState.heroFocus
+                            focusState.heroFocus == 2 && hasPlayAction -> 1
+                            else -> 0
+                        }
+                    }
                     Key.DirectionUp -> {
                         focusState.heroFocus = -1
                         focusState.isSidebarFocused = true
                     }
-                    Key.DirectionDown -> {
-                        focusState.heroFocus = -1
-                        if (shortcuts.isNotEmpty()) focusState.shortcutIndex = 0
-                    }
+                    Key.DirectionDown -> focusState.heroFocus = -1
                     Key.Enter, Key.DirectionCenter -> if (event.nativeKeyEvent.repeatCount == 0) {
-                        if (focusState.heroFocus == 1) onDetails() else onPlay()
-                    }
-                    else -> return@onPreviewKeyEvent false
-                }
-                return@onPreviewKeyEvent true
-            }
-            if (focusState.shortcutIndex >= 0 && event.type == KeyEventType.KeyDown) {
-                val index = focusState.shortcutIndex.coerceAtMost(shortcuts.size)
-                when (event.key) {
-                    Key.DirectionLeft, Key.DirectionRight -> {
-                        val delta = if ((event.key == Key.DirectionRight) != isRtl) 1 else -1
-                        focusState.shortcutIndex = (index + delta).coerceIn(0, shortcuts.size)
-                    }
-                    Key.DirectionUp -> {
-                        focusState.shortcutIndex = -1
-                        if (hasHero) focusState.heroFocus = 0 else focusState.isSidebarFocused = true
-                    }
-                    Key.DirectionDown, Key.Back, Key.Escape -> focusState.shortcutIndex = -1
-                    Key.Enter, Key.DirectionCenter -> if (event.nativeKeyEvent.repeatCount == 0) {
-                        if (index == 0) focusState.showRowPicker = true
-                        else jumpToRow(shortcuts[index - 1])
+                        when (focusState.heroFocus) {
+                            2 -> focusState.showRowPicker = true
+                            1 -> onDetails()
+                            else -> onPlay()
+                        }
                     }
                     else -> return@onPreviewKeyEvent false
                 }
@@ -2022,7 +1974,7 @@ internal fun HomeInputLayer(
             val movePrev = {
                 if (!focusState.isSidebarFocused) {
                     if (focusState.currentItemIndex == 0) {
-                        if (shortcuts.isNotEmpty()) focusState.shortcutIndex = 0
+                        if (shortcuts.isNotEmpty()) focusState.showRowPicker = true
                         true
                     } else {
                         focusState.currentItemIndex--
@@ -2090,8 +2042,7 @@ internal fun HomeInputLayer(
                             categories.getOrNull(focusState.currentRowIndex)?.id?.let { categoryId ->
                                 focusState.rowItemIndicesByCategoryId[categoryId] = focusState.currentItemIndex
                             }
-                            if (shortcuts.isNotEmpty()) focusState.shortcutIndex = 0
-                            else focusState.isSidebarFocused = true
+                            if (hasHero) focusState.heroFocus = 0 else focusState.isSidebarFocused = true
                             true
                         }
                     }
@@ -2256,6 +2207,7 @@ internal fun HomeInputLayer(
                 HubSpotlight(heroItem, title, stringResource(action), onPlay,
                     logo = cardLogoUrls["${heroItem.mediaType}_${heroItem.id}"],
                     modifier = Modifier.fillMaxWidth(.56f), focused = focusState.heroFocus,
+                    onBrowse = if (shortcuts.isNotEmpty()) ({ focusState.showRowPicker = true }) else null,
                     onMoreInfo = if (hasPlayAction) onDetails else null,
                     overview = heroOverviewOverride ?: heroItem.overview, showBudget = showBudget)
             }
@@ -2434,7 +2386,7 @@ private fun MobileHomeRowsLayer(
     var showPicker by remember { mutableStateOf(false) }
     fun jump(row: Int) {
         showPicker = false
-        scope.launch { mobileList.scrollToItem(row + 2) }
+        scope.launch { mobileList.scrollToItem(row + 1) }
     }
     if (showPicker) HomeRowPicker(categories, shortcuts, { showPicker = false }, ::jump)
 
@@ -2447,7 +2399,8 @@ private fun MobileHomeRowsLayer(
         // Hero carousel — profile/search row + banner card pager
         item(key = "mobile_hero", contentType = "mobile_hero") {
             MobileHeroCarousel(
-            onPlayTitle = onPlayTitle,
+                onBrowse = if (shortcuts.isNotEmpty()) ({ showPicker = true }) else null,
+                onPlayTitle = onPlayTitle,
                 categories = categories,
                 cardLogoUrls = cardLogoUrls,
                 cardImdbRatings = cardImdbRatings,
@@ -2459,9 +2412,6 @@ private fun MobileHomeRowsLayer(
             )
         }
 
-        item(key = "mobile_shortcuts") {
-            HomeShortcuts(categories, shortcuts, -1, contentStartPadding, { showPicker = true }, ::jump)
-        }
         itemsIndexed(
             items = categories,
             key = { _, category -> stableHomeRowKey("mobile", category.id) },
@@ -2733,10 +2683,18 @@ private fun TvHomeRowsLayer(
     val rowLayoutModes = renderedCategories.map { category ->
         rememberCatalogueRowLayoutMode("home:${category.id}") == CardLayoutMode.POSTER
     }
-    val categoryHeightsPx = remember(renderedCategories, rowLayoutModes, density) {
+    val landscapeHeight = (LocalConfiguration.current.screenWidthDp * .195f).dp.coerceIn(150.dp, 220.dp) * (9f / 16f)
+    fun rowHeight(index: Int): Dp {
+        val row = renderedCategories[index]
+        return when {
+            row.isPortrait(rowLayoutModes[index]) -> 245.dp
+            row.id == "continue_watching" || row.items.firstOrNull()?.status?.contains(':') == true -> landscapeHeight + 82.dp
+            else -> landscapeHeight + 54.dp
+        }
+    }
+    val categoryHeightsPx = remember(renderedCategories, rowLayoutModes, density, landscapeHeight) {
         renderedCategories.mapIndexed { idx, _ ->
-            val usePoster = rowLayoutModes.getOrNull(idx) ?: false
-            val heightDp = if (usePoster) 245.dp else 202.dp
+            val heightDp = rowHeight(idx)
             with(density) { heightDp.toPx() }
         }
     }
@@ -2763,7 +2721,6 @@ private fun TvHomeRowsLayer(
             .fillMaxSize()
             .padding(top = 24.dp)
     ) {
-        val shortcuts = remember(categories) { populatedHomeRows(categories) }
         val rowsViewportHeight = homeRowsHeight(LocalConfiguration.current.screenHeightDp)
         val listState = rememberLazyListState()
         var lastAppliedTargetIndex by remember { mutableIntStateOf(-1) }
@@ -2829,15 +2786,6 @@ private fun TvHomeRowsLayer(
                 .arvioManualBringIntoViewBoundary()
                 .clipToBounds()
         ) {
-            HomeShortcuts(categories, shortcuts, focusState.shortcutIndex, contentStartPadding,
-                { focusState.showRowPicker = true }) { row ->
-                focusState.isSidebarFocused = false
-                focusState.heroFocus = -1
-                focusState.shortcutIndex = -1
-                focusState.lastNavEventTime = SystemClock.elapsedRealtime()
-                focusState.currentRowIndex = row
-                focusState.currentItemIndex = focusState.rowItemIndicesByCategoryId[categories[row].id] ?: 0
-            }
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(bottom = rowsViewportHeight),
@@ -2859,11 +2807,12 @@ private fun TvHomeRowsLayer(
                     }
                 ) { index, category ->
                     val actualRowIndex = rowWindowStart + index
-                    val rowIsFocused = !focusState.isSidebarFocused && focusState.heroFocus < 0 && focusState.shortcutIndex < 0 &&
+                    val rowIsFocused = !focusState.isSidebarFocused && focusState.heroFocus < 0 &&
                         actualRowIndex == focusState.currentRowIndex
-                    val rowKey = remember(category.id) { "home:${category.id}" }
-                    val rowUsePosterCards = rememberCatalogueRowLayoutMode(rowKey) == CardLayoutMode.POSTER
-                    val rowHeight = if (rowUsePosterCards) 245.dp else 202.dp
+                    val rowUsePosterCards = rowLayoutModes[index]
+                    val railHeight = if (rowIsFocused && featuredTrailerKey != null) {
+                        rowHeight(index).coerceAtLeast(202.dp)
+                    } else rowHeight(index)
                     val onRowLoadMore = remember(category.id) {
                         { onLoadMoreCategory(category.id) }
                     }
@@ -2879,7 +2828,7 @@ private fun TvHomeRowsLayer(
                     Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(rowHeight)
+                        .height(railHeight)
                         .clipToBounds()
                     ) {
                         ContentRow(

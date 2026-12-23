@@ -30,6 +30,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.arflix.tv.data.model.Category
 import com.arflix.tv.data.model.MediaItem
+import com.arflix.tv.data.model.MediaType
+import com.arflix.tv.data.model.Episode
+import com.arflix.tv.ui.screens.details.DetailsContent
+import com.arflix.tv.ui.screens.details.FocusSection
+import com.arflix.tv.ui.components.AppTopBar
+import com.arflix.tv.ui.components.SidebarItem
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -71,8 +77,21 @@ class HubHomeLayoutTest {
         MediaItem(i+1, title, year = "2024", duration = "2h 46m", imdbRating = "8.5", genreIds = listOf(878, 12),
             image = url, backdrop = if (art != null && i == 0) "file://$art/a0-3.jpg" else url)
     }
-    private val rows = listOf("Trending Movies", "TV Shows", "Anime", "Sports", "K-Dramas", "Collections")
-        .mapIndexed { i, name -> Category("row$i", name, items) }
+    private fun fixture(name: String) = art?.let { File(it, name) }?.takeIf { it.exists() }?.let { "file://${it.path}" }
+    private fun shelf(vararg titles: Pair<Int, String>) = titles.map { (index, title) ->
+        val url = fixture("a$index-1.jpg").orEmpty()
+        MediaItem(index + 1, title, image = url, backdrop = url)
+    }
+    private val films = listOf(items.first()) + shelf(2 to "F1", 3 to "The Wild Robot", 5 to "Interstellar",
+        9 to "Spider-Verse", 6 to "Inception")
+    private val shows = shelf(1 to "Severance", 4 to "The Bear", 16 to "Game of Thrones",
+        18 to "Stranger Things", 19 to "The Last of Us", 20 to "Wednesday").map { it.copy(mediaType = MediaType.TV) }
+    private val rows = listOf(
+        Category("row0", "Trending Movies", films), Category("row1", "TV Shows", shows),
+        Category("row2", "Anime", shelf(25 to "Attack on Titan", 26 to "Demon Slayer", 27 to "Naruto", 28 to "Jujutsu Kaisen")),
+        Category("row3", "K-Dramas", shelf(36 to "Squid Game", 38 to "Sweet Home", 39 to "Business Proposal")),
+        Category("row4", "Family Movies", shelf(15 to "Coco", 32 to "Minions", 45 to "Zootopia 2"))
+    )
     private val titleArt = art?.let { File(it, "h6-title.png") }?.takeIf { it.exists() }
         ?.let { mapOf("${items.first().mediaType}_1" to "file://${it.path}") }.orEmpty()
 
@@ -95,7 +114,7 @@ class HubHomeLayoutTest {
     private fun capture(name: String) {
         if (art == null) return
         val scan = when (name) {
-            "hub-tv" -> 415 to 60
+            "hub-tv" -> 324 to 60
             "hub-phone" -> 210 to 30
             "picker-photos" -> 250 to 120
             else -> null
@@ -298,24 +317,77 @@ class HubHomeLayoutTest {
         }
     }
 
+    @Test fun movieDetailsTv() = details(false, false)
+    @Test fun showDetailsTv() = details(false, true)
+    @Test @Config(qualifiers = "w390dp-h844dp-port-mdpi")
+    fun movieDetailsPhone() = details(true, false)
+    @Test @Config(qualifiers = "w390dp-h844dp-port-mdpi")
+    fun showDetailsPhone() = details(true, true)
+
+    private fun details(phone: Boolean, series: Boolean) {
+        val media = if (series) shows.first().copy(year = "2022", imdbRating = "8.7", duration = "50m",
+            overview = "Mark leads a team whose memories are split between work and home. A familiar face outside the office makes him question everything.",
+            backdrop = fixture("h6-series-2.jpg") ?: shows.first().backdrop)
+        else films.first().copy(overview = "Paul joins Chani and the Fremen in the desert, where he must choose between the people he loves and the future he fears.")
+        val episodes = if (!series) emptyList() else listOf("Good News About Hell", "Half Loop", "In Perpetuity", "The You You Are", "The Grim Barbarity of Optics and Design")
+            .mapIndexed { i, name -> Episode(i+1, i+1, 1, name, stillPath = fixture("h6-series-${listOf(4,3,0,1,5)[i]}.jpg"), runtime = 50) }
+        var action = -1
+        compose.setContent {
+            CompositionLocalProvider(LocalDeviceType provides if (phone) DeviceType.PHONE else DeviceType.TV) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    DetailsContent(item = media, logoUrl = fixture(if (series) "h6-series-logo.png" else "h6-title.png"),
+                        episodes = episodes, totalSeasons = if (series) 2 else 0, currentSeason = 1,
+                        cast = emptyList(), reviews = emptyList(), similar = (if (series) shows else films).drop(1), similarLogoUrls = emptyMap(),
+                        focusedSection = FocusSection.BUTTONS, buttonIndex = 0, episodeIndex = 0, ratingsIndex = 0,
+                        seasonIndex = 0, castIndex = 0, reviewIndex = 0, similarIndex = 0, isInWatchlist = false,
+                        genres = if (series) listOf("Drama", "Mystery") else listOf("Sci-Fi", "Adventure"),
+                        playLabel = if (series) "Play S1 E1" else "Play", hasTrailer = true,
+                        isMobile = phone, onButtonClick = { action = it })
+                    if (!phone) AppTopBar(selectedItem = SidebarItem.HOME, isFocused = false, focusedIndex = 0, profile = null)
+                }
+            }
+        }
+        val play = compose.onNodeWithText(if (series) "Play S1 E1" else "Play").assertIsDisplayed()
+        val name = "hub-${if (series) "show" else "movie"}-${if (phone) "phone" else "tv"}"
+        capture(name)
+        play.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(0, action) }
+        if (phone && series) {
+            compose.onRoot().performTouchInput { swipeUp() }
+            compose.waitForIdle()
+            capture("$name-more")
+        }
+    }
+
     @Test fun remoteCanReachHeroAndOpenDetails() = tvHome(false)
 
     @Test @Config(qualifiers = "w640dp-h360dp-land-mdpi")
     fun compactTvCanPlayWithoutLogo() = tvHome(true)
 
-    private fun tvHome(compact: Boolean) {
+    @Test @Config(qualifiers = "w1280dp-h720dp-land-mdpi")
+    fun tvCanBrowseSeriesAndOpenCategoryPicker() = tvHome(false, browse = true)
+
+    private fun tvHome(compact: Boolean, browse: Boolean = false) {
         var opened = 0
+        val focus = HomeFocusState()
+        val series = shows.first().copy(year = "2022", duration = "50m", imdbRating = "8.7",
+            genreIds = listOf(18, 9648))
+        val logos = titleArt + fixture("h6-series-logo.png")?.let { mapOf("TV_2" to it) }.orEmpty()
         compose.setContent {
+            val show = focus.currentRowIndex == 1
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 if (art != null) {
-                    val bitmap = remember { android.graphics.BitmapFactory.decodeFile("$art/a0-3.jpg").asImageBitmap() }
+                    val bitmap = remember(show) {
+                        val file = if (show && fixture("h6-series-2.jpg") != null) "h6-series-2.jpg" else "a0-3.jpg"
+                        android.graphics.BitmapFactory.decodeFile("$art/$file").asImageBitmap()
+                    }
                     Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     HomeScrim()
                 }
-                HomeInputLayer({}, rows, if (compact) emptyMap() else titleArt, focusState = remember { HomeFocusState() },
+                HomeInputLayer({}, rows, if (compact) emptyMap() else logos, focusState = focus,
                     limitRowsDuringStartup = false, suppressSelectUntilMs = 0, contentStartPadding = 40.dp,
                     fastScrollThresholdMs = 80, usePosterCards = false, isContextMenuOpen = false,
-                    heroItem = items.first(), currentProfile = null, onPlay = { opened++ },
+                    heroItem = if (show) series else items.first(), currentProfile = null, onPlay = { opened++ },
                     onNavigateToDetails = { _,_,_,_ -> }, onNavigateToCollection = {},
                     onNavigateToSearch = {}, onNavigateToWatchlist = {}, onNavigateToTv = { _,_ -> },
                     getIptvStreamUrl = { null }, onNavigateToSettings = {}, onSwitchProfile = {},
@@ -324,8 +396,17 @@ class HubHomeLayoutTest {
         }
         compose.onNodeWithText("Play").assertIsDisplayed()
         compose.onNodeWithText("More info").assertIsDisplayed()
+        if (browse) {
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+            compose.runOnIdle { assertEquals(1, focus.currentRowIndex) }
+            capture("hub-tv-more")
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+            compose.onNode(hasText("K-Dramas") and hasClickAction()).performClick()
+            compose.runOnIdle { assertEquals(3, focus.currentRowIndex) }
+            return
+        }
         capture(if (compact) "hub-compact" else "hub-tv")
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionUp); pressKey(Key.DirectionUp); pressKey(Key.Enter) }
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionUp); pressKey(Key.Enter) }
         compose.runOnIdle { assertEquals(1, opened) }
         if (!compact) measureInput("tv_play", { opened }) {
             compose.onRoot().performKeyInput { pressKey(Key.Enter) }
@@ -356,5 +437,10 @@ class HubHomeLayoutTest {
         measureInput("phone_play", { plays }) {
             compose.onNodeWithText("Play").performTouchInput { click() }
         }
+        compose.onNodeWithContentDescription("All rows").performClick()
+        compose.onNode(hasText("Anime") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Anime").assertIsDisplayed()
+        capture("hub-phone-more")
     }
 }

@@ -13,10 +13,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -118,12 +116,12 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -187,7 +185,6 @@ import com.arflix.tv.ui.skin.ArvioFocusableSurface
 import com.arflix.tv.ui.skin.ArvioSkin
 import com.arflix.tv.ui.skin.rememberArvioCardShape
 import com.arflix.tv.ui.skin.resolveAccentColor
-import com.arflix.tv.ui.theme.AnimationConstants
 import com.arflix.tv.ui.theme.ArflixTypography
 import com.arflix.tv.ui.theme.BackgroundCard
 import com.arflix.tv.ui.theme.appBackgroundDark
@@ -206,10 +203,6 @@ import java.util.Locale
 import kotlin.math.abs
 import androidx.compose.ui.res.stringResource
 
-
-private object DetailsScreenRegexes {
-    val YEAR_REGEX = Regex("""\d{4}""")
-}
 
 /**
  * Details screen for movies and TV shows
@@ -1266,7 +1259,7 @@ fun DetailsScreen(
     }
 }
 
-private enum class FocusSection {
+internal enum class FocusSection {
     BUTTONS, EPISODES, SEASONS, RATINGS, CAST, REVIEWS, SIMILAR, COLLECTION
 }
 
@@ -1329,7 +1322,7 @@ private fun handleRight(
 
 
 @Composable
-private fun DetailsContent(
+internal fun DetailsContent(
     item: MediaItem,
     logoUrl: String?,
     episodes: List<Episode>,
@@ -1377,8 +1370,16 @@ private fun DetailsContent(
     onCollectionClick: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val metadataLogoImageLoader = context.imageLoader
     val focusSectionForUi = if (contentHasFocus) focusedSection else null
+    val genre = genres.take(2).map(::formatGenreName).joinToString(" / ").ifEmpty {
+        stringResource(if (item.mediaType == MediaType.TV) R.string.details_label_tv_series else R.string.movie)
+    }
+    val metadata = listOfNotNull(
+        item.year.ifBlank { item.releaseDate.orEmpty() },
+        item.duration.takeUnless { it == "0m" },
+        imdbRatingFor(item).takeIf { parseRatingValue(it) > 0f }?.let { "★ $it" },
+        genre
+    ).filter { it.isNotBlank() }.joinToString("  ·  ")
     // === PREMIUM LAYERED TEXT SHADOWS ===
     val textShadow = Shadow(
         color = Color.Black.copy(alpha = 0.9f),
@@ -1416,19 +1417,6 @@ private fun DetailsContent(
             }
         }
 
-        val tvSeriesLabel = stringResource(R.string.details_label_tv_series)
-        val movieLabel = stringResource(R.string.movie)
-        val genreText = genres.take(2).map(::formatGenreName).joinToString(" / ").ifBlank {
-            if (item.mediaType == MediaType.TV) tvSeriesLabel else movieLabel
-        }
-        val displayDate = item.year.takeIf { it.isNotBlank() }
-            ?: item.releaseDate?.trim()?.takeIf { it.isNotEmpty() }?.let { date ->
-                DetailsScreenRegexes.YEAR_REGEX.find(date)?.value ?: date
-            }
-            ?: ""
-        val hasDuration = item.duration.isNotEmpty() && item.duration != "0m"
-        val rating = imdbRatingFor(item)
-        val ratingValue = parseRatingValue(rating)
         val buttonWatched = if (item.mediaType == MediaType.TV) {
             episodes.getOrNull(episodeIndex)?.isWatched ?: item.isWatched
         } else {
@@ -1473,8 +1461,9 @@ private fun DetailsContent(
                             .background(
                                 brush = Brush.verticalGradient(
                                     colorStops = arrayOf(
-                                        0.0f to Color.Transparent,
-                                        0.55f to Color.Transparent,
+                                        0.0f to Color.Black.copy(.68f),
+                                        0.23f to Color.Transparent,
+                                        0.48f to Color.Transparent,
                                         0.8f to Color.Black.copy(alpha = 0.84f),
                                         1.0f to Color.Black
                                     )
@@ -1572,107 +1561,14 @@ private fun DetailsContent(
                             }
                         }
 
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .animateContentSize(
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                ),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState())
-                            ) {
-                                AnimatedVisibility(
-                                    visible = ratingValue > 0f,
-                                    enter = fadeIn(tween(250)) + expandHorizontally(tween(250)),
-                                    exit = fadeOut(tween(150)) + shrinkHorizontally(tween(150))
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        DetailsImdbSvgRatingBadge(
-                                            rating = rating,
-                                            imageLoader = metadataLogoImageLoader,
-                                            ratingFontSize = 13,
-                                            logoWidth = 34.dp,
-                                            logoHeight = 14.dp,
-                                            textShadow = textShadow
-                                        )
-                                        if (displayDate.isNotEmpty() || hasDuration) {
-                                            MobileMetadataSeparator()
-                                        }
-                                    }
-                                }
-                                if (displayDate.isNotEmpty()) {
-                                    Text(
-                                        text = displayDate,
-                                        style = ArflixTypography.caption.copy(
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            shadow = textShadow
-                                        ),
-                                        color = Color.White.copy(alpha = 0.78f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (hasDuration) {
-                                    if (displayDate.isNotEmpty()) {
-                                        MobileMetadataSeparator()
-                                    }
-                                    Text(
-                                        text = item.duration,
-                                        style = ArflixTypography.caption.copy(
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            shadow = textShadow
-                                        ),
-                                        color = Color.White.copy(alpha = 0.78f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            if (externalRatings.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                MdbExternalRatingsRow(
-                                    ratings = externalRatings,
-                                    centered = true,
-                                    textShadow = textShadow
-                                )
-                            }
-
-                            if (genreText.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = genreText,
-                                    style = ArflixTypography.caption.copy(
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        shadow = textShadow
-                                    ),
-                                    color = Color.White.copy(alpha = 0.74f),
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth(0.9f)
-                                )
-                            }
+                        Text(metadata, color = Color(0xFFEDEEF0), fontSize = 14.sp,
+                            modifier = Modifier.padding(top = 8.dp), textAlign = TextAlign.Center, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis)
+                        if (externalRatings.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            MdbExternalRatingsRow(ratings = externalRatings, centered = true, textShadow = textShadow)
                         }
                     }
-
                 }
 
                 // --- Content on black background ---
@@ -1682,7 +1578,7 @@ private fun DetailsContent(
                         .background(Color.Black)
                         .padding(horizontal = 16.dp)
                 ) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
                     // Primary mobile actions
                     val playButtonLabel = if (!playLabel.isNullOrBlank()) playLabel else stringResource(R.string.play)
@@ -1692,7 +1588,7 @@ private fun DetailsContent(
                         isPrimary = true,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(58.dp),
+                            .height(48.dp),
                         onClick = { onButtonClick(0) }
                     )
 
@@ -1746,8 +1642,8 @@ private fun DetailsContent(
                     Text(
                         text = item.overview,
                         style = ArflixTypography.body.copy(
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
+                            fontSize = 15.sp,
+                            lineHeight = 21.sp,
                             fontWeight = FontWeight.Normal
                         ),
                         color = Color.White.copy(alpha = 0.88f),
@@ -1869,6 +1765,7 @@ private fun DetailsContent(
                                         ) { index, episode ->
                                             EpisodeCard(
                                                 episode = episode,
+                                                cardWidth = (configuration.screenWidthDp * .63f).dp.coerceIn(206.dp, 300.dp),
                                                 isFocused = false,
                                                 spoilerBlurEnabled = spoilerBlurEnabled,
                                                 onClick = { onEpisodeClick(index) }
@@ -2076,10 +1973,10 @@ private fun DetailsContent(
                         colorStops = arrayOf(
                             0.0f to Color.Black.copy(alpha = 0.85f),
                             0.15f to Color.Black.copy(alpha = 0.75f),
-                            0.25f to Color.Black.copy(alpha = 0.55f),
-                            0.35f to Color.Black.copy(alpha = 0.35f),
-                            0.45f to Color.Black.copy(alpha = 0.15f),
-                            0.55f to Color.Transparent,
+                            0.25f to Color.Black.copy(alpha = 0.72f),
+                            0.35f to Color.Black.copy(alpha = 0.65f),
+                            0.45f to Color.Black.copy(alpha = 0.48f),
+                            0.62f to Color.Transparent,
                             1.0f to Color.Transparent
                         )
                     )
@@ -2094,9 +1991,9 @@ private fun DetailsContent(
                 .background(
                     brush = Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to Color.Black.copy(alpha = 0.5f),
-                            0.05f to Color.Black.copy(alpha = 0.25f),
-                            0.12f to Color.Transparent,
+                            0.0f to Color.Black.copy(alpha = 0.78f),
+                            0.09f to Color.Black.copy(alpha = 0.5f),
+                            0.22f to Color.Transparent,
                             1.0f to Color.Transparent
                         )
                     )
@@ -2112,8 +2009,8 @@ private fun DetailsContent(
                     brush = Brush.verticalGradient(
                         colorStops = arrayOf(
                             0.0f to Color.Transparent,
-                            0.85f to Color.Transparent,
-                            0.92f to Color.Black.copy(alpha = 0.5f),
+                            0.30f to Color.Transparent,
+                            0.60f to Color.Black.copy(alpha = 0.8f),
                             1.0f to Color.Black.copy(alpha = 0.85f)
                         )
                     )
@@ -2122,23 +2019,19 @@ private fun DetailsContent(
 
         // Layer 4 removed for performance - radial gradients are expensive on TV
 
-        // Hero metadata positioned above the content rows
-        val heroStartPadding = 36.dp
-        val heroEndPadding = (LocalConfiguration.current.screenWidthDp * .4f).dp
         val configuration = LocalConfiguration.current
-        val hasPosterDetailRails = usePosterCards && (collectionItems.isNotEmpty() || similar.isNotEmpty())
-        // Poster details rails need extra vertical room for two title lines,
-        // subtitle text, and focus bleed; otherwise the title block clips.
-        val minContentRowHeight = if (hasPosterDetailRails) 322.dp else 260.dp
-        val maxContentRowHeight = if (hasPosterDetailRails) 350.dp else 330.dp
-        val contentRowHeight = (configuration.screenHeightDp * 0.34f).dp.coerceIn(
-            minimumValue = minContentRowHeight,
-            maximumValue = maxContentRowHeight
-        )
+        val short = configuration.screenHeightDp < 500
+        val compact = configuration.screenHeightDp < 660
+        val heroStartPadding = 36.dp
+        val heroEndPadding = (configuration.screenWidthDp * .4f).dp
+        val logoHeight = when { short -> 36.dp; compact -> 56.dp; else -> 80.dp }
+        val hasExtras = externalRatings.isNotEmpty() || !budget.isNullOrBlank() || !item.primaryNetworkLogo.isNullOrBlank()
+        val contentRowHeight = (configuration.screenHeightDp * .46f).dp.coerceAtMost(350.dp) -
+            if (hasExtras && compact) 24.dp else 0.dp
         val contentRowBottomPadding = 0.dp
         val contentRowTopPadding = contentRowHeight + contentRowBottomPadding
-        val buttonsBottomPadding = contentRowTopPadding - 4.dp
-        val heroBottomPadding = buttonsBottomPadding + if (configuration.screenHeightDp < 720) 46.dp else 58.dp
+        val buttonsBottomPadding = contentRowTopPadding + 6.dp
+        val heroBottomPadding = buttonsBottomPadding + if (short) 43.dp else 54.dp
 
         Box(
             modifier = Modifier
@@ -2159,7 +2052,7 @@ private fun DetailsContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
-                        modifier = Modifier.height(72.dp),
+                        modifier = Modifier.height(logoHeight),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         Crossfade(
@@ -2174,14 +2067,14 @@ private fun DetailsContent(
                                     contentScale = ContentScale.Fit,
                                     alignment = Alignment.CenterStart,
                                     modifier = Modifier
-                                        .height(72.dp)
+                                        .height(logoHeight)
                                         .width(320.dp)
                                 )
                             } else {
                                 Text(
                                     text = item.title,
                                     style = ArflixTypography.heroTitle.copy(
-                                        fontSize = 34.sp, lineHeight = 36.sp,
+                                        fontSize = if (short) 25.sp else 34.sp, lineHeight = if (short) 28.sp else 36.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = Color.White,
@@ -2212,187 +2105,34 @@ private fun DetailsContent(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                val tvSeriesLabel = stringResource(R.string.details_label_tv_series)
-                val movieLabel = stringResource(R.string.movie)
-                val genreText = genres.take(2).map(::formatGenreName).joinToString(" / ").ifEmpty {
-                    if (item.mediaType == MediaType.TV) tvSeriesLabel else movieLabel
-                }
-                val isCompactHeight = configuration.screenHeightDp < 720
-                val displayDate = item.releaseDate?.takeIf { it.isNotEmpty() } ?: item.year
-                val hasDuration = item.duration.isNotEmpty() && item.duration != "0m"
-                val rating = imdbRatingFor(item)
-                val ratingValue = parseRatingValue(rating)
-                val hasRatingMetadata = ratingValue > 0f
-                val primaryNetworkLogo = item.primaryNetworkLogo?.takeIf { it.isNotBlank() }
-                val budgetText = budget?.trim()?.takeIf { it.isNotEmpty() && item.mediaType == MediaType.MOVIE }
-                val hasBudgetMetadata = !budgetText.isNullOrBlank()
-                val hasSecondaryMetadata = primaryNetworkLogo != null ||
-                    hasRatingMetadata ||
-                    hasBudgetMetadata
-                val overviewMaxHeight = if (isCompactHeight) 68.dp else 72.dp
-
-                val separatorStyle = ArflixTypography.caption.copy(
-                    fontSize = 13.sp,
-                    shadow = textShadow
-                )
-
-                Column(
-                    modifier = Modifier.width(360.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = genreText,
-                            style = ArflixTypography.caption.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                shadow = textShadow
-                            ),
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-
-                        if (displayDate.isNotEmpty()) {
-                            Text(text = "|", style = separatorStyle, color = Color.White.copy(alpha = 0.7f))
-                            Text(
-                                text = displayDate,
-                                style = ArflixTypography.caption.copy(
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    shadow = textShadow
-                                ),
-                                color = Color.White,
-                                maxLines = 1
-                            )
-                        }
-
-                        if (hasDuration) {
-                            Text(text = "|", style = separatorStyle, color = Color.White.copy(alpha = 0.7f))
-                            Text(
-                                text = item.duration,
-                                style = ArflixTypography.caption.copy(
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    shadow = textShadow
-                                ),
-                                color = Color.White,
-                                maxLines = 1
-                            )
-                        }
-                    }
-
-                    if (hasSecondaryMetadata) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (primaryNetworkLogo != null) {
-                                val networkLogoRequest = remember(primaryNetworkLogo, context) {
-                                    ImageRequest.Builder(context)
-                                        .data(primaryNetworkLogo)
-                                        .bitmapConfig(Bitmap.Config.ARGB_8888)
-                                        .allowRgb565(false)
-                                        .build()
-                                }
-                                AsyncImage(
-                                    model = networkLogoRequest,
-                                    imageLoader = metadataLogoImageLoader,
-                                    contentDescription = stringResource(R.string.details_cd_primary_provider),
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .height(16.dp)
-                                        .width(52.dp)
-                                )
-
-                                if (hasRatingMetadata || hasBudgetMetadata) {
-                                    Text(text = "|", style = separatorStyle, color = Color.White.copy(alpha = 0.58f))
-                                }
-                            }
-
-                            if (hasRatingMetadata) {
-                                DetailsImdbSvgRatingBadge(
-                                    rating = rating,
-                                    imageLoader = metadataLogoImageLoader,
-                                    ratingFontSize = 13,
-                                    logoWidth = 34.dp,
-                                    logoHeight = 14.dp,
-                                    textShadow = textShadow
-                                )
-
-                                if (hasBudgetMetadata) {
-                                    Text(text = "|", style = separatorStyle, color = Color.White.copy(alpha = 0.58f))
-                                }
-                            }
-
-                            if (hasBudgetMetadata) {
-                                Text(
-                                    text = "${stringResource(R.string.budget)} $budgetText",
-                                    style = ArflixTypography.caption.copy(
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        shadow = textShadow
-                                    ),
-                                    color = Color.White.copy(alpha = 0.74f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                            }
-                        }
-                    }
-
-                    if (externalRatings.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(7.dp))
-                        MdbExternalRatingsRow(
-                            ratings = externalRatings,
-                            centered = false,
-                            textShadow = textShadow
-                        )
+                Text(metadata, fontSize = if (short) 12.sp else 14.sp, color = Color(0xFFEDEEF0),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val network = item.primaryNetworkLogo?.takeIf { it.isNotBlank() }
+                val budgetText = budget?.takeIf { it.isNotBlank() && item.mediaType == MediaType.MOVIE }
+                if (network != null || budgetText != null) {
+                    Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (network != null) AsyncImage(network, stringResource(R.string.details_cd_primary_provider),
+                            Modifier.size(56.dp, 16.dp), contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
+                        if (budgetText != null) Text("${stringResource(R.string.budget)} $budgetText",
+                            color = Color.LightGray, fontSize = 12.sp)
                     }
                 }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                val displayOverview = item.overview
-
-                Box(
-                    modifier = Modifier
-                        .width(360.dp)
-                        .height(overviewMaxHeight)
-                ) {
-                    Text(
-                        text = displayOverview,
-                        style = ArflixTypography.body.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Normal,
-                            lineHeight = 16.sp,
-                            shadow = textShadow
-                        ),
-                        color = Color.White.copy(alpha = 0.9f),
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                if (externalRatings.isNotEmpty()) {
+                    Spacer(Modifier.height(5.dp))
+                    MdbExternalRatingsRow(ratings = externalRatings, centered = false, textShadow = textShadow)
                 }
-
+                if (item.overview.isNotBlank()) Text(item.overview,
+                    modifier = Modifier.padding(top = if (short) 4.dp else 9.dp).width(450.dp),
+                    style = ArflixTypography.body.copy(fontSize = if (short) 12.sp else 15.sp,
+                        lineHeight = if (short) 15.sp else 20.sp, shadow = textShadow),
+                    color = Color.White.copy(.9f), maxLines = when { short -> 1; compact && hasExtras -> 2; compact -> 3; else -> 4 },
+                    overflow = TextOverflow.Ellipsis)
             }
         }
 
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(
-                    bottom = buttonsBottomPadding,
-                    start = heroStartPadding,
-                    end = 28.dp
-                )
-        ) {
+        Box(Modifier.align(Alignment.BottomStart).padding(bottom = buttonsBottomPadding,
+            start = heroStartPadding, end = 28.dp)) {
             val buttonWatched = if (item.mediaType == MediaType.TV) {
                 episodes.getOrNull(episodeIndex)?.isWatched ?: item.isWatched
             } else {
@@ -3107,7 +2847,7 @@ private fun DetailsEpisodeRail(
     isSeasonLoading: Boolean = false,
     onEpisodeClick: (Int) -> Unit
 ) {
-    val episodeCardWidth = if (configuration.screenWidthDp < 1400) 292.dp else 300.dp
+    val episodeCardWidth = (configuration.screenHeightDp * .375f).dp.coerceIn(146.dp, 300.dp)
     val episodeRowState = rememberTvLazyListState()
     val episodeFixedFocus = focusSectionForUi == FocusSection.EPISODES &&
         detailsRailUsesFixedFirstSlotFocus(
@@ -3768,17 +3508,6 @@ private fun MobileScoreBadge(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun MobileMetadataSeparator() {
-    Text(
-        text = "•",
-        style = ArflixTypography.caption.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-        color = Color.White.copy(alpha = 0.42f),
-        maxLines = 1
-    )
-}
-
 /**
  * Mobile action button — labeled, tappable, Netflix-style
  */
@@ -3793,14 +3522,14 @@ private fun MobileActionButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = CircleShape
     val targetBgColor = when {
-        isPrimary -> com.arflix.tv.ui.components.HubRed
+        isPrimary -> Color.White
         isOutlined -> Color.Transparent
         isActive -> Color.White.copy(alpha = 0.15f)
         else -> Color.White.copy(alpha = 0.08f)
     }
-    val targetContentColor = if (isPrimary) Color.White else Color.White.copy(alpha = 0.92f)
+    val targetContentColor = if (isPrimary) Color.Black else Color.White.copy(alpha = 0.92f)
     val targetBorderColor = if (isOutlined) Color.White.copy(alpha = if (isActive) 0.55f else 0.22f) else Color.Transparent
 
     val bgColor by animateColorAsState(targetValue = targetBgColor, animationSpec = tween(200), label = "btn_bg")
@@ -3856,43 +3585,20 @@ private fun MobileIconActionButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(20.dp)
-    val targetBackgroundColor = when {
-        !enabled -> Color.White.copy(alpha = 0.04f)
-        isActive -> Color.White.copy(alpha = 0.18f)
-        else -> Color.White.copy(alpha = 0.08f)
+    val ink = when {
+        !enabled -> Color.White.copy(.38f)
+        isActive -> HubRed
+        else -> Color.White
     }
-    val targetContentColor = if (enabled) {
-        Color.White.copy(alpha = if (isActive) 0.96f else 0.88f)
-    } else {
-        Color.White.copy(alpha = 0.3f)
-    }
-    val targetBorderColor = if (isActive) {
-        Color.White.copy(alpha = 0.28f)
-    } else {
-        Color.White.copy(alpha = 0.12f)
-    }
-
-    val backgroundColor by animateColorAsState(targetValue = targetBackgroundColor, animationSpec = tween(200), label = "icon_btn_bg")
-    val contentColor by animateColorAsState(targetValue = targetContentColor, animationSpec = tween(200), label = "icon_btn_content")
-    val borderColor by animateColorAsState(targetValue = targetBorderColor, animationSpec = tween(200), label = "icon_btn_border")
-
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(backgroundColor, shape)
-            .border(1.dp, borderColor, shape)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Crossfade(targetState = icon, animationSpec = tween(200), label = "icon_btn_crossfade") { currentIcon ->
-            Icon(
-                imageVector = currentIcon,
-                contentDescription = contentDescription,
-                tint = contentColor,
-                modifier = Modifier.size(24.dp)
-            )
-        }
+    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
+        Icon(icon, contentDescription, tint = ink, modifier = Modifier.size(23.dp))
+        Text(when (icon) {
+            Icons.Default.Bookmark, Icons.Default.BookmarkBorder -> stringResource(R.string.watchlist)
+            Icons.Default.Check, Icons.Default.Visibility -> stringResource(R.string.watched)
+            else -> contentDescription
+        }, color = if (enabled) Color.White else ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -3909,144 +3615,29 @@ private fun PremiumActionButton(
     isIconOnly: Boolean = false,
     isActive: Boolean = false
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
-    val textStyle = ArvioSkin.typography.button.copy(
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.3.sp
-    )
-    val iconSize = if (isIconOnly) 20.dp else 16.dp
-    val expandedPadding = 10.dp
-    val collapsedPadding = 8.dp
-    val labelSpacing = 8.dp
-    val labelExtraWidth = 4.dp
-    val showLabel = text.isNotBlank() && (isFocused || isPrimary ||
-        (LocalConfiguration.current.screenWidthDp >= 940 && text.length <= 12))
-
-    val labelWidthPx = remember(text, density) {
-        if (text.isBlank()) 0 else {
-            textMeasurer.measure(AnnotatedString(text), style = textStyle).size.width
-        }
-    }
-    val labelWidthDp = with(density) { labelWidthPx.toDp() }
-    val targetPadding = if (showLabel || !isIconOnly) expandedPadding else collapsedPadding
-    val horizontalPadding by animateDpAsState(
-        targetValue = targetPadding,
-        animationSpec = tween(140),
-        label = "button_padding"
-    )
-    val baseWidth = iconSize + targetPadding * 2
-    val expandedWidth = baseWidth + labelSpacing + labelWidthDp + labelExtraWidth
-    val targetWidth = if (showLabel) expandedWidth else baseWidth
-    val animatedWidth by animateDpAsState(
-        targetValue = targetWidth,
-        animationSpec = tween(
-            durationMillis = AnimationConstants.DURATION_FAST,
-            easing = AnimationConstants.EaseOut
-        ),
-        label = "button_width"
-    )
-    val labelAlpha by animateFloatAsState(
-        targetValue = if (showLabel) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = AnimationConstants.DURATION_FAST,
-            easing = AnimationConstants.EaseOut
-        ),
-        label = "button_label_alpha"
-    )
-
-    // Animated scale for focus
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1f,
-        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 400f),
-        label = "button_scale"
-    )
-
-    // Resolve accent color for focused button backgrounds
-    val accent = resolveAccentColor(fallback = com.arflix.tv.ui.components.HubRed)
-
-    // Animated background color - button fills with accent when focused
-    val backgroundColor by animateColorAsState(
-        targetValue = when {
-            isFocused -> Color.White
-            isPrimary -> accent
-            else -> Color.White.copy(alpha = 0.12f)
-        },
-        animationSpec = tween(150),
-        label = "button_bg"
-    )
-
-    // Animated text/icon color - white on accent bg when focused, white otherwise
-    // Use dark text for light accent colors (White, Yellow) to ensure contrast
-    val contentColor by animateColorAsState(
-        targetValue = if (isFocused) Color.Black else if (isPrimary) {
-            val l = 0.299f * accent.red + 0.587f * accent.green + 0.114f * accent.blue
-            if (l > 0.5f) Color.Black else Color.White
-        } else Color.White.copy(alpha = 0.9f),
-        animationSpec = tween(150),
-        label = "button_content"
-    )
-
-    // Animated border - all non-focused buttons get a subtle border
-    val borderAlpha by animateFloatAsState(
-        targetValue = 0f,
-        animationSpec = tween(150),
-        label = "border_alpha"
-    )
-
-    val contentAlignment = if (!showLabel) Alignment.Center else Alignment.CenterStart
-
-    Box(
-        modifier = Modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .width(animatedWidth)
-            .background(
-                backgroundColor,
-                shape
-            )
-            .then(
-                if (borderAlpha > 0f) {
-                    Modifier.border(
-                        width = 1.dp,
-                        color = Color.White.copy(alpha = borderAlpha),
-                        shape = shape
-                    )
-                } else Modifier
-            )
-            .clipToBounds()
-            .padding(horizontal = horizontalPadding, vertical = 8.dp),
-        contentAlignment = contentAlignment
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(labelSpacing)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(iconSize)
-            )
-            if (text.isNotEmpty()) {
-                Text(
-                    text = text,
-                    style = textStyle,
-                    color = contentColor,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier.graphicsLayer {
-                        alpha = labelAlpha
-                        translationX = (1f - labelAlpha) * with(density) { 6.dp.toPx() }
-                    }
-                )
-            }
+    val configuration = LocalConfiguration.current
+    val compact = configuration.screenHeightDp < 500
+    val height = if (compact) 36.dp else 43.dp
+    val showLabel = isPrimary || isFocused || !isIconOnly ||
+        (configuration.screenWidthDp >= 940 && text.length <= 12)
+    val accent = resolveAccentColor(fallback = HubRed)
+    val background by animateColorAsState(when {
+        isFocused -> accent
+        isPrimary -> Color.White
+        isActive -> Color.White.copy(.32f)
+        else -> Color.White.copy(.17f)
+    }, tween(120), label = "action_background")
+    val ink = if (background.luminance() > .45f && background.alpha > .8f) Color.Black else Color.White
+    Row(Modifier.height(height).clip(CircleShape).background(background)
+        .then(if (isFocused) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
+        .then(if (showLabel) Modifier.padding(horizontal = if (isPrimary) 21.dp else 15.dp) else Modifier.width(height)),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        Icon(icon, if (showLabel) null else text, tint = ink, modifier = Modifier.size(if (isPrimary) 23.dp else 19.dp))
+        if (showLabel) {
+            Spacer(Modifier.width(7.dp))
+            Text(text, color = ink, fontSize = if (compact) 13.sp else 15.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = if (isPrimary) 168.dp else 132.dp))
         }
     }
 }
@@ -4088,14 +3679,7 @@ private fun EpisodeCard(
     val episodeCode = "S${episode.seasonNumber} • E${String.format("%02d", episode.episodeNumber)}"
     val ratingLabel = episode.imdbRating.takeIf { parseRatingValue(it) > 0f }
     val isSpoilerBlurred = spoilerBlurEnabled && !episode.isWatched
-    val noSynopsisText = stringResource(R.string.details_no_synopsis)
-    val previewText = if (isSpoilerBlurred) {
-        ""
-    } else {
-        episode.overview
-            .trim()
-            .ifEmpty { noSynopsisText }
-    }
+    val previewText = if (isSpoilerBlurred) "" else episode.overview.trim()
     val episodeAirDateLabel = remember(episode.airDate) { formatEpisodeAirDateLabel(episode.airDate) }
     val isEpisodeUnaired = remember(episode.airDate) { isFutureEpisodeAirDate(episode.airDate) }
 
@@ -4272,15 +3856,15 @@ private fun EpisodeCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
+                if (previewText.isNotEmpty()) Text(
                     text = previewText,
                     style = ArvioSkin.typography.caption.copy(
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         lineHeight = 14.sp,
                         fontWeight = FontWeight.Medium
                     ),
                     color = Color.White.copy(alpha = 0.92f),
-                    maxLines = 4,
+                    maxLines = if (isFocused) 3 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -4351,7 +3935,7 @@ private fun SeasonButton(
     onClick: () -> Unit = {},
     onLongClick: (() -> Unit)? = null
 ) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = CircleShape
     val targetBackgroundColor = when {
         isFocused -> Color.White
         isSelected -> HubRed
@@ -4935,6 +4519,7 @@ private fun SimilarMediaCard(
         isLandscape = !usePosterCards,
         logoImageUrl = logoImageUrl,
         showProgress = false,
+        titleOnArtwork = !usePosterCards,
         titleMaxLines = if (usePosterCards) 2 else 1,
         subtitleMaxLines = 1,
         isFocusedOverride = isFocused,
