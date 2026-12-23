@@ -41,7 +41,7 @@ fun DeviceManagementGate(state: DeviceManagementState, onDismissMessage: (String
     if (state.checkingLocalState || state.restricted) {
         BackHandler { /* A known provider restriction cannot expose playback. */ }
         Box(Modifier.fillMaxSize().background(HubSurface), contentAlignment = Alignment.Center) {
-            HubWaves()
+            HubBackdrop()
             Column(Modifier.widthIn(max = 620.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 HubNoticeLogo()

@@ -3,6 +3,7 @@ package com.arflix.tv.ui.components
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -26,7 +27,7 @@ fun HubHeaderArt() {
     if (AppBrand.id.isNotBlank()) return
     Box(Modifier.fillMaxWidth().height(190.dp)) {
         Image(painterResource(R.drawable.hub_header), null, Modifier.fillMaxSize(),
-            contentScale = ContentScale.FillBounds)
+            contentScale = ContentScale.Crop, alpha = .42f)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             listOf(Color.Transparent, com.arflix.tv.ui.theme.appBackgroundDark())
         )))
@@ -49,9 +50,19 @@ fun HubLogo(modifier: Modifier = Modifier, stacked: Boolean = false) {
 }
 
 @Composable
-fun HubWaves() {
-    if (AppBrand.id.isBlank()) {
-        Image(painterResource(R.drawable.hub_waves), null, Modifier.fillMaxSize(),
-            contentScale = ContentScale.FillBounds, alpha = 0.53f)
+fun HubBackdrop(sunset: Boolean = false, activation: Boolean = false) {
+    if (AppBrand.id.isNotBlank()) return
+    Box(Modifier.fillMaxSize().background(HubSurface)) {
+        val frame = if (activation) Modifier.fillMaxWidth().fillMaxHeight(.42f) else Modifier.fillMaxSize()
+        Image(painterResource(if (sunset) R.drawable.hub_sunset else R.drawable.hub_dunes),
+            null, frame, contentScale = ContentScale.Crop)
+        val shade = if (activation) Brush.verticalGradient(
+            0f to HubSurface.copy(alpha = .15f), .46f to HubSurface.copy(alpha = .15f), 1f to HubSurface
+        ) else Brush.verticalGradient(
+            0f to HubSurface.copy(alpha = .74f),
+            .45f to HubSurface.copy(alpha = .78f),
+            1f to HubSurface.copy(alpha = .98f)
+        )
+        Box(frame.background(shade))
     }
 }

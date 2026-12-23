@@ -1,6 +1,6 @@
 package com.arflix.tv.ui.screens.profile
 
-import com.arflix.tv.ui.components.HubWaves
+import com.arflix.tv.ui.components.HubBackdrop
 import com.arflix.tv.ui.components.HubPanel
 import com.arflix.tv.ui.components.HubRed
 import androidx.compose.foundation.background
@@ -80,7 +80,7 @@ fun PinEntryDialog(
                 .background(Color.Black.copy(alpha = 0.90f)),
             contentAlignment = Alignment.Center
         ) {
-            HubWaves()
+            HubBackdrop()
             Column(
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))

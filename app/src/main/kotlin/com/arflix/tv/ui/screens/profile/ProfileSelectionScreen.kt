@@ -34,7 +34,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import com.arflix.tv.ui.components.HubLogo
-import com.arflix.tv.ui.components.HubWaves
+import com.arflix.tv.ui.components.HubBackdrop
 import com.arflix.tv.ui.components.HubRed
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.CircularProgressIndicator
@@ -400,9 +400,7 @@ internal fun ProfilePicker(
         val screenHeight = maxHeight
         val screenWidth = maxWidth
         if (com.arflix.tv.branding.AppBrand.id.isBlank()) {
-            Image(painterResource(R.drawable.hub_profiles), null, Modifier.fillMaxSize(),
-                contentScale = if (phone) ContentScale.Crop else ContentScale.FillBounds,
-                alignment = Alignment.BottomEnd)
+            HubBackdrop(sunset = true)
         } else {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 listOf(Color(0xFF171A24), Color(0xFF07080B)))))

@@ -80,7 +80,7 @@ internal fun RenewalCheckoutScreen(repository:RenewalCheckoutRepository,onRenewe
 internal fun RenewalAccountNotice(checkout:RenewalCheckoutState,showQr:Boolean,onShowQr:()->Unit,onRefresh:()->Unit,onCancel:(()->Unit)?=null,onCountry:((String?)->Unit)?=null){
     BackHandler{}
     Box(Modifier.fillMaxSize().background(HubSurface),contentAlignment=Alignment.Center){
-        HubWaves()
+        HubBackdrop()
         Column(Modifier.widthIn(max=700.dp).verticalScroll(rememberScrollState()).padding(32.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(16.dp)){
             HubNoticeLogo()
             Text(if(checkout.needsCountry)"Confirm your payment country" else if(checkout.url!=null)"Your subscription has expired" else "Your account is expired or inactive",style=MaterialTheme.typography.headlineMedium,textAlign=TextAlign.Center)
@@ -110,7 +110,7 @@ internal fun RenewalAccountNotice(checkout:RenewalCheckoutState,showQr:Boolean,o
 private fun AccountRecoveryNotice(){
     BackHandler{}
     Box(Modifier.fillMaxSize().background(HubSurface),contentAlignment=Alignment.Center){
-        HubWaves()
+        HubBackdrop()
         Column(Modifier.widthIn(max=680.dp).verticalScroll(rememberScrollState()).padding(32.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(20.dp)){
             HubNoticeLogo()
             Text("Unable to restore account access",style=MaterialTheme.typography.headlineMedium,textAlign=TextAlign.Center)
@@ -124,7 +124,7 @@ private fun AccountRecoveryNotice(){
 private fun AccountAccessNotice(inactive:Boolean){
     BackHandler{}
     Box(Modifier.fillMaxSize().background(HubSurface),contentAlignment=Alignment.Center){
-        HubWaves()
+        HubBackdrop()
         Column(Modifier.widthIn(max=680.dp).verticalScroll(rememberScrollState()).padding(32.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(20.dp)){
             HubNoticeLogo()
             Text(if(inactive)"Your account is expired or inactive" else "Unable to verify your account",style=MaterialTheme.typography.headlineMedium,textAlign=TextAlign.Center)

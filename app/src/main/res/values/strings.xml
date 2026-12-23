@@ -877,6 +877,9 @@
     <string name="search_filter_all">All</string>
     <string name="search_filter_anime">Anime</string>
     <string name="player_cd_rewind">Rewind 10s</string>
+    <string name="hub_loading_title">Loading your title…</string>
+    <string name="hub_audio_subtitles">Audio &amp; Subtitles</string>
+    <string name="hub_seek">Playback position</string>
     <string name="player_cd_forward">Forward 10s</string>
     <string name="player_cd_pip">Picture in Picture</string>
     <string name="player_cd_volume">Volume</string>

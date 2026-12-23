@@ -278,7 +278,7 @@ private fun ProfileDialogContent(
                 .background(Color.Black.copy(alpha = 0.90f)),
             contentAlignment = Alignment.Center
         ) {
-            com.arflix.tv.ui.components.HubWaves()
+            com.arflix.tv.ui.components.HubBackdrop()
             if (useMobileLayout) {
                 Column(
                     modifier = Modifier

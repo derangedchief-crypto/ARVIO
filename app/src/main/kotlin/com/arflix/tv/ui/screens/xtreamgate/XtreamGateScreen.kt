@@ -66,7 +66,7 @@ import com.arflix.tv.ui.theme.TextTertiary
 import com.arflix.tv.ui.theme.appBackgroundDark
 import com.arflix.tv.ui.components.HubLogo
 import com.arflix.tv.ui.components.HubRed
-import com.arflix.tv.ui.components.HubWaves
+import com.arflix.tv.ui.components.HubBackdrop
 
 /**
  * Set to true to re-enable the "Skip for now" opt-out on the Xtream gate.
@@ -164,7 +164,7 @@ internal fun XtreamGateContent(
                 null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
             )
         } else {
-            HubWaves()
+            HubBackdrop(sunset = true, activation = maxHeight > maxWidth)
         }
         val inset = if (wide) maxWidth * .063f else 24.dp
         val formWidth = if (wide) maxWidth * .38f else 420.dp

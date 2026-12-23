@@ -271,6 +271,8 @@ fun DetailsScreen(
     var showTrailerPlayer by remember { mutableStateOf(false) }
     KeepScreenOn(active = showTrailerPlayer)
     var pendingAutoPlayRequest by remember { mutableStateOf<PendingAutoPlayRequest?>(null) }
+    var handingOff by remember(mediaType, mediaId) { mutableStateOf(false) }
+    val loadingItem = remember(mediaType, mediaId) { viewModel.loadingItem(mediaType, mediaId) }
     var autoPlayWaitTick by remember { mutableIntStateOf(0) }
     val cloudAvailable by viewModel.canSearchExtremeCloud.collectAsStateWithLifecycle()
     var previousCloudAvailable by remember { mutableStateOf<Boolean?>(null) }
@@ -365,6 +367,7 @@ fun DetailsScreen(
     DisposableEffect(lifecycleOwner, mediaType, mediaId) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                handingOff = false
                 if (ignoreFirstResumeRefresh) {
                     ignoreFirstResumeRefresh = false
                 } else {
@@ -408,6 +411,7 @@ fun DetailsScreen(
             selectedStream != null && !shouldWaitForSources -> {
                 val identity = request.identity
                 viewModel.recordPlayedEpisode(mediaId, identity)
+                handingOff = true
                 onNavigateToPlayer(
                     mediaType,
                     mediaId,
@@ -544,6 +548,15 @@ fun DetailsScreen(
     }
 
     var pendingHomePlay by rememberSaveable(mediaType, mediaId) { mutableStateOf(playNow) }
+    val waitingForChoices = showStreamSelector && uiState.isLoadingStreams && uiState.streams.isEmpty()
+    val preparing = handingOff || pendingHomePlay || pendingAutoPlayRequest != null || waitingForChoices
+    fun cancelPreparation() {
+        if (handingOff) return
+        pendingAutoPlayRequest = null
+        pendingHomePlay = false
+        showStreamSelector = false
+        if (playNow) onBack()
+    }
     LaunchedEffect(uiState.playTargetReady, uiState.isLoading, uiState.item?.id, showStreamSelector) {
         if (showStreamSelector) pendingHomePlay = false
         if (pendingHomePlay && uiState.playTargetReady && !uiState.isLoading && uiState.item?.id == mediaId) {
@@ -614,8 +627,10 @@ fun DetailsScreen(
         }
     }
 
-    BackHandler(enabled = !showStreamSelector && !showEpisodeContextMenu && !showSeasonContextMenu && !uiState.showPersonModal) {
-        if (showTrailerPlayer) {
+    BackHandler(enabled = preparing || (!showStreamSelector && !showEpisodeContextMenu && !showSeasonContextMenu && !uiState.showPersonModal)) {
+        if (preparing) {
+            cancelPreparation()
+        } else if (showTrailerPlayer) {
             showTrailerPlayer = false
         } else {
             onBack()
@@ -627,7 +642,12 @@ fun DetailsScreen(
         horizontalMinRepeatIntervalMs = 80L,
         verticalMinRepeatIntervalMs = 112L
     )
-    val keyModifier = if (isMobile) Modifier else Modifier.onPreviewKeyEvent { event ->
+    val keyModifier = if (preparing) Modifier.onPreviewKeyEvent { event ->
+        if (event.key == Key.Back || event.key == Key.Escape) {
+            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) cancelPreparation()
+        }
+        true
+    } else if (isMobile) Modifier else Modifier.onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyUp && isArvioDpadNavigationKey(event.key)) {
                     dpadRepeatGate.reset()
                 }
@@ -1129,7 +1149,7 @@ fun DetailsScreen(
 
         // Stream Selector Modal
         StreamSelector(
-            isVisible = showStreamSelector,
+            isVisible = showStreamSelector && !waitingForChoices,
             streams = uiState.streams,
             selectedStream = null,
             isLoading = uiState.isLoadingStreams,
@@ -1154,6 +1174,7 @@ fun DetailsScreen(
                 showStreamSelector = false
                 val ep = uiState.episodes.getOrNull(episodeIndex)
                 viewModel.recordPlayedEpisode(mediaId, ep?.identity)
+                handingOff = true
                 onNavigateToPlayer(
                     mediaType, mediaId,
                     ep?.identity,
@@ -1213,6 +1234,20 @@ fun DetailsScreen(
                 showSeasonContextMenu = false
             }
         )
+
+        if (preparing) {
+            val item = uiState.item ?: loadingItem
+            if (uiState.error == null || handingOff) {
+                com.arflix.tv.ui.screens.player.TitleLoadingOverlay(
+                    item?.title, item?.backdrop ?: item?.image, ::cancelPreparation
+                )
+            } else {
+                Box(Modifier.fillMaxSize().background(Color.Black).clickable { cancelPreparation() },
+                    contentAlignment = Alignment.Center) {
+                    Text(uiState.error + "\n\n" + stringResource(R.string.back), color = Color.White)
+                }
+            }
+        }
 
         // Toast notifications
         uiState.toastMessage?.let { message ->

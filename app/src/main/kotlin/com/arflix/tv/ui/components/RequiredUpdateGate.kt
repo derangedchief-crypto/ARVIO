@@ -40,7 +40,7 @@ fun RequiredUpdateGate(
     val downloading = status is UpdateStatus.Downloading && status.update.tag == update?.tag
     val installing = status is UpdateStatus.Installing
     Box(Modifier.fillMaxSize().background(HubSurface), contentAlignment = Alignment.Center) {
-        HubWaves()
+        HubBackdrop()
         Column(Modifier.widthIn(max = 620.dp).verticalScroll(rememberScrollState()).padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp)) {

@@ -536,6 +536,7 @@ fun AppNavigation(
         // Player screen
         composable(
             route = Screen.Player.route,
+            enterTransition = { androidx.compose.animation.EnterTransition.None },
             arguments = listOf(
                 navArgument("mediaType") { type = NavType.StringType },
                 navArgument("mediaId") { type = NavType.IntType },

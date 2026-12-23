@@ -486,6 +486,8 @@ class PlayerViewModel @Inject constructor(
         "has_selected_url" to (!_uiState.value.selectedStreamUrl.isNullOrBlank()).toString()
     ).apply { putAll(extra) }
 
+    internal fun loadingItem(type: MediaType, id: Int) = mediaRepository.getCachedItem(type, id)
+
     fun loadMedia(
         mediaType: MediaType,
         mediaId: Int,

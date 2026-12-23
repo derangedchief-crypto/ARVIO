@@ -18,6 +18,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import com.arflix.tv.ui.screens.player.HubPlaybackControls
+import com.arflix.tv.ui.screens.player.PlaybackAction
+import com.arflix.tv.ui.screens.player.TitleLoadingOverlay
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -103,6 +109,13 @@ class HubHomeLayoutTest {
     }
 
     @Test fun activationIsUsableAtTvHeight() {
+        activation("hub-activation")
+    }
+
+    @Test @Config(qualifiers = "w384dp-h854dp-port-mdpi")
+    fun phoneActivation() = activation("hub-activation-phone")
+
+    private fun activation(name: String) {
         compose.setContent {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalInspectionMode provides true
@@ -114,10 +127,83 @@ class HubHomeLayoutTest {
             }
         }
         compose.onNodeWithText("Activate").assertIsDisplayed()
-        capture("hub-activation")
+        capture(name)
     }
 
     @Test fun illustratedPicker() = picker(false, false, false)
+    @Test fun tvPlayerControls() = playerControls(false)
+    @Test @Config(qualifiers = "w800dp-h360dp-land-mdpi")
+    fun mobilePlayerControls() = playerControls(true)
+
+    @Test fun loadingHasAnImmediateCancelAction() {
+        var cancelled = false
+        compose.setContent {
+            TitleLoadingOverlay("Dune: Part Two", items.first().backdrop, { cancelled = true })
+        }
+        compose.onNodeWithText("Loading your title…").assertIsDisplayed()
+        compose.onNodeWithText("Dune: Part Two").assertIsDisplayed()
+        capture("hub-loading")
+        compose.onNodeWithContentDescription("Cancel").performTouchInput { click() }
+        compose.runOnIdle { assertEquals(true, cancelled) }
+    }
+
+    private fun playerControls(phone: Boolean) {
+        val play = FocusRequester()
+        val timeline = FocusRequester()
+        val cc = FocusRequester()
+        var toggled = 0
+        var skipped = 0L
+        var caption = false
+        var preview = 0L
+        var committed = 0L
+        val actions = buildList {
+            add(PlaybackAction(Icons.Default.ClosedCaption, "Audio & Subtitles", cc) { caption = true })
+            add(PlaybackAction(Icons.Default.Tune, "Subtitle Settings", FocusRequester()) {})
+            add(PlaybackAction(Icons.Default.Folder, "Sources", FocusRequester()) {})
+            add(PlaybackAction(Icons.Default.AspectRatio, "Aspect: Fit", FocusRequester()) {})
+            if (phone) add(PlaybackAction(Icons.Default.PictureInPicture, "Picture in Picture", FocusRequester()) {})
+        }
+        compose.setContent {
+            val input = androidx.compose.ui.platform.LocalInputModeManager.current
+            if (!phone) androidx.compose.runtime.SideEffect {
+                input.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard)
+            }
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                if (art != null) {
+                    val bitmap = remember { android.graphics.BitmapFactory.decodeFile("$art/a0-3.jpg").asImageBitmap() }
+                    Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+                HubPlaybackControls("Dune: Part Two", "2024  ·  4K", phone, true, 3310000L, 9960000L,
+                    actions, play, timeline, {}, { toggled++ }, { skipped += it },
+                    { preview = it }, { committed = preview }, {}, {}) {
+                    if (!phone) androidx.compose.material3.Text("10:22 PM", color = Color.White)
+                }
+            }
+        }
+        if (!phone) compose.runOnIdle { play.requestFocus() }
+        val pause = compose.onNodeWithContentDescription("Pause")
+        pause.assertIsDisplayed()
+        capture(if (phone) "hub-player-phone" else "hub-player-tv")
+        if (phone) {
+            pause.performTouchInput { click() }
+            compose.onNodeWithContentDescription("Forward 10s").performTouchInput { click() }
+            compose.onNodeWithContentDescription("Playback position").performTouchInput { click(center) }
+            compose.runOnIdle { org.junit.Assert.assertTrue(committed in 4900000L..5050000L) }
+            compose.onNodeWithContentDescription("Audio & Subtitles").performTouchInput { click() }
+        } else {
+            pause.assertIsFocused()
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter); pressKey(Key.DirectionRight) }
+            compose.onNodeWithContentDescription("Forward 10s").assertIsFocused()
+            compose.onRoot().performKeyInput { pressKey(Key.Enter); pressKey(Key.DirectionDown) }
+            compose.onNodeWithContentDescription("Playback position").assertIsFocused()
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionDown); pressKey(Key.Enter) }
+        }
+        compose.runOnIdle {
+            assertEquals(1, toggled)
+            assertEquals(10000L, skipped)
+            assertEquals(true, caption)
+        }
+    }
     @Test fun photoPicker() = picker(false, true, false)
     @Test fun managePicker() = picker(false, true, true)
     @Test @Config(qualifiers = "w390dp-h844dp-port-mdpi")

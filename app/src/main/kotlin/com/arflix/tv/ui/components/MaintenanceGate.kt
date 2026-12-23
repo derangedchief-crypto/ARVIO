@@ -26,7 +26,7 @@ fun MaintenanceGate(state: MaintenanceState, content: @Composable () -> Unit) {
     }
     BackHandler { /* Back cannot expose navigation or resume playback. */ }
     Box(Modifier.fillMaxSize().background(HubSurface).focusable(), contentAlignment = Alignment.Center) {
-        HubWaves()
+        HubBackdrop()
         Column(Modifier.widthIn(max = 620.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)) {

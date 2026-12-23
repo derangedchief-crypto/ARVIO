@@ -395,6 +395,8 @@ class DetailsViewModel @Inject constructor(
         )
     }
 
+    internal fun loadingItem(type: MediaType, id: Int) = mediaRepository.getCachedItem(type, id)
+
     fun loadDetails(mediaType: MediaType, mediaId: Int, initialSeason: Int? = null, initialEpisode: Int? = null) {
         currentMediaType = mediaType
         currentMediaId = mediaId

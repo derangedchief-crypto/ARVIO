@@ -18,12 +18,7 @@ import com.arflix.tv.BuildConfig
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween as animTween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,7 +26,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -79,13 +73,13 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -151,8 +145,6 @@ import com.arflix.tv.ui.components.ToastType
 import com.arflix.tv.ui.components.NextEpisodeOverlay
 import com.arflix.tv.ui.components.StreamSelector
 import com.arflix.tv.ui.components.WaveLoadingDots
-import com.arflix.tv.ui.components.PlaybackQualityBadgeRow
-import com.arflix.tv.ui.components.buildPlaybackBadges
 import androidx.compose.ui.text.style.TextOverflow
 import com.arflix.tv.util.LocalDeviceType
 import com.arflix.tv.util.settingsDataStore
@@ -184,11 +176,8 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
 import com.arflix.tv.R
@@ -264,6 +253,9 @@ fun PlayerScreen(
     onPlayNext: (EpisodeIdentity, String?, String?, String?) -> Unit = { _, _, _, _ -> }
 ) {
     val playerAccent = LocalAccentColorOverride.current ?: com.arflix.tv.ui.components.HubRed
+    val loadingItem = remember(mediaType, mediaId) { viewModel.loadingItem(mediaType, mediaId) }
+    val initialTitle = loadingItem?.title
+    val initialArtwork = loadingItem?.backdrop ?: loadingItem?.image
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -374,10 +366,10 @@ fun PlayerScreen(
     var isBuffering by remember { mutableStateOf(true) }
     var hasPlaybackStarted by remember { mutableStateOf(false) }  // Track if playback has actually started
     var firstVideoFrameRendered by remember { mutableStateOf(false) }
-    var showControls by remember { mutableStateOf(true) }
+    var showControls by remember { mutableStateOf(false) }
+    var lastControlInput by remember { mutableLongStateOf(0L) }
     var currentPosition by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
-    var progress by remember { mutableFloatStateOf(0f) }
     var currentPlaybackState by remember { mutableIntStateOf(Player.STATE_IDLE) }
     var nextEpisodeTransitionInProgress by remember { mutableStateOf(false) }
 
@@ -406,8 +398,6 @@ fun PlayerScreen(
     val trackbarFocusRequester = remember { FocusRequester() }
     val subtitleButtonFocusRequester = remember { FocusRequester() }
     val sourceButtonFocusRequester = remember { FocusRequester() }
-    val rewindButtonFocusRequester = remember { FocusRequester() }
-    val forwardButtonFocusRequester = remember { FocusRequester() }
     val aspectButtonFocusRequester = remember { FocusRequester() }
     val nextEpisodeButtonFocusRequester = remember { FocusRequester() }
     val containerFocusRequester = remember { FocusRequester() }
@@ -416,7 +406,6 @@ fun PlayerScreen(
     val pipButtonFocusRequester = remember { FocusRequester() }
 
     // Focus state - 0=Play, 1=Subtitles
-    var focusedButton by remember { mutableIntStateOf(0) }
     var showSubtitleMenu by remember { mutableStateOf(false) }
     var showSourceMenu by remember { mutableStateOf(false) }
     // Post-episode "Up Next" prompt (issue #86). Shown on STATE_ENDED for TV shows:
@@ -1622,9 +1611,6 @@ fun PlayerScreen(
             currentPosition = pos
             val remoteDuration = castManager.getApproximateDuration()
             if (remoteDuration > 0L) duration = remoteDuration
-            progress = if (duration > 0L) {
-                (currentPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-            } else 0f
             isPlaying = castManager.isRemotePlaying()
             // Update Discord RPC
             val titleVal = latestUiState.title
@@ -1752,6 +1738,7 @@ fun PlayerScreen(
             val prepareStartMs = streamSelectedTime ?: System.currentTimeMillis()
             bufferingStartTime = null
             hasPlaybackStarted = false  // Reset for new stream
+            showControls = isCasting
             startupPhase = "Loading video stream…"
             firstVideoFrameRendered = false
             readyPlayingSinceMs = null
@@ -2170,8 +2157,8 @@ fun PlayerScreen(
     }
 
     // Auto-hide controls and return focus to container
-    LaunchedEffect(showControls, isPlaying, isCasting) {
-        if (showControls && isPlaying && !isCasting && !showSubtitleMenu && !showSourceMenu && !showSubtitleSettings) {
+    LaunchedEffect(showControls, isPlaying, isCasting, showSubtitleMenu, showSourceMenu, showSubtitleSettings, isControlScrubbing, lastControlInput) {
+        if (showControls && isPlaying && !isCasting && !isControlScrubbing && !showSubtitleMenu && !showSourceMenu && !showSubtitleSettings) {
             delay(5000)
             showControls = false
             // Return focus to container so it can receive key events
@@ -2198,7 +2185,7 @@ fun PlayerScreen(
     // so the play button isn't in composition until playback begins.
     LaunchedEffect(showControls, hasPlaybackStarted) {
         if (showControls && hasPlaybackStarted && !showSubtitleMenu && !showSourceMenu && uiState.error == null) {
-            delay(300)
+            androidx.compose.runtime.withFrameNanos { }
             try {
                 playButtonFocusRequester.requestFocus()
             } catch (e: Exception) {if (e is kotlinx.coroutines.CancellationException) throw e
@@ -2264,11 +2251,6 @@ fun PlayerScreen(
             viewModel.onPlaybackPosition(currentPosition)
             val rawDuration = exoPlayer.duration
             duration = if (rawDuration > 0L && rawDuration != C.TIME_UNSET) rawDuration else 0L
-            progress = if (duration > 0L) {
-                (currentPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-            } else {
-                0f
-            }
             isPlaying = exoPlayer.isPlaying
             isBuffering = exoPlayer.playbackState == Player.STATE_BUFFERING
 
@@ -2487,7 +2469,7 @@ fun PlayerScreen(
             // Audio-only streams can still start from READY/isPlaying.
             if (!hasPlaybackStarted &&
                 readyAndPlaying &&
-                (!hasVideoTrack || firstVideoFrameRendered)
+                (firstVideoFrameRendered || (!hasVideoTrack && exoPlayer.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)))
             ) {
                 markPlaybackStarted(
                     if (hasVideoTrack) "ready_playing_after_first_frame" else "ready_playing_audio_only"
@@ -2703,7 +2685,7 @@ fun PlayerScreen(
     BackHandler(
         enabled = !showSubtitleMenu && !showSourceMenu && !showNextEpisodePrompt && !showSubtitleSettings && uiState.error == null
     ) {
-        if (showControls) {
+        if (showControls && hasPlaybackStarted) {
             showControls = false
         } else {
             onBack()
@@ -2712,8 +2694,6 @@ fun PlayerScreen(
 
     val playerDeviceType = LocalDeviceType.current
     val isTouchDevice = playerDeviceType.isTouchDevice()
-    val isTablet = playerDeviceType == com.arflix.tv.util.DeviceType.TABLET
-    val isPhone = playerDeviceType == com.arflix.tv.util.DeviceType.PHONE
     // Read subtitle appearance prefs
     val subtitleSizePref = uiState.subtitleSize
     val subtitleColorPref = uiState.subtitleColor
@@ -2742,6 +2722,12 @@ fun PlayerScreen(
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(containerFocusRequester)
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) lastControlInput = android.os.SystemClock.elapsedRealtime()
+                if (!hasPlaybackStarted && !isCasting && uiState.error == null && !showSourceMenu &&
+                    event.key in listOf(Key.Enter, Key.DirectionCenter, Key.Spacebar, Key.DirectionLeft,
+                        Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)) true else false
+            }
             .focusable()
             .then(
                 if (isTouchDevice) {
@@ -2872,7 +2858,7 @@ fun PlayerScreen(
                     if ((event.key == Key.Back || event.key == Key.Escape) &&
                         !showSubtitleMenu && !showSourceMenu && !showNextEpisodePrompt && !showSubtitleSettings && uiState.error == null
                     ) {
-                        if (showControls) {
+                        if (showControls && hasPlaybackStarted) {
                             showControls = false
                         } else {
                             onBack()
@@ -3258,61 +3244,21 @@ fun PlayerScreen(
             )
         }
 
-        // Loading screen overlay - keep visible until player is fully started.
-        if (uiState.isLoading || uiState.selectedStreamUrl == null || !hasPlaybackStarted) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                if (uiState.backdropUrl != null) {
-                    AsyncImage(
-                        model = uiState.backdropUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.7f))
-                    )
-                }
-
-                PulsingLogo(
-                    logoUrl = uiState.logoUrl,
-                    title = uiState.title,
-                    progress = if (uiState.showLoadingStats) uiState.streamProgress else null,
-                    // streamLoadPhase covers source discovery; startupPhase takes over from
-                    // stream selection ("Loading subtitles…"/"Loading video stream…") until the
-                    // first frame renders; switchNotice overlays both for 2.5s on failover.
-                    // Unlike the percentage ring, the phase text is not gated on
-                    // showLoadingStats — status feedback should always be visible.
-                    phaseLabel = switchNotice
-                        ?: (startupPhase.takeIf { uiState.selectedStreamUrl != null })
-                            ?.let { phase ->
-                                // Name the addons still being queried so a chronically slow one
-                                // identifies itself to the user ("Loading subtitles… (bla)").
-                                val pending = uiState.pendingSubtitleAddons
-                                if (phase.startsWith("Loading subtitles") && pending.isNotEmpty()) {
-                                    val shown = pending.take(2).joinToString(", ")
-                                    val more = pending.size - 2
-                                    "Loading subtitles… ($shown${if (more > 0) " +$more" else ""})"
-                                } else phase
-                            }
-                        ?: uiState.streamLoadPhase
-                )
-            }
-        }
-
-        // Buffering indicator - only show after playback has started (mid-stream buffering)
-        // Initial buffering is handled by the main loading screen above
-        if (isBuffering && hasPlaybackStarted && uiState.selectedStreamUrl != null) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                PulsingLogo(logoUrl = uiState.logoUrl, title = uiState.title)
-            }
+        // Keep the video surface mounted behind the same overlay used during discovery.
+        if (!hasPlaybackStarted && uiState.error == null && !isInPipMode && !showSourceMenu && !isCasting) {
+            TitleLoadingOverlay(
+                title = uiState.title.ifBlank { initialTitle.orEmpty() },
+                artwork = uiState.backdropUrl ?: initialArtwork,
+                onCancel = onBack,
+                detail = switchNotice ?: if (uiState.showLoadingStats) {
+                    if (uiState.selectedStreamUrl != null) startupPhase else uiState.streamLoadPhase
+                } else null,
+                progress = uiState.streamProgress.takeIf { uiState.showLoadingStats && uiState.selectedStreamUrl == null }
+            )
+        } else if (isBuffering && hasPlaybackStarted && uiState.error == null && !isCasting && !isInPipMode && !showControls) {
+            androidx.compose.material3.CircularProgressIndicator(
+                Modifier.align(Alignment.Center).size(44.dp), color = playerAccent, strokeWidth = 4.dp
+            )
         }
 
         // Skip intro/recap overlay — only after playback has started to avoid showing
@@ -3442,456 +3388,158 @@ fun PlayerScreen(
             }
         }
 
-        // Netflix-style Controls Overlay
         AnimatedVisibility(
-            visible = hasPlaybackStarted && showControls && !showSubtitleMenu && !showSourceMenu && !isInPipMode,
-            enter = fadeIn(androidx.compose.animation.core.tween(150)),
-            exit = fadeOut(androidx.compose.animation.core.tween(200))
+            visible = (hasPlaybackStarted || isCasting) && showControls && !showSubtitleMenu &&
+                !showSourceMenu && !isInPipMode && uiState.error == null,
+            enter = fadeIn(androidx.compose.animation.core.tween(140)),
+            exit = fadeOut(androidx.compose.animation.core.tween(180))
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                // Top info
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .padding(
-                            start = if (isTouchDevice) 20.dp else 28.dp,
-                            top = if (isTouchDevice) 18.dp else 30.dp,
-                            end = if (isTouchDevice) 24.dp else 48.dp
-                        )
-                        .zIndex(4f),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
-                ) {
-                    val isPaused = hasPlaybackStarted && !isPlaying && !isBuffering
-
-                    PlayerMetadataChrome(
-                        uiState = uiState,
-                        mediaType = mediaType,
-                        seasonNumber = seasonNumber,
-                        episodeNumber = episodeNumber,
-                        isPaused = isPaused,
-                        accentColor = playerAccent,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-
-                    if (!isTouchDevice && com.arflix.tv.branding.AppBrand.id.isBlank()) {
-                        androidx.compose.foundation.Image(
-                            androidx.compose.ui.res.painterResource(com.arflix.tv.R.drawable.hub_round),
-                            null, Modifier.size(42.dp)
-                        )
+            val tools = mutableListOf(
+                PlaybackAction(Icons.Default.ClosedCaption, stringResource(R.string.hub_audio_subtitles), subtitleButtonFocusRequester) {
+                    subtitleMenuIndex = 0
+                    subtitlePanelFocus = 0
+                    val selected = latestUiState.selectedSubtitle
+                    if (selected == null) {
+                        subtitleLangIndex = 0
+                        subtitleTrackIndex = 0
+                    } else if (latestUiState.isAiAvailable && latestUiState.aiTargetLanguageName.isNotBlank() &&
+                        (latestUiState.isAiTranslating || latestUiState.selectedSubtitle?.let { sub ->
+                            subtitleGroups.none { (_, items) -> items.any { (_, s) -> s.id == sub.id } }
+                        } == true)) {
+                        val aiLangName = latestUiState.aiTargetLanguageName
+                        val idx = subtitleGroups.indexOfFirst { (name, _) -> name.equals(aiLangName, ignoreCase = true) }
+                        subtitleLangIndex = if (idx >= 0) idx + 1 else 0
+                        subtitleTrackIndex = 0
+                    } else {
+                        val langName = getFullLanguageName(selected.lang)
+                        val idx = subtitleGroups.indexOfFirst { (name, _) -> name.equals(langName, ignoreCase = true) }
+                        subtitleLangIndex = if (idx >= 0) idx + 1 else 0
+                        subtitleTrackIndex = subtitleGroups.getOrNull(subtitleLangIndex - 1)?.second
+                            ?.indexOfFirst { (_, sub) -> isSameSubtitleTrack(selected, sub.id) }?.coerceAtLeast(0) ?: 0
                     }
-                    // Right side - Cast button (mobile) + Ends At + Clock
+                    showSubtitleMenu = true
+                    // Move focus to container so all D-pad keys go to the menu handler
+                    coroutineScope.launch {
+                        delay(50)
+                        try { containerFocusRequester.requestFocus() } catch (_: Exception) {}
+                    }
+                },
+                PlaybackAction(Icons.Default.Tune, stringResource(R.string.subtitle_settings_title), subtitleSettingsBtnFocusRequester) {
+                    showSubtitleSettings = true
+                    subtitleSettingsRow = 0
+                    containerFocusRequester.requestFocus()
+                },
+                PlaybackAction(Icons.Default.Folder, stringResource(R.string.sources), sourceButtonFocusRequester) {
+                    showSourceMenu = true
+                },
+                PlaybackAction(Icons.Default.AspectRatio, stringResource(R.string.player_cd_aspect, aspectModeLabel),
+                    aspectButtonFocusRequester, cycleAspectRatio)
+            )
+            nextEpisodeIdentity?.takeIf { mediaType == MediaType.TV }?.let { next ->
+                tools.add(PlaybackAction(Icons.Default.SkipNext, stringResource(R.string.next_episode), nextEpisodeButtonFocusRequester) {
+                    val selected = uiState.selectedStream
+                    playNextEpisode(next, selected?.addonId?.takeIf { it.isNotBlank() },
+                        selected?.source?.takeIf { it.isNotBlank() }, selected?.behaviorHints?.bingeGroup?.takeIf { it.isNotBlank() })
+                })
+            }
+            if (isTouchDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                tools.add(PlaybackAction(Icons.Default.PictureInPicture, stringResource(R.string.player_cd_pip),
+                    pipButtonFocusRequester) { enterPipMode() })
+            }
+            val meta = listOfNotNull(
+                buildPlaybackBaseMetaLine(uiState, mediaType, seasonNumber, episodeNumber).takeIf { it.isNotBlank() },
+                uiState.episodeTitle?.takeIf { mediaType == MediaType.TV && it.isNotBlank() },
+                uiState.selectedStream?.quality?.takeIf { !isTouchDevice && it.isNotBlank() && it != "Unknown" }
+            ).joinToString("  ·  ")
+            HubPlaybackControls(
+                title = uiState.title.ifBlank { initialTitle.orEmpty() }, subtitle = meta,
+                touch = isTouchDevice, playing = isPlaying,
+                position = if (isControlScrubbing) scrubPreviewPosition else currentPosition,
+                duration = duration, tools = tools, playFocus = playButtonFocusRequester,
+                timelineFocus = trackbarFocusRequester, onBack = onBack,
+                toggle = {
+                    if (isCasting) {
+                        if (castManager.isRemotePlaying()) castManager.pause() else castManager.play()
+                    } else if (!playerReleased) {
+                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                    }
+                },
+                skip = queueControlsSeek,
+                preview = { position ->
+                    controlsSeekJob?.cancel()
+                    scrubPreviewPosition = position
+                    isControlScrubbing = true
+                },
+                commit = { if (isControlScrubbing) commitControlsSeekNow() },
+                cancelPreview = { isControlScrubbing = false },
+                onUp = {
+                    if (uiState.activeSkipInterval != null && !uiState.skipIntervalDismissed) {
+                        skipIntroFocusRequester.requestFocus()
+                    }
+                }
+            ) {
+                if (!isTouchDevice) {
+                    val now by produceState(System.currentTimeMillis()) {
+                        while (true) {
+                            delay(30_000)
+                            value = System.currentTimeMillis()
+                        }
+                    }
+                    val endMinute = (now + (duration - currentPosition).coerceAtLeast(0L)) / 60000L
                     Column(horizontalAlignment = Alignment.End) {
-                        val currentTime = remember { mutableStateOf("") }
-                        val endsAtTime = remember { mutableStateOf("") }
-                        LaunchedEffect(duration, currentPosition, clockFormat) {
-                            while (true) {
-                                val now = System.currentTimeMillis()
-                                currentTime.value = formatPlayerClockTime(now, clockFormat)
-                                if (duration > 0 && currentPosition >= 0) {
-                                    val remainingMs = (duration - currentPosition).coerceAtLeast(0L)
-                                    endsAtTime.value = formatPlayerClockTime(now + remainingMs, clockFormat)
-                                } else { endsAtTime.value = "" }
-                                kotlinx.coroutines.delay(1000)
-                            }
+                        Text(remember(now, clockFormat) { formatPlayerClockTime(now, clockFormat) },
+                            color = Color.White, fontSize = 19.sp)
+                        if (duration > 0) {
+                            val end = remember(endMinute, clockFormat) { formatPlayerClockTime(endMinute * 60000L, clockFormat) }
+                            Text("${stringResource(R.string.ends_at)} $end", color = Color.White.copy(.76f), fontSize = 13.sp)
                         }
-
-                        // Cast button — mobile/tablet only; hidden when stream requires custom headers
-                        if (isTouchDevice && castAvailable && !streamNeedsHeaders) {
-                            val castDeviceName = (castState as? CastManager.CastState.Casting)?.deviceName
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(bottom = if (endsAtTime.value.isNotBlank() || !isTouchDevice) 4.dp else 0.dp)
-                            ) {
-                                if (castDeviceName != null) {
-                                    androidx.tv.material3.Text(
-                                        text = castDeviceName,
-                                        style = ArflixTypography.caption.copy(fontSize = 11.sp),
-                                        color = Color.White.copy(alpha = 0.85f),
-                                        maxLines = 1
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isCasting) Color.White.copy(alpha = 0.2f)
-                                            else Color.Transparent
-                                        )
-                                        .clickable {
-                                            if (isCasting) {
-                                                castManager.disconnect()
-                                            } else {
-                                                val dialog = MediaRouteChooserDialog(context)
-                                                dialog.routeSelector = castManager.getRouteSelector()
-                                                dialog.show()
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (isCasting) Icons.Default.CastConnected else Icons.Default.Cast,
-                                        contentDescription = if (isCasting) stringResource(R.string.player_cd_stop_casting) else stringResource(R.string.player_cd_cast_to_tv),
-                                        tint = if (isCasting) playerAccent else Color.White.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        if (!isTouchDevice) {
-                            Text(
-                                currentTime.value,
-                                style = ArflixTypography.sectionTitle.copy(
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                color = TextPrimary.copy(alpha = 0.92f),
+                    }
+                }
+                // Cast button — mobile/tablet only; hidden when stream requires custom headers
+                if (isTouchDevice && castAvailable && !streamNeedsHeaders) {
+                    val castDeviceName = (castState as? CastManager.CastState.Casting)?.deviceName
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.widthIn(max = 150.dp)
+                    ) {
+                        if (castDeviceName != null && LocalConfiguration.current.screenWidthDp > 600) {
+                            androidx.tv.material3.Text(
+                                text = castDeviceName,
+                                style = ArflixTypography.caption.copy(fontSize = 11.sp),
+                                color = Color.White.copy(alpha = 0.85f),
                                 maxLines = 1
                             )
                         }
-                        if (endsAtTime.value.isNotBlank()) {
-                            Text(
-                                "${stringResource(R.string.ends_at)} ${endsAtTime.value}",
-                                style = ArflixTypography.caption.copy(fontSize = 12.sp),
-                                color = TextPrimary.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                modifier = Modifier.padding(top = 2.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Bottom controls - positioned at very bottom.
-                // Gradient made stronger on touch devices so the icon row stays readable
-                // against bright content. Issue #97.
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = if (isTouchDevice) arrayOf(
-                                    0.0f to Color.Transparent,
-                                    0.2f to Color.Black.copy(alpha = 0.5f),
-                                    1.0f to Color.Black.copy(alpha = 0.85f)
-                                ) else arrayOf(
-                                    0.0f to Color.Transparent,
-                                    0.3f to Color.Black.copy(alpha = 0.2f),
-                                    1.0f to Color.Black.copy(alpha = 0.7f)
-                                )
-                            )
-                        )
-                        .padding(horizontal = if (isTouchDevice) 24.dp else 48.dp)
-                        .padding(top = if (isTouchDevice) 16.dp else 24.dp, bottom = if (isTouchDevice) 32.dp else 24.dp)
-                ) {
-                    // Icon buttons row. On tablet we center the row and use slightly
-                    // larger buttons than TV to match the shorter viewing distance and
-                    // the Material minimum touch-target of 48dp. Phone keeps the compact
-                    // left-aligned layout to fit vertical orientation. Issue #97.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (isTablet) Arrangement.Center else Arrangement.Start,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Three-way sizing: phone (compact) < TV (medium) < tablet (largest).
-                        // The old logic made touch devices SMALLER than TV which was
-                        // backwards for tablet finger targets.
-                        val smallBtn = when {
-                            isTablet -> 36.dp
-                            isPhone -> 24.dp
-                            else -> 28.dp
-                        }
-                        val smallIcon = when {
-                            isTablet -> 22.dp
-                            isPhone -> 17.dp
-                            else -> 19.dp
-                        }
-                        val midBtn = when {
-                            isTablet -> 40.dp
-                            isPhone -> 28.dp
-                            else -> 30.dp
-                        }
-                        val midIcon = when {
-                            isTablet -> 24.dp
-                            isPhone -> 20.dp
-                            else -> 22.dp
-                        }
-                        val bigBtn = when {
-                            isTablet -> 48.dp
-                            isPhone -> 34.dp
-                            else -> 38.dp
-                        }
-                        val bigIcon = when {
-                            isTablet -> 30.dp
-                            isPhone -> 26.dp
-                            else -> 28.dp
-                        }
-                        val gap = when {
-                            isTablet -> 16.dp
-                            isPhone -> 10.dp
-                            else -> 14.dp
-                        }
-                        val wideGap = when {
-                            isTablet -> 20.dp
-                            isPhone -> 14.dp
-                            else -> 18.dp
-                        }
-
-                        // Subtitles
-                        PlayerIconButton(icon = Icons.Default.ClosedCaption, contentDescription = "${stringResource(R.string.subtitles)} / ${stringResource(R.string.audio)}",
-                            focusRequester = subtitleButtonFocusRequester, size = smallBtn, iconSize = smallIcon,
-                            onFocusChanged = { if (it) focusedButton = 1 },
-                            onClick = {
-                                subtitleMenuIndex = 0
-                                subtitlePanelFocus = 0
-                                val selected = latestUiState.selectedSubtitle
-                                if (selected == null) {
-                                    subtitleLangIndex = 0
-                                    subtitleTrackIndex = 0
-                                } else if (latestUiState.isAiAvailable && latestUiState.aiTargetLanguageName.isNotBlank() &&
-                                    (latestUiState.isAiTranslating || latestUiState.selectedSubtitle?.let { sub ->
-                                        subtitleGroups.none { (_, items) -> items.any { (_, s) -> s.id == sub.id } }
-                                    } == true)) {
-                                    val aiLangName = latestUiState.aiTargetLanguageName
-                                    val idx = subtitleGroups.indexOfFirst { (name, _) -> name.equals(aiLangName, ignoreCase = true) }
-                                    subtitleLangIndex = if (idx >= 0) idx + 1 else 0
-                                    subtitleTrackIndex = 0
-                                } else {
-                                    val langName = getFullLanguageName(selected.lang)
-                                    val idx = subtitleGroups.indexOfFirst { (name, _) -> name.equals(langName, ignoreCase = true) }
-                                    subtitleLangIndex = if (idx >= 0) idx + 1 else 0
-                                    subtitleTrackIndex = subtitleGroups.getOrNull(subtitleLangIndex - 1)?.second
-                                        ?.indexOfFirst { (_, sub) -> isSameSubtitleTrack(selected, sub.id) }?.coerceAtLeast(0) ?: 0
-                                }
-                                showSubtitleMenu = true
-                                // Move focus to container so all D-pad keys go to the menu handler
-                                coroutineScope.launch {
-                                    delay(50)
-                                    try { containerFocusRequester.requestFocus() } catch (_: Exception) {}
-                                }
-                            },
-                            onLeftKey = { if (mediaType == MediaType.TV) nextEpisodeButtonFocusRequester.requestFocus() else aspectButtonFocusRequester.requestFocus() },
-                            onRightKey = { subtitleSettingsBtnFocusRequester.requestFocus() },
-                            onDownKey = { trackbarFocusRequester.requestFocus() })
-
-                        Spacer(modifier = Modifier.width(gap))
-
-                        // Subtitle settings (delay, size, vertical position)
-                        PlayerIconButton(icon = Icons.Default.Tune, contentDescription = stringResource(R.string.subtitle_settings_title),
-                            focusRequester = subtitleSettingsBtnFocusRequester, size = smallBtn, iconSize = smallIcon,
-                            onFocusChanged = {},
-                            onClick = {
-                                showSubtitleSettings = !showSubtitleSettings
-                                if (showSubtitleSettings) {
-                                    subtitleSettingsRow = 0
-                                    coroutineScope.launch {
-                                        delay(50)
-                                        runCatching { containerFocusRequester.requestFocus() }
-                                    }
-                                }
-                            },
-                            onLeftKey = { subtitleButtonFocusRequester.requestFocus() },
-                            onRightKey = { sourceButtonFocusRequester.requestFocus() },
-                            onDownKey = { trackbarFocusRequester.requestFocus() })
-
-                        Spacer(modifier = Modifier.width(gap))
-
-                        // Sources
-                        PlayerIconButton(icon = Icons.Default.Folder, contentDescription = stringResource(R.string.sources),
-                            focusRequester = sourceButtonFocusRequester, size = smallBtn, iconSize = smallIcon,
-                            onFocusChanged = {},
-                            onClick = { showSourceMenu = true; showControls = true },
-                            onLeftKey = { subtitleSettingsBtnFocusRequester.requestFocus() },
-                            onRightKey = { if (isTouchDevice) playButtonFocusRequester.requestFocus() else rewindButtonFocusRequester.requestFocus() },
-                            onDownKey = { trackbarFocusRequester.requestFocus() })
-
-                        if (!isTouchDevice) {
-                            Spacer(modifier = Modifier.width(wideGap))
-
-                            // Rewind 10s
-                            PlayerIconButton(icon = Icons.Default.Replay10, contentDescription = stringResource(R.string.player_cd_rewind),
-                                focusRequester = rewindButtonFocusRequester, size = midBtn, iconSize = midIcon,
-                                onFocusChanged = {},
-                                onClick = { queueControlsSeek(-10_000L) },
-                                onLeftKey = { sourceButtonFocusRequester.requestFocus() },
-                                onRightKey = { playButtonFocusRequester.requestFocus() },
-                                onDownKey = { trackbarFocusRequester.requestFocus() })
-
-                            Spacer(modifier = Modifier.width(gap))
-                        } else {
-                            Spacer(modifier = Modifier.width(wideGap))
-                        }
-
-                        // Play/Pause - center, largest
-                        PlayerIconButton(icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) stringResource(R.string.player_cd_pause) else stringResource(R.string.play),
-                            primary = true, focusRequester = playButtonFocusRequester, size = bigBtn, iconSize = bigIcon,
-                            onFocusChanged = { if (it) focusedButton = 0 },
-                            onClick = {
-                                if (isCasting) {
-                                    if (castManager.isRemotePlaying()) castManager.pause()
-                                    else castManager.play()
-                                } else {
-                                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                                }
-                            },
-                            onLeftKey = { if (isTouchDevice) sourceButtonFocusRequester.requestFocus() else rewindButtonFocusRequester.requestFocus() },
-                            onRightKey = { if (isTouchDevice) aspectButtonFocusRequester.requestFocus() else forwardButtonFocusRequester.requestFocus() },
-                            onDownKey = { trackbarFocusRequester.requestFocus() },
-                            onUpKey = { val sv = uiState.activeSkipInterval != null && !uiState.skipIntervalDismissed; if (sv) skipIntroFocusRequester.requestFocus() })
-
-                        if (!isTouchDevice) {
-                            Spacer(modifier = Modifier.width(gap))
-
-                            // Forward 10s - own focus requester
-                            PlayerIconButton(icon = Icons.Default.Forward10, contentDescription = stringResource(R.string.player_cd_forward),
-                                focusRequester = forwardButtonFocusRequester, size = midBtn, iconSize = midIcon,
-                                onFocusChanged = {},
-                                onClick = { queueControlsSeek(10_000L) },
-                                onLeftKey = { playButtonFocusRequester.requestFocus() },
-                                onRightKey = { aspectButtonFocusRequester.requestFocus() },
-                                onDownKey = { trackbarFocusRequester.requestFocus() })
-
-                            Spacer(modifier = Modifier.width(wideGap))
-                        } else {
-                            Spacer(modifier = Modifier.width(wideGap))
-                        }
-
-                        // Aspect Ratio
-                        PlayerIconButton(icon = Icons.Default.AspectRatio, contentDescription = stringResource(R.string.player_cd_aspect, aspectModeLabel),
-                            focusRequester = aspectButtonFocusRequester, size = smallBtn, iconSize = smallIcon,
-                            onFocusChanged = {},
-                            onClick = cycleAspectRatio,
-                            onLeftKey = { if (isTouchDevice) playButtonFocusRequester.requestFocus() else forwardButtonFocusRequester.requestFocus() },
-                            onRightKey = {
-                                when {
-                                    mediaType == MediaType.TV -> nextEpisodeButtonFocusRequester.requestFocus()
-                                    isTouchDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> pipButtonFocusRequester.requestFocus()
-                                    else -> subtitleButtonFocusRequester.requestFocus()
-                                }
-                            },
-                            onDownKey = { trackbarFocusRequester.requestFocus() })
-
-                        if (mediaType == MediaType.TV) {
-                            Spacer(modifier = Modifier.width(gap))
-                            PlayerIconButton(icon = Icons.Default.SkipNext, contentDescription = stringResource(R.string.next_episode),
-                                focusRequester = nextEpisodeButtonFocusRequester, size = smallBtn, iconSize = smallIcon,
-                                onFocusChanged = {},
-                                onClick = {
-                                    val next = nextEpisodeIdentity ?: return@PlayerIconButton
-                                    val selected = uiState.selectedStream
-                                    playNextEpisode(
-                                        next,
-                                        selected?.addonId?.takeIf { it.isNotBlank() },
-                                        selected?.source?.takeIf { it.isNotBlank() },
-                                        selected?.behaviorHints?.bingeGroup?.takeIf { it.isNotBlank() }
-                                    )
-                                },
-                                onLeftKey = { aspectButtonFocusRequester.requestFocus() },
-                                onRightKey = { subtitleButtonFocusRequester.requestFocus() },
-                                onDownKey = { trackbarFocusRequester.requestFocus() })
-                        }
-
-                        // PiP button — touch devices only, just right of other buttons, Android 8+
-                        if (isTouchDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            Spacer(modifier = Modifier.width(gap))
-                            PlayerIconButton(
-                                icon = Icons.Default.PictureInPicture,
-                                contentDescription = stringResource(R.string.player_cd_pip),
-                                focusRequester = pipButtonFocusRequester,
-                                size = smallBtn, iconSize = smallIcon,
-                                onFocusChanged = {},
-                                onClick = { enterPipMode() },
-                                onLeftKey = { if (mediaType == MediaType.TV) nextEpisodeButtonFocusRequester.requestFocus() else aspectButtonFocusRequester.requestFocus() },
-                                onRightKey = { subtitleButtonFocusRequester.requestFocus() },
-                                onDownKey = { trackbarFocusRequester.requestFocus() }
-                            )
-                        }
-                    }
-
-
-                    Spacer(modifier = Modifier.height(if (isTouchDevice) 4.dp else 6.dp))
-
-                    // Trackbar at the very bottom with time labels
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = formatTime(if (isControlScrubbing) scrubPreviewPosition else currentPosition),
-                            style = ArflixTypography.label.copy(fontSize = if (isTouchDevice) 12.sp else 13.sp),
-                            color = Color.White.copy(alpha = 0.9f),
-                            maxLines = 1,
-                            modifier = Modifier.width(if (isTouchDevice) 48.dp else 55.dp)
-                        )
-
-                        // Trackbar
-                        var trackbarFocused by remember { mutableStateOf(false) }
-                        val trackbarHeight by animateFloatAsState(if (trackbarFocused) 8f else if (isTouchDevice) 6f else 4f, label = "trackbarHeight")
-                        var trackbarWidthPx by remember { mutableIntStateOf(0) }
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(if (isTouchDevice) 28.dp else 20.dp)
-                                .onSizeChanged { trackbarWidthPx = it.width }
-                                .focusRequester(trackbarFocusRequester)
-                                .onFocusChanged { state ->
-                                    trackbarFocused = state.isFocused
-                                    if (!state.isFocused && isControlScrubbing) commitControlsSeekNow()
-                                }
-                                .focusable()
-                                .pointerInput(duration, isCasting) {
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { offset -> if (duration > 0L && trackbarWidthPx > 0) { scrubPreviewPosition = ((offset.x / trackbarWidthPx).coerceIn(0f, 1f) * duration).toLong(); isControlScrubbing = true } },
-                                        onDragEnd = { if (isControlScrubbing) { if (isCasting) castManager.seekTo(scrubPreviewPosition) else if (!playerReleased) exoPlayer.seekTo(scrubPreviewPosition); isControlScrubbing = false } },
-                                        onDragCancel = { if (isControlScrubbing) { if (isCasting) castManager.seekTo(scrubPreviewPosition) else if (!playerReleased) exoPlayer.seekTo(scrubPreviewPosition); isControlScrubbing = false } },
-                                        onHorizontalDrag = { _, dragAmount -> if (duration > 0L && trackbarWidthPx > 0) { val delta = (dragAmount / trackbarWidthPx * duration).toLong(); scrubPreviewPosition = (scrubPreviewPosition + delta).coerceIn(0L, duration); isControlScrubbing = true } }
-                                    )
-                                }
-                                .pointerInput(duration, isCasting) {
-                                    detectTapGestures { offset -> if (duration > 0L && trackbarWidthPx > 0) { val pos = ((offset.x / trackbarWidthPx).coerceIn(0f, 1f) * duration).toLong(); if (isCasting) castManager.seekTo(pos) else if (!playerReleased) exoPlayer.seekTo(pos) } }
-                                }
-                                .onKeyEvent { event ->
-                                    if (event.type == KeyEventType.KeyDown && trackbarFocused) {
-                                        when (event.key) {
-                                            Key.DirectionLeft -> { queueControlsSeek(-10_000L); true }
-                                            Key.DirectionRight -> { queueControlsSeek(10_000L); true }
-                                            Key.Enter, Key.DirectionCenter -> { commitControlsSeekNow(); true }
-                                            Key.DirectionUp -> { playButtonFocusRequester.requestFocus(); true }
-                                            Key.DirectionDown -> true
-                                            else -> false
-                                        }
-                                    } else false
-                                }
-                                .background(Color.Transparent),
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isCasting) Color.White.copy(alpha = 0.2f)
+                                    else Color.Transparent
+                                )
+                                .clickable {
+                                    if (isCasting) {
+                                        castManager.disconnect()
+                                    } else {
+                                        val dialog = MediaRouteChooserDialog(context)
+                                        dialog.routeSelector = castManager.getRouteSelector()
+                                        dialog.show()
+                                    }
+                                },
                             contentAlignment = Alignment.Center
                         ) {
-                            // Visible thin bar centered in the larger touch target
-                            val barHeight = if (trackbarFocused) 8.dp else if (isTouchDevice) 6.dp else 4.dp
-                            Box(modifier = Modifier.fillMaxWidth().height(barHeight).background(Color.White.copy(alpha = if (trackbarFocused) 0.25f else 0.15f), RoundedCornerShape(3.dp)))
-                            val frac = if (duration > 0) ((if (isControlScrubbing) scrubPreviewPosition else currentPosition).toFloat() / duration.toFloat()).coerceIn(0f, 1f) else progress
-                            Box(modifier = Modifier.fillMaxWidth().height(barHeight).align(Alignment.Center), contentAlignment = Alignment.CenterStart) {
-                            Box(modifier = Modifier.fillMaxWidth(frac).fillMaxHeight().background(
-                                if (trackbarFocused) playerAccent else playerAccent.copy(alpha = 0.8f), RoundedCornerShape(3.dp)
-                            ))
-                            }
+                            Icon(
+                                imageVector = if (isCasting) Icons.Default.CastConnected else Icons.Default.Cast,
+                                contentDescription = if (isCasting) stringResource(R.string.player_cd_stop_casting) else stringResource(R.string.player_cd_cast_to_tv),
+                                tint = if (isCasting) playerAccent else Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Text(
-                            text = formatTime(duration),
-                            style = ArflixTypography.label.copy(fontSize = if (isTouchDevice) 12.sp else 13.sp),
-                            color = Color.White.copy(alpha = 0.5f),
-                            maxLines = 1,
-                            modifier = Modifier.width(if (isTouchDevice) 48.dp else 55.dp)
-                        )
                     }
                 }
+
             }
         }
 
@@ -4287,182 +3935,6 @@ fun PlayerScreen(
             }
         }
     }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun PlayerIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    focusRequester: FocusRequester,
-    size: Dp = 32.dp,
-    iconSize: Dp = 22.dp,
-    primary: Boolean = false,
-    onFocusChanged: (Boolean) -> Unit,
-    onClick: () -> Unit,
-    onLeftKey: () -> Unit = {},
-    onRightKey: () -> Unit = {},
-    onUpKey: () -> Unit = {},
-    onDownKey: () -> Unit = {}
-) {
-    val btnAccent = LocalAccentColorOverride.current ?: com.arflix.tv.ui.components.HubRed
-    var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.15f else 1f, label = "iconScale")
-
-    Box(
-        modifier = Modifier
-            .size(size)
-            .focusRequester(focusRequester)
-            .onFocusChanged { state -> focused = state.isFocused; onFocusChanged(state.isFocused) }
-            .focusable()
-            .onKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown) {
-                    when (event.key) {
-                        Key.Enter, Key.DirectionCenter -> { onClick(); true }
-                        Key.DirectionLeft -> { onLeftKey(); true }
-                        Key.DirectionRight -> { onRightKey(); true }
-                        Key.DirectionUp -> { onUpKey(); true }
-                        Key.DirectionDown -> { onDownKey(); true }
-                        else -> false
-                    }
-                } else false
-            }
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClick() }
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(
-                color = when {
-                    focused -> Color.White
-                    primary -> btnAccent
-                    else -> Color.Black.copy(alpha = .38f)
-                },
-                shape = CircleShape
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (focused || (primary && btnAccent.red + btnAccent.green + btnAccent.blue > 2f))
-                Color.Black else Color.White,
-            modifier = Modifier.size(iconSize)
-        )
-    }
-}
-
-@Composable
-private fun PulsingLogo(
-    logoUrl: String?,
-    title: String,
-    modifier: Modifier = Modifier,
-    progress: Float? = null,
-    phaseLabel: String? = null
-) {
-    val infiniteTransition = rememberInfiniteTransition(label = "heartbeat")
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 1500
-                // Two quick beats followed by a short rest (heartbeat).
-                1.0f at 0
-                1.08f at 160 using FastOutSlowInEasing
-                1.02f at 280 using FastOutSlowInEasing
-                1.12f at 420 using FastOutSlowInEasing
-                1.0f at 620 using FastOutSlowInEasing
-                1.0f at 1500
-            },
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "heartbeatScale"
-    )
-
-    // Smoothly interpolate discrete progress jumps from the ViewModel so the
-    // ring doesn't snap between values. Null = indeterminate (no ring shown).
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress?.coerceIn(0f, 1f) ?: 0f,
-        animationSpec = animTween(durationMillis = 400, easing = FastOutSlowInEasing),
-        label = "progressFraction"
-    )
-
-    Column(
-        modifier = modifier.padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier.size(196.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (progress != null) {
-                // Track + arc progress ring — renders even at 0% so users see
-                // the loader frame immediately rather than a bare logo.
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val strokeWidthPx = 4.dp.toPx()
-                    val diameter = size.minDimension - strokeWidthPx
-                    val topLeft = Offset(
-                        (size.width - diameter) / 2f,
-                        (size.height - diameter) / 2f
-                    )
-                    val arcSize = Size(diameter, diameter)
-                    // Track
-                    drawArc(
-                        color = Color.White.copy(alpha = 0.15f),
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
-                    )
-                    // Filled arc
-                    drawArc(
-                        color = com.arflix.tv.ui.components.HubRed,
-                        startAngle = -90f,
-                        sweepAngle = 360f * animatedProgress,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale },
-                contentAlignment = Alignment.Center
-            ) {
-                if (!logoUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = logoUrl, contentDescription = title, contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth(0.76f).height(152.dp)
-                    )
-                } else if (com.arflix.tv.branding.AppBrand.id.isBlank()) {
-                    androidx.compose.foundation.Image(
-                        androidx.compose.ui.res.painterResource(com.arflix.tv.R.drawable.hub_round),
-                        title, Modifier.size(86.dp)
-                    )
-                } else com.arflix.tv.ui.components.HubLogo(Modifier.size(110.dp))
-            }
-        }
-
-        if (progress != null) {
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "${(animatedProgress * 100f).toInt()}%",
-                style = ArflixTypography.sectionTitle.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
-                color = Color.White
-            )
-        }
-        // Independent of the progress ring: post-selection phases ("Loading video stream…",
-        // "Loading subtitles…") have no meaningful percentage but still need to show.
-        if (!phaseLabel.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(if (progress != null) 6.dp else 16.dp))
-            Text(
-                text = phaseLabel,
-                style = ArflixTypography.caption,
-                color = TextSecondary
-            )
-        }
     }
 }
 
@@ -5590,7 +5062,7 @@ private fun SubtitleMenuItem(
     )
 }
 
-private fun formatTime(ms: Long): String {
+internal fun formatTime(ms: Long): String {
     if (ms <= 0) return "00:00"
     val hours = TimeUnit.MILLISECONDS.toHours(ms)
     val minutes = TimeUnit.MILLISECONDS.toMinutes(ms) % 60
@@ -6110,155 +5582,6 @@ private class PlaybackCookieJar : CookieJar {
     }
 }
 
-@Composable
-private fun PlayerMetadataChrome(
-    uiState: PlayerUiState,
-    mediaType: MediaType,
-    seasonNumber: Int?,
-    episodeNumber: Int?,
-    isPaused: Boolean,
-    accentColor: Color,
-    modifier: Modifier = Modifier
-) {
-    val displayTitle = when {
-        mediaType == MediaType.TV && !uiState.episodeTitle.isNullOrBlank() -> uiState.episodeTitle
-        else -> uiState.title
-    }
-    val metaLine = buildPlaybackBaseMetaLine(uiState, mediaType, seasonNumber, episodeNumber)
-    val selectedStream = uiState.selectedStream
-    val streamSizeLabel = selectedStream?.let { formatStreamSizeInGb(it) }
-    val hasQualityBadges = selectedStream?.let { buildPlaybackBadges(it).isNotEmpty() } == true
-    val overview = uiState.overview?.trim().orEmpty()
-    val logoHeight = 44.dp
-    val logoWidth = 230.dp
-    val chromeHeight = when {
-        isPaused && overview.isNotBlank() -> 138.dp
-        isPaused -> 104.dp
-        else -> 86.dp
-    }
-
-    Row(
-        modifier = modifier.widthIn(max = if (isPaused) 620.dp else 520.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Box(
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .width(2.dp)
-                .height(chromeHeight)
-                .background(accentColor.copy(alpha = if (isPaused) 0.78f else 0.46f))
-        )
-        Spacer(modifier = Modifier.width(16.dp))
-        Column(
-            modifier = Modifier.widthIn(max = if (isPaused) 560.dp else 470.dp),
-            verticalArrangement = Arrangement.spacedBy(if (isPaused) 5.dp else 4.dp)
-        ) {
-            if (!uiState.logoUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = uiState.logoUrl,
-                    contentDescription = uiState.title,
-                    alignment = Alignment.CenterStart,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .width(logoWidth)
-                        .height(logoHeight)
-                )
-            } else if (displayTitle.isNotBlank()) {
-                Text(
-                    text = displayTitle,
-                    style = ArflixTypography.sectionTitle.copy(
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            if (!uiState.logoUrl.isNullOrBlank() && displayTitle.isNotBlank()) {
-                Text(
-                    text = displayTitle,
-                    style = ArflixTypography.sectionTitle.copy(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            if (metaLine.isNotBlank() || hasQualityBadges || !streamSizeLabel.isNullOrBlank()) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.widthIn(max = 540.dp)
-                ) {
-                    var hasPreviousMetaPart = false
-
-                    if (metaLine.isNotBlank()) {
-                        Text(
-                            text = metaLine,
-                            style = ArflixTypography.caption.copy(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            color = TextPrimary.copy(alpha = 0.78f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        hasPreviousMetaPart = true
-                    }
-
-                    if (selectedStream != null && hasQualityBadges) {
-                        if (hasPreviousMetaPart) PlayerMetaSeparator()
-                        PlaybackQualityBadgeRow(stream = selectedStream)
-                        hasPreviousMetaPart = true
-                    }
-
-                    if (!streamSizeLabel.isNullOrBlank()) {
-                        if (hasPreviousMetaPart) PlayerMetaSeparator()
-                        Text(
-                            text = streamSizeLabel,
-                            style = ArflixTypography.caption.copy(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = TextPrimary.copy(alpha = 0.82f),
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            if (isPaused && overview.isNotBlank()) {
-                Text(
-                    text = overview,
-                    style = ArflixTypography.body.copy(fontSize = 13.sp),
-                    color = TextPrimary.copy(alpha = 0.76f),
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 540.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PlayerMetaSeparator() {
-    Text(
-        text = "|",
-        style = ArflixTypography.caption.copy(
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
-        ),
-        color = TextPrimary.copy(alpha = 0.45f),
-        maxLines = 1
-    )
-}
-
 private fun buildPlaybackBaseMetaLine(
     uiState: PlayerUiState,
     mediaType: MediaType,
@@ -6274,20 +5597,6 @@ private fun buildPlaybackBaseMetaLine(
     }
 
     return parts.distinct().joinToString(" | ")
-}
-
-private fun formatStreamSizeInGb(stream: StreamSource): String? {
-    val bytes = sequenceOf(
-        parseSizeToBytes(stream.size),
-        parseSizeToBytes(stream.source),
-        parseSizeToBytes(stream.description.orEmpty()),
-        parseSizeToBytes(stream.behaviorHints?.filename.orEmpty()),
-        parseSizeToBytes(stream.quality),
-        stream.sizeBytes ?: 0L,
-        stream.behaviorHints?.videoSize ?: 0L
-    ).firstOrNull { it > 0L } ?: return null
-
-    return String.format(Locale.US, "%.2f GB", bytes / 1_073_741_824.0)
 }
 
 private fun subtitleMatchScore(streamSource: String, subtitle: Subtitle): Int {
