@@ -12,6 +12,9 @@ function panelNotesCases(array &$tests,ControlCenter\Application $app,ControlCen
         });
         $management=new ControlCenter\Management($app->db,$config,$app->auth,$bridge);
         $customer=$app->db->one('SELECT * FROM customers WHERE id=?',[$binding['customer_id']]);
+        // Reserve the pagination fixture's 27 slots without consuming other cases' allocation.
+        $app->db->query('UPDATE tenants SET device_limit=device_limit+27 WHERE id=?',[$binding['tenant_id']]);
+        $created=[];
         $app->db->query('UPDATE customers SET notes=? WHERE id=?',['Different Hub note',$customer['id']]);
         try {
             $actor=['role'=>'reseller','tenant_id'=>$binding['tenant_id']];
@@ -19,6 +22,7 @@ function panelNotesCases(array &$tests,ControlCenter\Application $app,ControlCen
             same($note,$find()['panel_notes']);$note='';same('',$find()['panel_notes']);
             foreach(['tampered','binding'] as $mode){$row=$find();same(null,$row['panel_notes']);same('unavailable',$row['panel_notes_state']);}
             $mode='ok';$note='Device panel note';$device=$management->createDevice($owner,['customer_id'=>$customer['id'],'label'=>'TEST panel notes']);
+            $created[]=$device['id'];
             $rows=$management->listing($actor,'devices',['customer_id'=>$customer['id'],'visibility'=>'all'])['items'];$found=false;foreach($rows as $row)if($row['id']===$device['id']){same($note,$row['panel_notes']);$found=true;}check($found,'Device note fixture listed');
             $other=$app->db->one('SELECT id FROM tenants WHERE id!=? LIMIT 1',[$binding['tenant_id']]);$before=$calls;
             problem(404,fn()=> $management->listing(['role'=>'reseller','tenant_id'=>$other['id']],'devices',['customer_id'=>$customer['id']]));same($before,$calls);
@@ -27,7 +31,7 @@ function panelNotesCases(array &$tests,ControlCenter\Application $app,ControlCen
             $matched=$management->listing($actor,'customers',['search'=>'café %_']);check(in_array($customer['id'],array_column($matched['items'],'id'),true),'Search matches actual panel notes, case-insensitive and literal');
             $allowed=array_column($app->db->all('SELECT panel_id FROM panel_customers WHERE tenant_id=?',[$binding['tenant_id']]),'panel_id');same([],array_values(array_diff($requested,$allowed)));
             same(0,$management->listing($actor,'customers',['search'=>'Different Hub note'])['total']);
-            for($i=0;$i<26;$i++)$management->createDevice($owner,['customer_id'=>$customer['id'],'label'=>'TEST notes pagination '.$i]);
+            for($i=0;$i<26;$i++)$created[]=$management->createDevice($owner,['customer_id'=>$customer['id'],'label'=>'TEST notes pagination '.$i])['id'];
             $filter=['search'=>'café %_','customer_id'=>$customer['id'],'visibility'=>'all'];
             $first=$management->listing($actor,'devices',$filter);$second=$management->listing($actor,'devices',$filter+['page'=>2]);
             check($first['total']>=27,'Notes search runs before pagination');same(25,count($first['items']));check(count($second['items'])>=2,'Notes matches on second page');
@@ -40,6 +44,10 @@ function panelNotesCases(array &$tests,ControlCenter\Application $app,ControlCen
             }
             $requested=[];$batch=$management->listing($actor,'customers',['search'=>$note,'page'=>2]);check($batch['total']>=27&&count($batch['items'])>=2,'Customer notes search includes matches beyond first batch/page');check(count(array_unique($requested))>=27,'All scoped bindings searched');
             $mode='tampered';problem(503,fn()=> $management->listing($actor,'devices',$filter));
-        }finally{$app->db->query('UPDATE customers SET notes=? WHERE id=?',[$customer['notes'],$customer['id']]);}
+        }finally{
+            foreach($created as $id)$app->db->query("UPDATE devices SET policy='removed' WHERE id=?",[$id]);
+            $app->db->query('UPDATE tenants SET device_limit=device_limit-27 WHERE id=?',[$binding['tenant_id']]);
+            $app->db->query('UPDATE customers SET notes=? WHERE id=?',[$customer['notes'],$customer['id']]);
+        }
     };
 }

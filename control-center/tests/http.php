@@ -43,7 +43,8 @@ final class HttpFixture
         }
         $cookies = $this->root . '/cookies-' . $identity;
         curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER=>true, CURLOPT_CUSTOMREQUEST=>$method, CURLOPT_HTTPHEADER=>$lines,
-            CURLOPT_TIMEOUT=>10, CURLOPT_COOKIEFILE=>$cookies, CURLOPT_COOKIEJAR=>$cookies,
+            // Schema setup and migration can require many synchronous DDL writes.
+            CURLOPT_TIMEOUT=>in_array($path,['/api/status','/api/setup','/api/system/migrate'],true)?90:10, CURLOPT_COOKIEFILE=>$cookies, CURLOPT_COOKIEJAR=>$cookies,
             CURLOPT_HEADERFUNCTION=>static function ($handle, string $line) use (&$responseHeaders): int {
                 $parts = explode(':', $line, 2); if (count($parts) === 2) $responseHeaders[strtolower($parts[0])][] = trim($parts[1]); return strlen($line);
             }]);

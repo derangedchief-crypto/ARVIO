@@ -22,7 +22,8 @@ with (state / 'startup.log').open('wb') as log:
                                stdout=log, stderr=log, start_new_session=True)
     web = None
     try:
-        for _ in range(200):
+        # A fresh database initializes system tables before opening its socket.
+        for _ in range(1200):
             if process.poll() is not None:
                 raise SystemExit(f'Local DB startup failed; see {state}/startup.log')
             probe = socket.socket(socket.AF_UNIX)
