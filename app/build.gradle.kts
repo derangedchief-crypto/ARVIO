@@ -239,7 +239,7 @@ android {
             initWith(getByName("staging"))
             matchingFallbacks += listOf("release")
             applicationIdSuffix = ".test"
-            versionNameSuffix = "-test-hub5"
+            versionNameSuffix = "-test-hub6"
             // Staging-test APKs use their own rolling prerelease. The customer
             // latest release contains the .beta package and must never be
             // offered to this .test app.
