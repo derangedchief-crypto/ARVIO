@@ -33,6 +33,7 @@ import java.security.MessageDigest
 class LaunchContentRefreshIntegrationTest {
     @get:Rule val timeout: Timeout = Timeout.seconds(90)
     @Test fun launchRefreshUpdatesAllThreeCataloguesOnlyOnce() = fixture()
+    @Test fun categoryAndChannelRequestsCanCompleteInEitherOrder() = fixture(checkOverlap = true)
     @Test fun sourcesReuseCatalogueVerifiedByHomeRefresh() = fixture(checkSourceReuse = true)
     @Test fun failedVodResponsesKeepPreviousCatalogues() = fixture(failVod = true)
     @Test fun validEmptyVodListsRemoveAllPreviousItems() = fixture(emptyVod = true)
@@ -45,7 +46,8 @@ class LaunchContentRefreshIntegrationTest {
 
     private fun fixture(failVod: Boolean = false, emptyVod: Boolean = false,
         malformedVod: Boolean = false, switchProfile: Boolean = false, recheck: Boolean = false,
-        checkSourceReuse: Boolean = false, categoryOnly: Boolean = false, largeStore: Boolean = false) = runBlocking {
+        checkSourceReuse: Boolean = false, categoryOnly: Boolean = false, largeStore: Boolean = false,
+        checkOverlap: Boolean = false) = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         context.deleteDatabase("arvio_iptv_channel_store.db")
         val host = "https://provider.example.test"
@@ -61,9 +63,15 @@ class LaunchContentRefreshIntegrationTest {
         var profileId = "fixture"
         var reopened = false
         val actions = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val started = java.util.concurrent.CountDownLatch(2)
+        val overlapped = java.util.concurrent.atomic.AtomicBoolean(true)
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val action = chain.request().url.queryParameter("action").orEmpty()
             actions.add(action)
+            if (checkOverlap && action.startsWith("get_live_")) {
+                started.countDown()
+                if (!started.await(3, java.util.concurrent.TimeUnit.SECONDS)) overlapped.set(false)
+            }
             if (switchProfile && action == "get_live_streams") profileId = "other"
             val body = when (action) {
                 "get_live_categories" -> if (reopened && categoryOnly)
@@ -106,6 +114,10 @@ class LaunchContentRefreshIntegrationTest {
         }
         try {
             repository.requestLaunchContentRefresh().join()
+            if (checkOverlap) {
+                assertEquals(0L, started.count)
+                assertTrue("Neither live request should block the other", overlapped.get())
+            }
             val firstLoadedAt = repository.getMemoryCachedSnapshot()?.loadedAt
             if (checkSourceReuse) {
                 assertTrue(repository.findMovieVodSources("Not In This Catalogue", 2026,

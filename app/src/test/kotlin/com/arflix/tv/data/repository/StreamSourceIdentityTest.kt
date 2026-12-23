@@ -11,6 +11,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StreamSourceIdentityTest {
+    @Test fun pluginAndVodSurviveLaterAddonSnapshotsWithoutKeepingStaleAddonResults() {
+        val plugin = stream("plugin_cloud")
+        val vod = stream("iptv_xtream_vod")
+        val next = stream("next")
+        val merged = com.arflix.tv.ui.screens.details.mergeSourceSnapshot(
+            listOf(next, vod), listOf(plugin, vod, stream("old"))
+        )
+        assertEquals(listOf(next, vod, plugin), merged)
+    }
+
     @Test
     fun `identical links from different addons remain visible`() {
         val torrentio = stream(addonId = "torrentio")

@@ -684,20 +684,31 @@ class PluginManager @Inject constructor(
 
         Log.d(TAG, "Streaming execution of ${enabledList.size} scrapers for $mediaType:$tmdbId")
 
-        // Preload all extractors from EXTERNAL_DEX repos before any scraper runs
-        val dexScraperIds = enabledList.filter { it.type == RepositoryType.EXTERNAL_DEX }.map { it.id }
-        if (dexScraperIds.isNotEmpty()) {
+        // Only extension scrapers depend on the shared extractor registry.
+        val extractors = if (enabledList.any { it.type == RepositoryType.EXTERNAL_DEX }) async(Dispatchers.IO) {
             val allDexIds = dataStore.scrapers.first()
                 .filter { it.type == RepositoryType.EXTERNAL_DEX }
                 .map { it.id }
-            externalExtensionLoader.ensureExtractorsLoaded(allDexIds)
-        }
+            try {
+                externalExtensionLoader.ensureExtractorsLoaded(allDexIds)
+                true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w(TAG, "Extension extractor initialization failed", failure)
+                false
+            }
+        } else null
 
         // Launch all scrapers concurrently within the channelFlow scope
         enabledList.forEach { scraper ->
             launch {
                 try {
                     send(scraper to null)
+                    if (scraper.type == RepositoryType.EXTERNAL_DEX && extractors?.await() != true) {
+                        send(scraper to emptyList())
+                        return@launch
+                    }
                     val results = executeScraperWithSingleFlight(scraper, tmdbId, mediaType, season, episode)
                     send(scraper to results)
                 } catch (e: Exception) {
@@ -720,33 +731,23 @@ class PluginManager @Inject constructor(
     ): List<LocalScraperResult> {
         val cacheKey = "${scraper.id}:$tmdbId:$mediaType:$season:$episode"
 
-        // Check if already in flight
-        val existing = inFlightScrapers[cacheKey]
-        if (existing != null) {
-            return try {
-                existing.await()
-            } catch (e: Exception) {
-                emptyList()
-            }
-        }
-
-        // Create new deferred
         return coroutineScope {
-            val deferred = async {
+            val deferred = async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 scraperSemaphore.withPermit {
                     executeScraper(scraper, tmdbId, mediaType, season, episode)
                 }
             }
 
-            inFlightScrapers[cacheKey] = deferred
+            val existing = inFlightScrapers.putIfAbsent(cacheKey, deferred)
+            if (existing != null) deferred.cancel()
 
             try {
-                deferred.await()
+                (existing ?: deferred).await()
             } catch (e: Exception) {
                 Log.e(TAG, "Scraper ${scraper.name} failed: ${e.message}")
                 emptyList()
             } finally {
-                inFlightScrapers.remove(cacheKey)
+                if (existing == null) inFlightScrapers.remove(cacheKey, deferred)
             }
         }
     }

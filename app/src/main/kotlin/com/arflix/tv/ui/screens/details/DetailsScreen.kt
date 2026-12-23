@@ -386,6 +386,7 @@ fun DetailsScreen(
     LaunchedEffect(
         pendingAutoPlayRequest,
         uiState.isLoadingStreams,
+        uiState.verifiedLocalMiss,
         uiState.streams,
         uiState.autoPlayMinQuality,
         autoPlayWaitTick
@@ -395,10 +396,12 @@ fun DetailsScreen(
         val validStreams = uiState.streams.filter(::isAutoPlayableStream)
         val minThreshold = minQualityThreshold(uiState.autoPlayMinQuality)
         val selectedStream = bestAutoPlayStream(validStreams, minThreshold)
+        val elapsed = SystemClock.elapsedRealtime() - request.requestedAtMs
         val shouldWaitForSources = shouldWaitForAutoPlaySources(
             isLoadingStreams = uiState.isLoadingStreams,
             selectedStream = selectedStream,
-            elapsedMs = SystemClock.elapsedRealtime() - request.requestedAtMs
+            elapsedMs = elapsed,
+            verifiedLocalMiss = uiState.verifiedLocalMiss
         )
 
         when {
@@ -418,7 +421,9 @@ fun DetailsScreen(
                 pendingAutoPlayRequest = null
             }
             shouldWaitForSources -> {
-                delay(AUTOPLAY_SOURCE_RECHECK_MS)
+                // Results restart this effect. With no candidate, wait for a state change.
+                if (selectedStream == null) return@LaunchedEffect
+                delay(autoPlayDeadlineMs(selectedStream, uiState.verifiedLocalMiss) - elapsed)
                 autoPlayWaitTick += 1
             }
             uiState.isLoadingStreams -> Unit

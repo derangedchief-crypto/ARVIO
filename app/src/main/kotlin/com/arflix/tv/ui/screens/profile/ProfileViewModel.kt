@@ -35,6 +35,7 @@ data class ProfileUiState(
     val activeProfile: Profile? = null,
     val isLoading: Boolean = true,
     val isSwitchingProfile: Boolean = false,
+    val selectionGeneration: Long = 0,
     val isManageMode: Boolean = false,
     // Add profile dialog state
     val showAddDialog: Boolean = false,
@@ -191,6 +192,7 @@ class ProfileViewModel @Inject constructor(
 
     fun selectProfile(profile: Profile) {
         if (_uiState.value.isSwitchingProfile) return
+        com.arflix.tv.util.HubTiming.mark("profile_select")
 
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSwitchingProfile = true)
@@ -246,6 +248,9 @@ class ProfileViewModel @Inject constructor(
                         iptvRepository.prefetchFreshStartupData()
                     }
                 }
+                _uiState.value = _uiState.value.copy(
+                    activeProfile = profile, selectionGeneration = _uiState.value.selectionGeneration + 1
+                )
             } finally {
                 _uiState.value = _uiState.value.copy(isSwitchingProfile = false)
             }

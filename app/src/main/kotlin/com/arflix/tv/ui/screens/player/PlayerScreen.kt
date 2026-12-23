@@ -1142,6 +1142,7 @@ fun PlayerScreen(
 
                     override fun onRenderedFirstFrame() {
                         if (playerReleasedAtomic.get()) return
+                        if (!firstVideoFrameRendered) com.arflix.tv.util.HubTiming.mark("first_video_frame")
                         firstVideoFrameRendered = true
                         markPlaybackStarted("first_frame")
                     }

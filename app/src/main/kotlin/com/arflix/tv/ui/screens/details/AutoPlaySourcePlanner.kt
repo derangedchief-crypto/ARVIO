@@ -19,8 +19,6 @@ internal const val AUTOPLAY_LOCAL_PROBE_EXTRA_MS = 1500L
 // larger/better local rip arrive, instead of waiting on slow addons.
 internal const val AUTOPLAY_TOP_TIER_SETTLE_MS = 450L
 
-internal const val AUTOPLAY_SOURCE_RECHECK_MS = 120L
-
 // Total ceiling. Derived so tuning AUTOPLAY_MAX_WAIT_MS still behaves sensibly.
 private const val AUTOPLAY_LOCAL_WINDOW_MS = AUTOPLAY_MAX_WAIT_MS + AUTOPLAY_LOCAL_PROBE_EXTRA_MS
 
@@ -86,7 +84,7 @@ internal fun bestAutoPlayStream(
             // out of autoplay entirely, sending playback back to a paid source.
             isLocalLibraryStream(stream) || qualityScoreForAutoPlay(stream) >= minQualityScore
         }
-        .sortedWith(
+        .minWithOrNull(
             // Own library first — that is the point of this ordering, and it wins
             // even against a higher-quality debrid rip because streaming it is free.
             // Within each tier: best quality, then biggest size, which is the user's
@@ -102,7 +100,6 @@ internal fun bestAutoPlayStream(
                 .thenBy { it.addonName.lowercase() }
                 .thenBy { it.source.lowercase() }
         )
-        .firstOrNull()
 }
 
 /**
@@ -171,7 +168,8 @@ internal fun isPendingDebridStream(stream: StreamSource): Boolean {
  *   else, so there is nothing cheaper to wait for; a brief
  *   [AUTOPLAY_TOP_TIER_SETTLE_MS] settle only lets a *better local* file (a 4K
  *   Jellyfin copy arriving after a 720p Xtream VOD one) win on quality.
- * - REMOTE candidate → keep waiting for the full window. The 4K shortcut is
+ * - REMOTE candidate with a verified local miss → allow a brief quality settle.
+ * - Otherwise keep waiting for the full window. The 4K shortcut is
  *   deliberately NOT applied here: a cached 4K debrid stream would otherwise
  *   commit at ~450ms and the local probe would never finish in time, which is
  *   exactly the leak this is meant to close.
@@ -183,16 +181,17 @@ internal fun isPendingDebridStream(stream: StreamSource): Boolean {
 internal fun shouldWaitForAutoPlaySources(
     isLoadingStreams: Boolean,
     selectedStream: StreamSource?,
-    elapsedMs: Long
+    elapsedMs: Long,
+    verifiedLocalMiss: Boolean = false
 ): Boolean {
-    if (elapsedMs >= AUTOPLAY_LOCAL_WINDOW_MS) return false
-
     if (selectedStream == null) return isLoadingStreams
-
     if (isLocalLibraryStream(selectedStream)) {
         if (qualityScoreForAutoPlay(selectedStream) >= TOP_TIER_QUALITY_SCORE) return false
         return isLoadingStreams && elapsedMs < AUTOPLAY_TOP_TIER_SETTLE_MS
     }
-
-    return true
+    return elapsedMs < autoPlayDeadlineMs(selectedStream, verifiedLocalMiss)
 }
+
+internal fun autoPlayDeadlineMs(stream: StreamSource, verifiedLocalMiss: Boolean): Long =
+    if (verifiedLocalMiss || isLocalLibraryStream(stream)) AUTOPLAY_TOP_TIER_SETTLE_MS
+    else AUTOPLAY_LOCAL_WINDOW_MS

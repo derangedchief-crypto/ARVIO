@@ -195,6 +195,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import dagger.hilt.android.EntryPointAccessors
@@ -610,7 +611,7 @@ private fun HomeBackdropCrossfade(
         pendingAlpha.snapTo(0f)
         pendingAlpha.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 420)
+            animationSpec = tween(durationMillis = 220)
         )
         displayedBackdropUrl = target
         pendingBackdropUrl = null
@@ -652,7 +653,7 @@ private fun HomeBackdropCrossfade(
                 model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                onSuccess = { pendingBackdropReady = true },
+                onSuccess = { if (pendingBackdropUrl == nextBackdropUrl) pendingBackdropReady = true },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = pendingAlpha.value }
@@ -790,6 +791,13 @@ fun HomeScreen(
         }
     val displayHeroOverview = uiState.heroOverviewOverride
     val latestDisplayCategories by rememberUpdatedState(displayCategories)
+    LaunchedEffect(currentProfile?.id) {
+        androidx.compose.runtime.snapshotFlow { latestDisplayCategories.any { row ->
+            row.items.any { !it.isPlaceholder }
+        } }.first { it }
+        androidx.compose.runtime.withFrameNanos { }
+        com.arflix.tv.util.HubTiming.mark("home_content_frame")
+    }
     val latestDisplayHeroItem by rememberUpdatedState(displayHeroItem)
 
     val context = LocalContext.current
@@ -836,7 +844,6 @@ fun HomeScreen(
         startupEffectsSettled = true
     }
     val allowHomeBackgroundWork = startupEffectsSettled || focusState.userHasNavigated
-    val showCinematicHomeLayer = isMobile || allowHomeBackgroundWork
     val limitRowsDuringStartup = !isMobile && !allowHomeBackgroundWork && !focusState.userHasNavigated
 
     LaunchedEffect(isMobile, focusState) {
@@ -876,8 +883,8 @@ fun HomeScreen(
     }
 
     // Preload artwork for the focused row and the next rows soon after DPAD settles.
-    LaunchedEffect(allowHomeBackgroundWork) {
-        if (!allowHomeBackgroundWork) return@LaunchedEffect
+    LaunchedEffect(allowHomeBackgroundWork, isMobile) {
+        if (isMobile || !allowHomeBackgroundWork) return@LaunchedEffect
         val rowPreloadIdleMs = 320L
         snapshotFlow {
             Triple(
@@ -906,8 +913,8 @@ fun HomeScreen(
     }
 
     // Update hero based on focused item with adaptive idle delay to avoid heavy churn while scrolling
-    LaunchedEffect(allowHomeBackgroundWork) {
-        if (!allowHomeBackgroundWork) return@LaunchedEffect
+    LaunchedEffect(allowHomeBackgroundWork, isMobile) {
+        if (isMobile || !allowHomeBackgroundWork) return@LaunchedEffect
         snapshotFlow {
             val focusedItem = latestDisplayCategories
                 .getOrNull(focusState.currentRowIndex)
@@ -940,7 +947,7 @@ fun HomeScreen(
                 val now = SystemClock.elapsedRealtime()
                 val isFastScrolling = now - focusState.lastNavEventTime < fastScrollThresholdMs
                 if (isFastScrolling) {
-                    delay(360L)
+                    delay(160L)
                     if (
                         focusState.currentRowIndex != focusSnapshot.rowIndex ||
                         focusState.currentItemIndex != focusSnapshot.itemIndex ||
@@ -957,15 +964,14 @@ fun HomeScreen(
                 if (homeRowItemKey(latestFocusedItem) != focusSnapshot.focusedItemKey) {
                     return@collectLatest
                 }
-                viewModel.onFocusChanged(focusSnapshot.rowIndex, focusSnapshot.itemIndex, shouldPrefetch = true)
                 if (restrictedContent != null) restrictedFocusedItem = latestFocusedItem
                 else viewModel.updateHeroItem(latestFocusedItem)
             }
     }
 
     // Infinite row pagination: keep initial Home fast, then append as user reaches row end.
-    LaunchedEffect(allowHomeBackgroundWork) {
-        if (!allowHomeBackgroundWork) return@LaunchedEffect
+    LaunchedEffect(allowHomeBackgroundWork, isMobile) {
+        if (isMobile || !allowHomeBackgroundWork) return@LaunchedEffect
         snapshotFlow {
             Triple(
                 focusState.currentRowIndex,
@@ -1006,7 +1012,8 @@ fun HomeScreen(
     var collectionVideoFinishedId by remember(displayHeroItem?.id) { mutableStateOf<Int?>(null) }
     var failedHeroVideoUrl by remember(displayHeroItem?.id) { mutableStateOf<String?>(null) }
     var renderedHeroVideoUrl by remember { mutableStateOf<String?>(null) }
-    val heroVideoAllowed = true
+    // Phones render a separate inline pager, never the TV preview surface.
+    val heroVideoAllowed = !isMobile
     val serviceHeroVideoUrl = displayHeroItem
         ?.takeIf { heroVideoAllowed && isHeroCollection && collectionVideoFinishedId != it.id }
         ?.let { viewModel.getCollectionHeroVideoUrl(it) }
@@ -1145,7 +1152,7 @@ fun HomeScreen(
             if (currentBackdrop == settledBackdrop) return@LaunchedEffect
 
             val elapsedSinceNav = SystemClock.elapsedRealtime() - focusState.lastNavEventTime
-            val settleDelayMs = (420L - elapsedSinceNav).coerceAtLeast(0L)
+            val settleDelayMs = (180L - elapsedSinceNav).coerceAtLeast(0L)
             if (settleDelayMs > 0L) {
                 delay(settleDelayMs)
             }
@@ -1158,7 +1165,7 @@ fun HomeScreen(
         if (!isMobile) {
             val backdropModifier = Modifier.fillMaxSize()
             Box(modifier = backdropModifier) {
-                if (!showCinematicHomeLayer || settledBackdrop == null) {
+                if (settledBackdrop == null) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1168,7 +1175,7 @@ fun HomeScreen(
                     )
                 }
 
-                if (showCinematicHomeLayer && settledBackdrop != null) {
+                if (settledBackdrop != null) {
                     HomeBackdropCrossfade(
                         backdropUrl = settledBackdrop,
                         backdropSize = backdropSize,
@@ -1607,18 +1614,19 @@ internal fun MobileHeroCarousel(
     onPreloadHeroImdbRatings: (List<MediaItem>) -> Unit = {}
 ) {
     val heroItems = remember(categories) {
-        val eligibleRows = categories.filter {
+        val eligibleRows = categories.asSequence().filter {
             !it.id.startsWith("collection_row_") &&
                 it.items.none { entry -> entry.status?.startsWith("iptv:") == true } &&
                 it.id != SportsAddonCapabilities.SPORTS_CATEGORY_ROW_ID &&
                 it.id != SportsAddonCapabilities.POPULAR_LIVE_TV_ROW_ID
-        }
-        val firstCat = eligibleRows.getOrNull(0)
-            ?.items?.filter { !it.isPlaceholder && it.id > 0 && !SportsAddonCapabilities.isSportsHomeStatus(it.status) && !SportsAddonCapabilities.isSportsLockedStatus(it.status) }?.take(5)
-            .orEmpty()
-        val secondCat = eligibleRows.getOrNull(1)
-            ?.items?.filter { !it.isPlaceholder && it.id > 0 && !SportsAddonCapabilities.isSportsHomeStatus(it.status) && !SportsAddonCapabilities.isSportsLockedStatus(it.status) }?.take(5)
-            .orEmpty()
+        }.map { row ->
+            row.items.asSequence().filter {
+                isActionableHomeItem(it) && !SportsAddonCapabilities.isSportsHomeStatus(it.status) &&
+                    !SportsAddonCapabilities.isSportsLockedStatus(it.status)
+            }.take(5).toList()
+        }.filter { it.isNotEmpty() }.take(2).toList()
+        val firstCat = eligibleRows.getOrNull(0).orEmpty()
+        val secondCat = eligibleRows.getOrNull(1).orEmpty()
         // Interleave: first[0], second[0], first[1], second[1], …
         buildList {
             val maxLen = maxOf(firstCat.size, secondCat.size)

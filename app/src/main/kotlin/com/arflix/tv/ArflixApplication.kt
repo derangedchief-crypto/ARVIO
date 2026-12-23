@@ -101,6 +101,7 @@ class ArflixApplication : Application(), Configuration.Provider, ImageLoaderFact
     lateinit var xtreamEntitlementsGuard: XtreamEntitlementsGuard
 
     override fun onCreate() {
+        com.arflix.tv.util.HubTiming.mark("process_start")
         super.onCreate()
         instance = this
 

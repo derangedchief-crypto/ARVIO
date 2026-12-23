@@ -68,6 +68,22 @@ class HubHomeLayoutTest {
     private val rows = listOf("Trending Movies", "TV Shows", "Anime", "Sports", "K-Dramas", "Collections")
         .mapIndexed { i, name -> Category("row$i", name, items) }
 
+    // Wall time includes the Robolectric input harness and Compose synchronization.
+    // Reuse the mounted screen so startup, fixture decoding and navigation are excluded.
+    private fun measureInput(label: String, count: () -> Int, action: () -> Unit) {
+        if (System.getenv("HUB_INPUT_BENCH") != "1") return
+        val samples = List(26) {
+            val expected = compose.runOnIdle(count) + 1
+            val elapsed = kotlin.system.measureNanoTime {
+                action()
+                compose.waitForIdle()
+            }
+            compose.runOnIdle { assertEquals(expected, count()) }
+            elapsed
+        }.drop(5).sorted()
+        println("INPUT_BENCH $label n=${samples.size} medianMs=${samples[10] / 1e6} p95Ms=${samples[19] / 1e6}")
+    }
+
     private fun capture(name: String) {
         if (art == null) return
         val scan = when (name) {
@@ -107,15 +123,21 @@ class HubHomeLayoutTest {
     @Test @Config(qualifiers = "w390dp-h844dp-port-mdpi")
     fun mobilePicker() = picker(true, true, false)
 
-    private fun picker(phone: Boolean, photos: Boolean, manage: Boolean) {
+    @Test @Config(qualifiers = "w384dp-h854dp-port-mdpi")
+    fun disconnectedPhone() = picker(true, false, false, true)
+    @Test fun disconnectedTv() = picker(false, false, false, true)
+
+    private fun picker(phone: Boolean, photos: Boolean, manage: Boolean, disconnected: Boolean = false) {
         var selected = ""
+        var choices = 0
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
-        val profiles = listOf("Alex", "Sam", "Jamie", "Kids").mapIndexed { i, name ->
+        val names = if (disconnected) listOf("Profile 1", "test kids") else listOf("Alex", "Sam", "Jamie", "Kids")
+        val profiles = names.mapIndexed { i, name ->
             val photo = photos && art != null && i < 3
             if (photo) File(art, "head${listOf(11,47,12)[i]}.jpg")
                 .copyTo(com.arflix.tv.util.ProfileAvatarFiles.localFile(context, name, 1L), overwrite = true)
-            com.arflix.tv.data.model.Profile(id = name, name = name, avatarId = listOf(7,3,16,6)[i],
-                avatarImageVersion = if (photo) 1L else 0L, isLocked = i == 0, isKidsProfile = i == 3)
+            com.arflix.tv.data.model.Profile(id = name, name = name, avatarId = if (disconnected) listOf(77,1)[i] else listOf(7,3,16,6)[i],
+                avatarImageVersion = if (photo) 1L else 0L, isLocked = !disconnected && i == 0, isKidsProfile = name.contains("kids", true))
         }
         val requesters = List(6) { androidx.compose.ui.focus.FocusRequester() }
         compose.setContent {
@@ -129,21 +151,26 @@ class HubHomeLayoutTest {
                 com.arflix.tv.ui.screens.profile.ProfilePicker(
                     com.arflix.tv.ui.screens.profile.ProfileUiState(profiles = profiles, activeProfile = profiles[0],
                         isLoading = false, isManageMode = manage),
-                    requesters, cloudConnected = true, onChoose = { selected = it.name },
+                    requesters, cloudConnected = !disconnected, onChoose = { selected = it.name; choices++ },
                     onAdd = { selected = "add" }, onManage = { selected = "manage" })
             }
         }
         if (!phone) compose.runOnIdle { requesters[0].requestFocus() }
-        compose.onNodeWithText("Kids").assertIsDisplayed()
+        compose.onNodeWithText(names.last()).assertIsDisplayed()
+        if (disconnected) compose.onNodeWithText(context.getString(com.arflix.tv.R.string.connect_to_cloud)).assertIsDisplayed()
         if (!manage && !phone) compose.onNodeWithText("Add").assertIsDisplayed()
-        if (!phone) compose.onNodeWithText("Alex").assertIsFocused()
-        capture(when { phone -> "picker-phone"; manage -> "picker-manage"; photos -> "picker-photos"; else -> "picker-builtins" })
-        if (phone) compose.onNodeWithText("Sam").performTouchInput { click() }
+        if (!phone) compose.onNodeWithText(names.first()).assertIsFocused()
+        capture(when { disconnected -> if (phone) "pair-phone" else "pair-tv"; phone -> "picker-phone"; manage -> "picker-manage"; photos -> "picker-photos"; else -> "picker-builtins" })
+        if (phone) compose.onNodeWithText(names[1]).performTouchInput { click() }
         else compose.onRoot().performKeyInput {
             pressKey(Key.DirectionRight)
             pressKey(Key.DirectionCenter)
         }
-        compose.runOnIdle { assertEquals("Sam", selected) }
+        compose.runOnIdle { assertEquals(names[1], selected) }
+        if (disconnected) measureInput(if (phone) "phone_profile" else "tv_profile", { choices }) {
+            if (phone) compose.onNodeWithText(names[1]).performTouchInput { click() }
+            else compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        }
     }
 
     @Test fun remoteCanReachHeroAndOpenDetails() {
@@ -170,15 +197,19 @@ class HubHomeLayoutTest {
         capture("hub-tv")
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp); pressKey(Key.DirectionUp); pressKey(Key.Enter) }
         compose.runOnIdle { assertEquals(1, opened) }
+        measureInput("tv_play", { opened }) {
+            compose.onRoot().performKeyInput { pressKey(Key.Enter) }
+        }
     }
 
     @Test @Config(qualifiers = "w390dp-h844dp-port-mdpi")
     fun phoneOpensFeaturedItem() {
         var opened = 0
+        var plays = 0
         compose.setContent {
             CompositionLocalProvider(LocalDeviceType provides DeviceType.PHONE) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
-            HomeInputLayer({ opened = it.id }, rows, emptyMap(), focusState = remember { HomeFocusState() },
+            HomeInputLayer({ opened = it.id; plays++ }, rows, emptyMap(), focusState = remember { HomeFocusState() },
                 limitRowsDuringStartup = false, suppressSelectUntilMs = 0, contentStartPadding = 16.dp,
                 fastScrollThresholdMs = 80, usePosterCards = false, isContextMenuOpen = false,
                 isMobile = true, currentProfile = null,
@@ -192,5 +223,8 @@ class HubHomeLayoutTest {
         capture("hub-phone")
         compose.onNodeWithText("Play").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, opened) }
+        measureInput("phone_play", { plays }) {
+            compose.onNodeWithText("Play").performTouchInput { click() }
+        }
     }
 }

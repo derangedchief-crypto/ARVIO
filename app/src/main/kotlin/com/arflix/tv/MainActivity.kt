@@ -709,19 +709,16 @@ fun ArflixApp(
         iptvRepository.observeGateOnboardingComplete()
     }.collectAsStateWithLifecycle(initialValue = null)
 
-    var startupIntroComplete by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(1350)
-        startupIntroComplete = true
-    }
-
     val activeProfile = (activeProfileState as? ActiveProfileLoadState.Loaded)?.profile
     val startupReady = skipProfileSelection != null &&
         activeProfileState is ActiveProfileLoadState.Loaded &&
         authState !is AuthState.Loading &&
         gateOnboardingDone != null
 
-    if (!startupReady || !startupIntroComplete) {
+    LaunchedEffect(startupReady) {
+        if (startupReady) com.arflix.tv.util.HubTiming.mark("startup_state_ready")
+    }
+    if (!startupReady) {
         ArvioLoadingScreen()
         return
     }

@@ -8,6 +8,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AutoPlaySourcePlannerTest {
+    @Test fun `only confirmed local misses shorten Cloud autoplay`() {
+        val cloud = stream("Movie 1080p", "1080p", "4 GB")
+        assertTrue(shouldWaitForAutoPlaySources(false, cloud, 449, verifiedLocalMiss = true))
+        assertFalse(shouldWaitForAutoPlaySources(false, cloud, 450, verifiedLocalMiss = true))
+        assertTrue(shouldWaitForAutoPlaySources(false, cloud, 450, verifiedLocalMiss = false))
+        assertTrue(shouldWaitForAutoPlaySources(true, null, 4000, verifiedLocalMiss = true))
+    }
     @Test
     fun `best autoplay prefers 4k over small 720p even when sizeBytes hint is wrong`() {
         val small720 = stream(

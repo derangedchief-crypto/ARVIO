@@ -26,6 +26,13 @@ import java.security.MessageDigest
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 class MovieVodVerificationTest {
+    @Test fun largeCatalogueFusedTitlesAndDistinctMisses() {
+        val catalogue = (1..12000).joinToString(",", "[", "]") {
+            val name = if (it == 55) "Master Plan" else "Quiet Lake$it"
+            """{"stream_id":$it,"name":"$name (2026)","tmdb":"$it"}"""
+        }
+        fixture(listOf("[]"), seed = listOf(catalogue), expectedRequests = 0, measureIndex = true)
+    }
     private val movie = """[{"stream_id":55,"name":"The Quiet Lake (2026)","tmdb":"12345","container_extension":"mp4"}]"""
     @Test fun explicitPlaylistProviderIsUsedWithoutLegacyUrls() = fixture(listOf(movie))
     @Test fun masterplan2026MatchesProviderMasterPlanSpelling() = fixture(
@@ -54,7 +61,8 @@ class MovieVodVerificationTest {
     private fun fixture(bodies: List<String>, seed: List<String> = bodies.map { "[]" },
         title: String = "The Quiet Lake", year: Int = 2026, tmdb: Int? = 12345,
         unavailable: Boolean = false, expectMissing: Boolean = false,
-        expectedHost: String = "p0.example.test", expectedRequests: Int = bodies.size, checkOtherMovie: Boolean = false) = runBlocking {
+        expectedHost: String = "p0.example.test", expectedRequests: Int = bodies.size, checkOtherMovie: Boolean = false,
+        measureIndex: Boolean = false) = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         context.getSharedPreferences("iptv_movie_source_cache_v1", 0).edit().clear().commit()
         val playlists = bodies.indices.map { index -> IptvPlaylistEntry("provider-$index", "Provider $index",
@@ -80,6 +88,16 @@ class MovieVodVerificationTest {
         val repository = spyk(IptvRepository(context, client, profile, mockk(relaxed = true), IptvEpgPlaybackGate(),primaryAccess=primaryAccessFixture()))
         every { repository.observeConfig() } returns flowOf(IptvConfig(playlists = playlists))
         try {
+            if (measureIndex) {
+                suspend fun lookup(name: String) = repository.findMovieVodSources(name, 2026, allowNetwork = false)
+                val cold = kotlin.system.measureNanoTime { assertTrue(lookup("Masterplan").isNotEmpty()) }
+                val misses = (1..31).map { n ->
+                    kotlin.system.measureNanoTime { assertTrue(lookup("Absent$n").isEmpty()) }
+                }.sorted()
+                println("VOD_BENCH coldMs=${cold / 1e6} medianMs=${misses[15] / 1e6} p95Ms=${misses[29] / 1e6}")
+                assertTrue(requested.isEmpty())
+                return@runBlocking
+            }
             try {
                 val result = repository.findMovieVodSources(title, year, tmdbId = tmdb, verifyBeforeFallback = true)
                 assertFalse("Failed lookup must not return a verified miss", unavailable)

@@ -237,6 +237,7 @@ fun AppNavigation(
         composable(Screen.Home.route) {
             HomeScreen(
                 onPlayTitle = { item ->
+                    com.arflix.tv.util.HubTiming.mark("home_play")
                     navController.navigate(Screen.Details.createRoute(item.mediaType, item.id,
                         item.nextEpisode?.seasonNumber, item.nextEpisode?.episodeNumber, playNow = true))
                 },

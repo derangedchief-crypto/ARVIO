@@ -2665,8 +2665,8 @@ class StreamRepository @Inject constructor(
         timeoutMs = timeoutMs
     ).firstOrNull()
 
-    suspend fun hasHomeServerConnections(): Boolean = withContext(Dispatchers.IO) {
-        runCatching { homeServerRepository.hasUsableConnections() }.getOrDefault(false)
+    suspend fun hasHomeServerConnections(assumeOnError: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        runCatching { homeServerRepository.hasUsableConnections() }.getOrDefault(assumeOnError)
     }
 
     suspend fun resolveMovieHomeServerSources(
