@@ -58,6 +58,8 @@ class StreamGuideController(
     private var pendingHubTune = initialChannelId != null || initialStreamUrl != null
     private val handler = Handler(Looper.getMainLooper())
     private val logos = LogoStore()
+    // XMLTV fetch, parsing and disk writes can occupy the provider worker for seconds.
+    private val lineupWorker = Executors.newSingleThreadExecutor()
     private val artwork = TvArtwork(artworkMetadata)
     private var sportsScreen: SportsScreen? = null
     private lateinit var repository: Repository
@@ -224,7 +226,7 @@ class StreamGuideController(
         }
         screen.previewSlot.addView(video, 0, FrameLayout.LayoutParams(-1, -1))
         root.addView(screen, FrameLayout.LayoutParams(-1, -1))
-        tvHome = TvHomeScreen(this, logos, brandLogo, artwork, executor).apply {
+        tvHome = TvHomeScreen(this, logos, brandLogo, artwork, lineupWorker).apply {
             onSports = ::showSports
             onHub = ::returnToHub
             onGuide = ::showTvGuide
@@ -255,7 +257,7 @@ class StreamGuideController(
         screen.setGroups(channels.map { it.group }.distinct())
         searchScreen?.submit(channels, guide)
         filterChannels()
-        tvHome.submit(channels, guide, favorites, repository.history())
+        tvHome.submit(channels, guide, favorites, repository.history(), loadingGuide = busy)
     }
 
     private fun moveVideoTo(slot: FrameLayout) {
@@ -269,7 +271,7 @@ class StreamGuideController(
         screen.visibility = View.GONE
         tvHome.visibility = View.VISIBLE
         moveVideoTo(tvHome.backdrop)
-        tvHome.submit(channels, guide, favorites, repository.history())
+        tvHome.submit(channels, guide, favorites, repository.history(), loadingGuide = busy)
         tvHome.focusNavigation()
     }
 
@@ -580,7 +582,9 @@ class StreamGuideController(
     private fun signIn(credentials: ProviderCredentials) {
         if (busy || destroyed || !authorized(null)) return
         busy = true
+        var displayed: ProviderSession? = null
         repository.cached(credentials)?.let {
+            displayed = it
             applySession(it)
             screen.grid.selectChannel(repository.lastChannel)
             if (pendingHubTune) handler.post { openHubChannel() }
@@ -592,7 +596,10 @@ class StreamGuideController(
                 handler.post {
                     if (!destroyed && authorized(null)) {
                         val first = channels.isEmpty()
-                        applySession(available)
+                        if (displayed?.guide !== available.guide || displayed?.channels != available.channels) {
+                            applySession(available)
+                        }
+                        displayed = available
                         screen.status.visibility = View.GONE
                         if (first) {
                             screen.grid.selectChannel(repository.lastChannel)
@@ -606,7 +613,8 @@ class StreamGuideController(
                 if (destroyed || !authorized(null)) return@post
                 busy = false
                 result.onSuccess {
-                    applySession(it)
+                    if (displayed !== it || it.guide.count == 0) applySession(it)
+                    else screen.status.text = it.guideWarning ?: libraryMessage()
                     screen.status.visibility = if (it.guideWarning == null) View.GONE else View.VISIBLE
                     if (!homeVisible && searchScreen == null && !screen.hasFocus()) screen.grid.requestFocus()
                     openHubChannel(finalList = true)
@@ -879,6 +887,7 @@ class StreamGuideController(
         player.release()
         logos.close()
         executor.shutdownNow()
+        lineupWorker.shutdownNow()
         sportsMatcher.shutdownNow()
         onFullscreenChanged(false)
     }

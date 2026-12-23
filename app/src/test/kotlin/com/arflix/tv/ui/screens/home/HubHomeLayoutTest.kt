@@ -71,6 +71,34 @@ class HubHomeLayoutTest {
         coil.Coil.setImageLoader(app.newImageLoader())
     }
     @org.junit.After fun resetLoader() = coil.Coil.reset()
+
+    @Test fun savedCollectionUrlsDecodeOffline() {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<HubFixtureApplication>()
+        val loader = coil.ImageLoader.Builder(app)
+            .components { add(com.arflix.tv.util.CollectionCoverInterceptor) }.build()
+        val manifest = com.arflix.tv.data.repository.CollectionTemplateManifest
+        val bundled = manifest.entries.filter { manifest.bundledCover(it.coverImageUrl) != null }
+        assertEquals(33, bundled.size)
+        assertEquals(null, manifest.bundledCover("https://example.org/Marvel.jpg"))
+        try {
+            val results = java.util.concurrent.ConcurrentHashMap<String, coil.request.ImageResult>()
+            for (cover in bundled) {
+                loader.enqueue(coil.request.ImageRequest.Builder(app)
+                    .data(cover.coverImageUrl).networkCachePolicy(coil.request.CachePolicy.DISABLED)
+                    .listener(onError = { _, result -> results[cover.title] = result },
+                        onSuccess = { _, result -> results[cover.title] = result })
+                    .size(320, 180).build())
+            }
+            compose.waitUntil(15000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                results.size == bundled.size
+            }
+            for ((title, result) in results) {
+                if (result is coil.request.ErrorResult) throw AssertionError(title, result.throwable)
+                assertEquals(coil.decode.DataSource.DISK, (result as coil.request.SuccessResult).dataSource)
+            }
+        } finally { loader.shutdown() }
+    }
     private val art = System.getenv("HUB_FIXTURE_DIR")
     private val items = listOf("Dune: Part Two", "Severance", "F1", "The Wild Robot", "The Bear", "Interstellar").mapIndexed { i, title ->
         val url = art?.let { "file://$it/a$i-1.jpg" }.orEmpty()

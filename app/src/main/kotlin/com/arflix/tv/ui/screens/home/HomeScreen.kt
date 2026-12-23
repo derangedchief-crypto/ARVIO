@@ -344,6 +344,15 @@ private fun homeRowsHeight(screenHeight: Int) =
     (screenHeight * .56f).coerceAtMost(screenHeight - if (screenHeight < 515) 178f else 240f)
         .dp.coerceIn(150.dp, 500.dp)
 
+@Composable
+private fun tvLandscapeWidth(): Dp {
+    val screen = LocalConfiguration.current
+    val viewport = homeRowsHeight(screen.screenHeightDp)
+    val preferred = (screen.screenWidthDp * .195f).dp.coerceIn(150.dp, 220.dp)
+    val twoRowWidth = (viewport / 2 - 56.dp) * (16f / 9f)
+    return if (twoRowWidth >= 140.dp) minOf(preferred, twoRowWidth) else preferred
+}
+
 private fun populatedHomeRows(categories: List<Category>) =
     categories.indices.filter { index -> categories[index].items.any { !it.isPlaceholder } }
 
@@ -1595,6 +1604,7 @@ private fun TopRankRibbon(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MobileHeroCarousel(
+    bannerHeight: Dp = (LocalConfiguration.current.screenHeightDp * .595f).dp.coerceIn(330.dp, 560.dp),
     onBrowse: (() -> Unit)? = null,
     onPlayTitle: ((MediaItem) -> Unit)? = null,
     categories: List<Category>,
@@ -1645,8 +1655,7 @@ internal fun MobileHeroCarousel(
                     pager.animateScrollToPage((pager.settledPage + 1) % heroItems.size)
                 }
             }
-            val height = (LocalConfiguration.current.screenHeightDp * .595f).dp.coerceIn(330.dp, 560.dp)
-            HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(height)) { page ->
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(bannerHeight)) { page ->
                 val item = heroItems[page]
                 val open = { onNavigateToDetails(item.mediaType, item.id, null, null) }
                 Box(Modifier.fillMaxSize().clickable(onClick = open)) {
@@ -2390,6 +2399,21 @@ private fun MobileHomeRowsLayer(
     }
     if (showPicker) HomeRowPicker(categories, shortcuts, { showPicker = false }, ::jump)
 
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Reserve complete opening rails after the host has measured its navigation bars.
+    val openingRows = categories.take(2).map { row ->
+        val poster = rememberCatalogueRowLayoutMode("home:${row.id}") == CardLayoutMode.POSTER
+        val caption = row.id == "continue_watching" || row.items.firstOrNull()?.status?.startsWith("iptv:") == true
+        when {
+            row.isPortrait(poster) -> 266.dp
+            caption -> 202.dp
+            else -> 148.dp
+        }
+    }
+    val first = openingRows.firstOrNull() ?: 148.dp
+    val both = first + (openingRows.getOrNull(1) ?: 148.dp)
+    val reserved = if (maxHeight - both >= 330.dp) both else first
+    val bannerHeight = (maxHeight - reserved - 6.dp).coerceIn(280.dp, 560.dp)
     LazyColumn(
         state = mobileList,
         modifier = Modifier.fillMaxSize(),
@@ -2399,6 +2423,7 @@ private fun MobileHomeRowsLayer(
         // Hero carousel — profile/search row + banner card pager
         item(key = "mobile_hero", contentType = "mobile_hero") {
             MobileHeroCarousel(
+                bannerHeight = bannerHeight,
                 onBrowse = if (shortcuts.isNotEmpty()) ({ showPicker = true }) else null,
                 onPlayTitle = onPlayTitle,
                 categories = categories,
@@ -2612,6 +2637,7 @@ private fun MobileHomeRowsLayer(
             }
         }
     }
+    }
 }
 
 /** TV-optimized rows: D-pad controlled, viewport-constrained to bottom half of screen. */
@@ -2683,7 +2709,7 @@ private fun TvHomeRowsLayer(
     val rowLayoutModes = renderedCategories.map { category ->
         rememberCatalogueRowLayoutMode("home:${category.id}") == CardLayoutMode.POSTER
     }
-    val landscapeHeight = (LocalConfiguration.current.screenWidthDp * .195f).dp.coerceIn(150.dp, 220.dp) * (9f / 16f)
+    val landscapeHeight = tvLandscapeWidth() * (9f / 16f)
     fun rowHeight(index: Int): Dp {
         val row = renderedCategories[index]
         return when {
@@ -2725,6 +2751,18 @@ private fun TvHomeRowsLayer(
         val listState = rememberLazyListState()
         var lastAppliedTargetIndex by remember { mutableIntStateOf(-1) }
         val targetIndex = localCurrentRowIndex.coerceIn(0, (renderedCategories.size - 1).coerceAtLeast(0))
+        // Keep the first rail anchored, but don't reveal a slice of the next rail.
+        var visibleHeight = 0.dp
+        for (index in targetIndex until renderedCategories.size) {
+            val height = if (index == targetIndex && featuredTrailerKey != null) {
+                rowHeight(index).coerceAtLeast(202.dp)
+            } else rowHeight(index)
+            if (visibleHeight + height > rowsViewportHeight) {
+                if (index == targetIndex) visibleHeight = rowsViewportHeight
+                break
+            }
+            visibleHeight += height
+        }
         LaunchedEffect(targetIndex) {
             val currentIndex = listState.firstVisibleItemIndex
             val currentOffset = listState.firstVisibleItemScrollOffset
@@ -2790,7 +2828,8 @@ private fun TvHomeRowsLayer(
                 state = listState,
                 contentPadding = PaddingValues(bottom = rowsViewportHeight),
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .height(visibleHeight)
                     .arvioDpadFocusGroup(enableFocusRestorer = false)
                     .clipToBounds(),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -3079,8 +3118,7 @@ private fun ContentRow(
         usePosterCards
     }
     val cardAspectRatio = if (effectivePosterMode) 2f / 3f else 16f / 9f
-    val itemWidth = if (effectivePosterMode) 105.dp else
-        (LocalConfiguration.current.screenWidthDp * .195f).dp.coerceIn(150.dp, 220.dp)
+    val itemWidth = if (effectivePosterMode) 105.dp else tvLandscapeWidth()
     val itemSpacing = 14.dp
     val itemsToRender = remember(category.items, effectiveCategoryHasMore, effectivePosterMode) {
         if (category.items.isEmpty()) {

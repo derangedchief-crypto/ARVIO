@@ -30,7 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.Image
@@ -818,6 +818,8 @@ fun ArflixApp(
             // statusBarsPadding() reads live WindowInsets, so it automatically
             // becomes 0 when the player hides the bars.
             .then(if (isMobile && !isPlayerRoute) Modifier.statusBarsPadding() else Modifier)
+            .then(if (isMobile && !isPlayerRoute && (!showBottomBar || activeProfile?.isKidsProfile == true))
+                Modifier.navigationBarsPadding() else Modifier)
     ) {
         Box(modifier = Modifier.weight(1f)) {
             AppNavigation(
@@ -850,27 +852,16 @@ fun ArflixApp(
         // currentRoute is null for the first frame after launch; skipping the bar
         // entirely there (and on the onboarding gates) avoids reserving its height
         // before the route is known, so no empty strip is left behind.
-        if (isMobile && activeProfile?.isKidsProfile != true && !isPlayerRoute && !isOnboardingGateRoute && currentRoute != null) {
-            val bottomBarAlpha by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (showBottomBar) 1f else 0f,
-                animationSpec = androidx.compose.animation.core.tween(250),
-                label = "bottom_bar_alpha"
-            )
+        if (showBottomBar && activeProfile?.isKidsProfile != true) {
             AppBottomBar(
                 currentRoute = currentRoute,
                 onNavigate = { route ->
-                    if (showBottomBar) {
-                        navController.navigate(route) {
-                            popUpTo("home") { inclusive = false }
-                            launchSingleTop = true
-                        }
+                    navController.navigate(route) {
+                        popUpTo("home") { inclusive = false }
+                        launchSingleTop = true
                     }
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        alpha = bottomBarAlpha
-                    }
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }

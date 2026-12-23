@@ -78,7 +78,8 @@ class TvHomeScreen(
     private var userSelected = false
     private val onNowChannels = OnNowChannels()
     private var onNowItems = emptyList<Channel>()
-    private var lineupGeneration = 0
+    @Volatile private var lineupGeneration = 0
+    private var selectingLineup = false
     private var section = "Home"
 
     init {
@@ -180,7 +181,22 @@ class TvHomeScreen(
         description.layoutParams.width = if (narrow) -1 else (width * .52f).toInt()
         description.maxLines = if (narrow) 2 else 3
         details.setPadding(context.dp(4), context.dp(if (narrow) 8 else 20), 0, context.dp(8))
-        shelfScroll.layoutParams.height = (height * .43f).toInt()
+        // Fit Favorites and On Now together when possible, including empty shelves.
+        val available = height - header.layoutParams.height - context.dp(28)
+        val budget = (available - context.dp(if (narrow) 244 else 166)).coerceAtLeast(context.dp(180))
+        val twoRows = shelves.getChildAt(1) is HorizontalScrollView && shelves.getChildAt(3) is HorizontalScrollView
+        val rowHeight = if (twoRows && budget >= context.dp(288)) {
+            minOf(context.dp(154), budget / 2 - context.dp(26))
+        } else context.dp(154)
+        var used = 0
+        for (index in 1 until shelves.childCount step 2) {
+            val shelf = shelves.getChildAt(index)
+            if (shelf is HorizontalScrollView) shelf.layoutParams.height = rowHeight
+            val next = used + shelves.getChildAt(index - 1).layoutParams.height + shelf.layoutParams.height
+            if (next > budget) break
+            used = next
+        }
+        shelfScroll.layoutParams.height = used
         val compact = height < context.dp(440)
         title.textSize = if (compact || narrow) 23f else 30f
         description.textSize = if (compact) 12f else 14f
@@ -203,17 +219,21 @@ class TvHomeScreen(
         }
     }
 
-    fun submit(items: List<Channel>, listings: Guide, saved: Set<String>, recent: List<String>) {
+    fun submit(items: List<Channel>, listings: Guide, saved: Set<String>, recent: List<String>, loadingGuide: Boolean = false) {
+        if (items !== channels && items != channels) onNowItems = emptyList()
         channels = items
         guide = listings
         favorites = saved.toSet()
         history = recent.toList()
         val generation = ++lineupGeneration
+        selectingLineup = items.isNotEmpty()
         val now = System.currentTimeMillis()
         lineupExecutor.execute {
-            val selectedItems = onNowChannels.select(items, listings, now)
+            if (generation != lineupGeneration) return@execute
+            val selectedItems = onNowChannels.select(items, listings, now, loadingGuide)
             val apply = Runnable {
                 if (generation == lineupGeneration) {
+                    selectingLineup = false
                     onNowItems = selectedItems
                     renderShelves()
                     if (!userSelected) selectedItems.firstOrNull()?.let(::highlight)
@@ -273,7 +293,7 @@ class TvHomeScreen(
         shelves.addView(TvStyle.text(context, label, 14f), LinearLayout.LayoutParams(-1, context.dp(26)))
         if (items.isEmpty()) {
             shelves.addView(TvStyle.text(context,
-                if (channels.isEmpty()) "Loading channels…" else "No channels here yet.", 13f, TvStyle.muted),
+                if (channels.isEmpty() || (label == "On Now" && selectingLineup)) "Loading channels…" else "No channels here yet.", 13f, TvStyle.muted),
                 LinearLayout.LayoutParams(-1, context.dp(70)))
             return
         }
@@ -322,16 +342,19 @@ class TvHomeScreen(
                 background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                     intArrayOf(Color.rgb(39, 56, 65), Color.rgb(25, 29, 33)))
             }
-            card.addView(image, LinearLayout.LayoutParams(-1, context.dp(94)))
+            card.addView(image, LinearLayout.LayoutParams(-1, 0, 1f))
             card.addView(TvStyle.text(context, programme?.title ?: channel.name, 13f).apply {
                 maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             })
             card.addView(TvStyle.text(context, channel.name, 11f, TvStyle.muted).apply { maxLines = 1 })
-            row.addView(card, LinearLayout.LayoutParams(context.dp(190), context.dp(150)).apply { rightMargin = context.dp(8) })
+            row.addView(card, LinearLayout.LayoutParams(context.dp(190), -1).apply {
+                rightMargin = context.dp(8)
+                bottomMargin = context.dp(4)
+            })
         }
         shelves.addView(HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
-            addView(row)
+            addView(row, FrameLayout.LayoutParams(-2, -1))
         }, LinearLayout.LayoutParams(-1, context.dp(154)))
     }
 }

@@ -130,7 +130,7 @@ fun MediaCard(
     val baseImageUrl = if (isCollectionTile) {
         item.image.takeIf { it.isNotBlank() } ?: item.backdrop?.takeIf { it.isNotBlank() }
     } else if (isLandscape) {
-        (item.backdrop ?: item.image).takeIf { it.isNotBlank() }
+        item.backdrop?.takeIf { it.isNotBlank() } ?: item.image.takeIf { it.isNotBlank() }
     } else {
         item.image.takeIf { it.isNotBlank() }
     }
@@ -236,11 +236,14 @@ fun MediaCard(
                     )
                 }
                 if (imageRequest != null) {
+                    val fitArtwork = isCollectionTile || (isLandscape && item.backdrop.isNullOrBlank())
+                    var ready by remember(imageRequest) { mutableStateOf(false) }
                     AsyncImage(
                         model = imageRequest,
                         contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
+                        contentScale = if (fitArtwork) ContentScale.Fit else ContentScale.Crop,
+                        onSuccess = { if (fitArtwork) ready = true },
+                        modifier = Modifier.fillMaxSize().then(if (ready) Modifier.background(missingArtworkBrush) else Modifier),
                     )
                 }
                 var logoReady by remember(logoRequest) { mutableStateOf(false) }

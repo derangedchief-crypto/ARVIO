@@ -960,6 +960,13 @@ internal object CollectionTemplateManifest {
     )
 
     private val entriesById: Map<String, CollectionTemplateEntry> = entries.associateBy { it.id }
+
+    // Match exact template URLs so saved catalogs and cached rows work without a migration.
+    private val bundledCovers = entries.filter {
+        it.group == CollectionGroupKind.FRANCHISE || it.coverImageUrl.startsWith(TEMPLATE_IMAGE_BASE)
+    }.associate { it.coverImageUrl to "file:///android_asset/collection_covers/${it.id}.jpg" }
+
+    fun bundledCover(url: String): String? = bundledCovers[url]
     private val entryIds: Set<String> = entriesById.keys
     private val validRailGroups: Set<CollectionGroupKind> = railOrder.toSet()
 
