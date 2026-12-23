@@ -77,8 +77,9 @@ final class RecoveryHolds {
             if(!$old||empty($r['panel_reseller_id'])||empty($r['panel_customer_id'])||$old['account_ref']!==$r['account_ref']||$old['panel_reseller_id']!==$r['panel_reseller_id']||$old['panel_customer_id']!==$r['panel_customer_id'])throw new Problem(409,'Verified account ownership differs.');
             $link=$this->db->one('SELECT tenant_id FROM panel_resellers WHERE panel_id=?',[$r['panel_reseller_id']]);
             if($actor['role']!=='owner'&&(!$link||$link['tenant_id']!==$r['bound_tenant']))throw new Problem(409,'Verified reseller link changed.');
-            $busy=$this->db->one('SELECT id FROM devices WHERE id=? AND last_seen_at>DATE_SUB(UTC_TIMESTAMP(),INTERVAL 5 MINUTE)',[$target]);
-            if($busy)throw new Problem(409,'The selected device is still checking in. Do not replace a working TV.');
+            $age=$this->db->one('SELECT TIMESTAMPDIFF(SECOND,last_seen_at,UTC_TIMESTAMP()) AS age FROM devices WHERE id=? FOR UPDATE',[$target])['age'];
+            $remaining=DeviceRecovery::remaining($age===null?null:(int)$age);
+            if($remaining)throw new Problem(409,"The previous installation last checked in {$age}s ago. Retry in {$remaining}s if there is no new check-in.");
             if($device['hint_hash']!==null&&$device['hint_hash']!==$r['recovery_hint_hash'])throw new Problem(409,'This request has a different known device hint. It cannot replace that device.');
             $conflict=$this->db->one('SELECT device_id FROM device_recovery_hints WHERE account_ref=? AND app_package=? AND panel_reseller_id=? AND hint_hash=? AND device_id<>?',[$r['account_ref'],$r['app_package'],$r['panel_reseller_id'],$r['recovery_hint_hash'],$target]);
             if($conflict)throw new Problem(409,'More than one device may match; owner review is required.');

@@ -220,7 +220,10 @@ final class Enrollment
         // A held identity cannot bypass a prior restriction by behaving like a
         // brand-new unmanaged installation. Do not alter the OLD device policy.
         if($row['status']==='pending'&&($policy===null||$policy==='active'))$policy='suspended';
-        return ['recovery_state'=>$row['recovery_state'],'recovery_retry'=>$row['status']==='pending'&&$row['recovery_state']!=='restricted','recovery_policy'=>$policy,'retry_after_seconds'=>300];
+        $retry=$row['status']==='pending'&&$row['recovery_state']!=='restricted';
+        $busy=$row['recovery_state']==='busy';
+        if($retry&&$busy)$retry=(new DeviceRecovery($this->db,$this->config,$this->secrets,$this->auth))->readyToRetry($row);
+        return ['recovery_state'=>$row['recovery_state'],'recovery_retry'=>$retry,'recovery_policy'=>$policy,'retry_after_seconds'=>$busy?DeviceRecovery::CHECK_IN_WINDOW:300];
     }
     /** Called only inside the proof-consuming transaction. No app ownership fields
      * or workspace display-name comparisons are authorization. */

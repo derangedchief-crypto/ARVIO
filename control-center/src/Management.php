@@ -218,8 +218,7 @@ final class Management
         if(empty($row['line_username'])&&preg_match('/^Panel line [0-9]+$/D',$row['customer_name']??''))$row['customer_name']='Username awaiting app check-in';
         $age = $row['last_seen_age'] === null ? PHP_INT_MAX : (int) $row['last_seen_age'];
         unset($row['last_seen_age']);
-        $threshold = $this->config->number('offline_after_seconds', 180, 60, 1800);
-        $row['presence'] = $row['enrolled_at'] === null ? 'not_enrolled' : ($age > $threshold ? 'offline' : ($row['activity_state'] === 'idle' ? 'idle' : 'online'));
+        $row['presence'] = $row['enrolled_at'] === null ? 'not_enrolled' : (!DeviceRecovery::remaining($age) ? 'offline' : ($row['activity_state'] === 'idle' ? 'idle' : 'online'));
         return $row;
     }
 
@@ -243,8 +242,8 @@ final class Management
             $presence=$input['presence']??'';
             if(!in_array($presence,['','online'],true))throw new Problem(422,'Invalid connection filter.');
             if($presence==='online'){
-                $threshold=$this->config->number('offline_after_seconds',180,60,1800);
-                $scope.=" AND r.enrolled_at IS NOT NULL AND TIMESTAMPDIFF(SECOND,r.last_seen_at,UTC_TIMESTAMP()) <= $threshold";
+                $threshold=DeviceRecovery::CHECK_IN_WINDOW;
+                $scope.=" AND r.enrolled_at IS NOT NULL AND TIMESTAMPDIFF(SECOND,r.last_seen_at,UTC_TIMESTAMP()) < $threshold";
             }
             if(isset($input['customer_id'])){$customer=$this->customer($actor,Input::id($input['customer_id']));$scope.=' AND r.customer_id=?';$args[]=$customer['id'];}
             if (isset($input['policy']) && $input['policy'] !== '') {
@@ -340,9 +339,9 @@ final class Management
         Input::keys($input,['tenant_id']);
         $args = []; $scope = $this->scope($actor, 'tenant_id', $args);
         if(!empty($input['tenant_id'])){$tenant=$this->workspace($actor,$input['tenant_id']);$scope.=' AND tenant_id=?';$args[]=$tenant['id'];}
-        $threshold = $this->config->number('offline_after_seconds', 180, 60, 1800);
+        $threshold = DeviceRecovery::CHECK_IN_WINDOW;
         $visible=DeviceListWindow::condition($this->db,'devices');
-        $stats = $this->db->one("SELECT COUNT(*) AS total, COALESCE(SUM(enrolled_at IS NULL),0) AS not_enrolled, COALESCE(SUM(enrolled_at IS NOT NULL AND TIMESTAMPDIFF(SECOND,last_seen_at,UTC_TIMESTAMP()) <= $threshold),0) AS connected, COALESCE(SUM(policy != 'active'),0) AS restricted FROM devices WHERE $scope AND policy != 'removed' AND $visible", $args);
+        $stats = $this->db->one("SELECT COUNT(*) AS total, COALESCE(SUM(enrolled_at IS NULL),0) AS not_enrolled, COALESCE(SUM(enrolled_at IS NOT NULL AND TIMESTAMPDIFF(SECOND,last_seen_at,UTC_TIMESTAMP()) < $threshold),0) AS connected, COALESCE(SUM(policy != 'active'),0) AS restricted FROM devices WHERE $scope AND policy != 'removed' AND $visible", $args);
         $stats['customers'] = (int) $this->db->query("SELECT COUNT(*) FROM customers WHERE $scope", $args)->fetchColumn();
         $stats['pending_commands'] = (int) $this->db->query("SELECT COUNT(*) FROM commands WHERE $scope AND status IN ('pending','delivered','running') AND expires_at > UTC_TIMESTAMP()", $args)->fetchColumn();
         $accountScope = str_replace('tenant_id', 'a.tenant_id', $scope);

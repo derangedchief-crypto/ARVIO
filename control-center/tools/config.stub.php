@@ -16,7 +16,7 @@ return [
     ],
     'session_hours' => 12,
     'heartbeat_seconds' => 60,
-    'offline_after_seconds' => 180,
+    // Android presence and recovery share a 60-second check-in window.
     'command_lease_seconds' => 90,
     'retention_days' => 90,
     // Separate iptv-auth-worker extension, NOT the activation worker/portal secret.

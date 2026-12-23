@@ -73,8 +73,31 @@ function deviceRecoveryCases(array &$tests,ControlCenter\Application $app,Contro
     };
     $tests['online old installation is not silently displaced by a copied hint']=function()use($app,$identity,$register,$poll,$count):void{
         $a=$identity();$hint=hash('sha256',$a['install']);$old=$poll($register($a,$hint));$total=$count();
-        $new=$register($identity($a['account']),$hint);same('pending',$new['status']);same('busy',$new['recovery_state']);same('suspended',$new['recovery_policy']);same(true,$new['recovery_retry']);same($total,$count());
+        $new=$register($identity($a['account']),$hint);same('pending',$new['status']);same('busy',$new['recovery_state']);same('suspended',$new['recovery_policy']);same(false,$new['recovery_retry']);same(60,$new['retry_after_seconds']);same($total,$count());
         check(!isset($poll($new)['credential']));same($old['device_id'],$app->commands->deviceIdentity($old['credential'])['id']);
+    };
+    $tests['data reset stops waiting after missed heartbeats even with a fresh hint and no new device slot']=function()use($app,$owner,$config,$identity,$register,$poll,$count):void{
+        $a=$identity();$hint=hash('sha256',$a['install']);$old=$poll($register($a,$hint));$id=$old['device_id'];$total=$count();
+        $app->commands->checkIn($old['credential'],['activity_state'=>'active'],'127.0.0.91');
+        $b=$identity($a['account']);$pending=$register($b,$hint);
+        $holds=new ControlCenter\RecoveryHolds($app->db,$config,$app->auth,$app->management);
+        $allow=function()use($holds,$owner,$pending,$id){
+            $preview=$holds->preview($owner,$pending['request_id']);
+            return $holds->decide($owner,$pending['request_id'],['action'=>'allow','confirm'=>true,'device_id'=>$id,'expected_revision'=>$preview['expected_revision']]);
+        };
+        problem(409,$allow);same(false,$poll($pending)['recovery_retry']);
+        $app->db->query('UPDATE devices SET last_seen_at=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 60 SECOND) WHERE id=?',[$id]);
+        same('offline',$app->management->device($owner,$id)['presence']);
+        same(true,$poll($pending)['recovery_retry']);
+        $app->commands->checkIn($old['credential'],['activity_state'=>'active'],'127.0.0.91');
+        same(false,$poll($pending)['recovery_retry']);problem(409,$allow);
+        $app->db->query('UPDATE devices SET last_seen_at=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 61 SECOND) WHERE id=?',[$id]);
+        same('awaiting_signed_retry',$allow()['state']);
+        $new=$poll($register($b,$hint));same($id,$new['device_id']);same($total,$count());
+        same('offline',$app->management->device($owner,$id)['presence']);
+        problem(401,fn()=> $app->commands->deviceIdentity($old['credential']));
+        $app->commands->checkIn($new['credential'],['activity_state'=>'active'],'127.0.0.91');
+        same('online',$app->management->device($owner,$id)['presence']);
     };
     $tests['simultaneous reset claims cannot rotate the same device twice or create duplicates']=function()use($app,$identity,$body,$register,$poll,$quiet,$count,$fixture):void{
         $a=$identity();$hint=hash('sha256',$a['install']);$old=$poll($register($a,$hint));$quiet($old['device_id']);$total=$count();

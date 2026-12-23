@@ -6,6 +6,20 @@ namespace ControlCenter;
  * Binding still requires account proof, key possession, tenant/package fencing,
  * a unique historical match and an inactive old installation. */
 final class DeviceRecovery {
+    // Foreground Android checks in every 15–30 seconds, including during playback.
+    public const CHECK_IN_WINDOW = 60;
+    public static function remaining(?int $age):int {
+        return $age===null?0:max(0,self::CHECK_IN_WINDOW-max(0,$age));
+    }
+    /** Polls don't renew presence or authorize recovery. Only request another
+     * signed attempt once the old installation has stopped reporting. */
+    public function readyToRetry(array $request):bool {
+        $rows=$this->db->all("SELECT TIMESTAMPDIFF(SECOND,COALESCE(d.last_seen_at,h.updated_at),UTC_TIMESTAMP()) AS age
+            FROM device_recovery_hints h JOIN devices d ON d.id=h.device_id
+            WHERE h.account_ref=? AND h.app_package=? AND h.panel_reseller_id=? AND h.hint_hash=? LIMIT 2",
+            [$request['account_ref'],$request['app_package'],$request['panel_reseller_id'],$request['recovery_hint_hash']]);
+        return count($rows)===1 && self::remaining((int)$rows[0]['age'])===0;
+    }
     public function __construct(private readonly Database $db,private readonly Config $config,private readonly Secrets $secrets,private readonly Auth $auth) {}
     public function available():bool {return DeviceListWindow::installed($this->db);}
     public function enabled():bool {return $this->available()&&(bool)$this->db->one('SELECT device_recovery_enabled FROM platform_settings WHERE id=1')['device_recovery_enabled'];}
@@ -50,7 +64,9 @@ final class DeviceRecovery {
         if(!$linked&&!$historical)return null;
         $this->lockScope($claim['sub'],$claim['package']);
         $args=[$claim['sub'],$claim['package'],$claim['panel']['reseller_id']];
-        $matches=$hintHash===null?[]:$this->db->all("SELECT d.*,t.status AS tenant_status,t.kind AS tenant_kind,h.account_ref,h.panel_reseller_id,TIMESTAMPDIFF(SECOND,GREATEST(COALESCE(d.last_seen_at,'1970-01-01'),h.updated_at),UTC_TIMESTAMP()) AS seen_age FROM device_recovery_hints h JOIN devices d ON d.id=h.device_id JOIN tenants t ON t.id=d.tenant_id WHERE h.account_ref=? AND h.app_package=? AND h.panel_reseller_id=? AND h.hint_hash=? ORDER BY d.id FOR UPDATE",[...$args,$hintHash]);
+        // Before the first heartbeat, briefly reserve a newly assigned slot
+        // against concurrent resets. Later hint writes aren't check-ins.
+        $matches=$hintHash===null?[]:$this->db->all("SELECT d.*,t.status AS tenant_status,t.kind AS tenant_kind,h.account_ref,h.panel_reseller_id,TIMESTAMPDIFF(SECOND,COALESCE(d.last_seen_at,h.updated_at),UTC_TIMESTAMP()) AS seen_age FROM device_recovery_hints h JOIN devices d ON d.id=h.device_id JOIN tenants t ON t.id=d.tenant_id WHERE h.account_ref=? AND h.app_package=? AND h.panel_reseller_id=? AND h.hint_hash=? ORDER BY d.id FOR UPDATE",[...$args,$hintHash]);
         if(count($matches)>1)return ['state'=>'ambiguous'];
         if(count($matches)===1){
             $device=$matches[0];
@@ -62,7 +78,7 @@ final class DeviceRecovery {
             $ownerManaged=$device['tenant_kind']==='owner';
             if(!$ownerManaged&&(!$link||$link['tenant_id']!==$device['tenant_id']))return ['state'=>'ambiguous'];
             if($device['policy']==='removed')return ['state'=>'restricted','device'=>$device];
-            if($device['seen_age']!==null&&(int)$device['seen_age']<300)return ['state'=>'busy','device'=>$device];
+            if(self::remaining((int)$device['seen_age']))return ['state'=>'busy','device'=>$device];
             return ['state'=>'recover','device'=>$device];
         }
         // Legacy rows with no hint cannot be identified from name/model/IP or
@@ -86,7 +102,7 @@ final class DeviceRecovery {
         $this->db->query("UPDATE commands SET status='cancelled',finished_at=UTC_TIMESTAMP(),lease_hash=NULL,lease_until=NULL WHERE device_id=? AND status IN ('pending','delivered','running')",[$device['id']]);
         if(DeviceProfiles::installed($this->db))$this->db->query("UPDATE device_setup_jobs SET status='cancelled',message='Installation recovered; read fresh device state before setup' WHERE device_id=? AND status IN ('waiting','running','paused')",[$device['id']]);
         $this->db->query("UPDATE enrollment_requests SET status='rejected',credential_cipher=NULL,poll_cipher=NULL,poll_expires_at=UTC_TIMESTAMP() WHERE device_id=? AND key_fingerprint<>?",[$device['id'],$request['key_fingerprint']]);
-        $this->db->query('UPDATE devices SET installation_id=?,key_fingerprint=?,model=?,os_version=?,app_version=? WHERE id=?',[$request['installation_id'],$request['key_fingerprint'],$request['model'],$request['os_version'],$request['app_version'],$device['id']]);
+        $this->db->query('UPDATE devices SET installation_id=?,key_fingerprint=?,model=?,os_version=?,app_version=?,last_seen_at=NULL WHERE id=?',[$request['installation_id'],$request['key_fingerprint'],$request['model'],$request['os_version'],$request['app_version'],$device['id']]);
         $this->db->query("UPDATE enrollment_requests SET status='approved',device_id=?,recovery_state='recovered' WHERE id=?",[$device['id'],$request['id']]);
         $this->db->query('UPDATE device_recovery_hints SET updated_at=UTC_TIMESTAMP() WHERE device_id=?',[$device['id']]);
         $this->auth->audit(null,'device.reconnected',$device['id'],$device['tenant_id'],['request_id'=>$request['id']]);
@@ -111,7 +127,7 @@ final class DeviceRecovery {
         $ids=array_map(static fn($id)=>['device_id'=>$id],array_values(array_unique(array_column($matches,'device_id'))));
         if(count($ids)!==1)throw new Problem(409,'The historical device match is not unique.');
         $d=$this->db->one('SELECT d.*,t.status AS workspace_status,t.kind AS workspace_kind,TIMESTAMPDIFF(SECOND,d.last_seen_at,UTC_TIMESTAMP()) AS seen_age FROM devices d JOIN tenants t ON t.id=d.tenant_id WHERE d.id=?'.$suffix,[$ids[0]['device_id']]);
-        if(!$d||$d['policy']!=='active'||$d['workspace_status']!=='active'||$d['is_test']||$d['app_package']!==$r['app_package']||$d['seen_age']===null||(int)$d['seen_age']<300)throw new Problem(409,'The previous device is restricted or recently active. No recovery association was changed.');
+        if(!$d||$d['policy']!=='active'||$d['workspace_status']!=='active'||$d['is_test']||$d['app_package']!==$r['app_package']||$d['seen_age']===null||self::remaining((int)$d['seen_age']))throw new Problem(409,'The previous device is restricted, has no check-in history or checked in within the last minute. No recovery association was changed.');
         $old=$this->db->one("SELECT * FROM enrollment_requests WHERE device_id=? AND key_fingerprint=? AND app_package=? AND status='approved' ORDER BY created_at DESC,id DESC LIMIT 1".$suffix,[$d['id'],$d['key_fingerprint'],$r['app_package']]);
         if(!$old||$old['account_ref']!==$r['account_ref']||empty($r['panel_reseller_id'])||empty($r['panel_customer_id'])||$old['panel_reseller_id']!==$r['panel_reseller_id']||$old['panel_customer_id']!==$r['panel_customer_id'])throw new Problem(409,'Verified account or panel identity differs.');
         $binding=$this->db->one('SELECT customer_id,tenant_id FROM managed_accounts WHERE account_ref=?'.$suffix,[$r['account_ref']]);
