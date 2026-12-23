@@ -505,7 +505,25 @@ class GuideUiTest {
         capture(frame, "playback-overlay-1920x1080.png", 1920, 1080)
         overlay.guideButton.performClick()
         assertTrue(openedGuide)
+        controller.visible()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        size(frame, 1920, 1080)
+        assertTrue(overlay.guideButton.requestFocusFromTouch())
+        size(frame, 1920, 1080)
+        for (label in listOf("Pause", "Favorite", "Settings", channels[1].name)) {
+            requireNotNull(frame.findFocus()).dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+            assertEquals(label, (frame.findFocus() as Button).text.toString())
+        }
+        overlay.update(channels[0], null, true, false, "")
+        assertTrue(frame.findViewsWithTextForTest("Play"))
+        assertTrue(frame.findViewsWithTextForTest("Saved"))
         controller.pause().stop().destroy()
+    }
+
+    private fun View.findViewsWithTextForTest(label: String): Boolean {
+        val matches = ArrayList<View>()
+        findViewsWithText(matches, label, View.FIND_VIEWS_WITH_TEXT)
+        return matches.any { it is Button && it.text == label && it.contentDescription == label }
     }
 
     private fun press(view: View, key: Int) {

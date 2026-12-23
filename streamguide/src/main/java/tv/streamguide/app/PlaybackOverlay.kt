@@ -24,10 +24,10 @@ class PlaybackOverlay(context: Context) : LinearLayout(context) {
         max = 1000
         progressTintList = android.content.res.ColorStateList.valueOf(TvStyle.accent)
     }
-    val guideButton = TvStyle.button(context, "▦\nTV guide") { onGuide() }
-    private val pauseButton = TvStyle.button(context, "Ⅱ\nPause") { onPause() }
-    private val favoriteButton = TvStyle.button(context, "☆\nFavorite") { onFavorite() }
-    private val settingsButton = TvStyle.button(context, "⚙\nSettings") { onSettings() }
+    val guideButton = TvStyle.button(context, "TV Guide") { onGuide() }
+    private val pauseButton = TvStyle.button(context, "Pause") { onPause() }
+    private val favoriteButton = TvStyle.button(context, "Favorite") { onFavorite() }
+    private val settingsButton = TvStyle.button(context, "Settings") { onSettings() }
     private val message = TvStyle.text(context, "", 12f, TvStyle.muted)
 
     init {
@@ -40,26 +40,61 @@ class PlaybackOverlay(context: Context) : LinearLayout(context) {
         addView(subtitle, LayoutParams(-1, context.dp(26)))
         addView(progress, LayoutParams(-1, context.dp(3)).apply { topMargin = context.dp(14); bottomMargin = context.dp(16) })
         addView(HorizontalScrollView(context).apply {
+            isFocusable = false
             isHorizontalScrollBarEnabled = false
             addView(actions)
-        }, LayoutParams(-1, context.dp(76)))
+        }, LayoutParams(-1, context.dp(48)))
         addView(message, LayoutParams(-1, context.dp(24)).apply { topMargin = context.dp(8) })
         setRecent(emptyList())
+        icon(guideButton, "guide")
+        icon(pauseButton, "pause")
+        icon(favoriteButton, "favorite")
+        icon(settingsButton, "settings")
     }
 
     fun setRecent(channels: List<Channel>) {
         actions.removeAllViews()
         listOf(guideButton, pauseButton, favoriteButton, settingsButton).forEach { addAction(it) }
-        channels.take(8).forEach { item ->
-            addAction(TvStyle.button(context, item.name) { onChannel(item) })
+        if (channels.isNotEmpty()) {
+            actions.addView(android.view.View(context).apply { setBackgroundColor(TvStyle.line) },
+                LayoutParams(context.dp(1), context.dp(24)).apply {
+                    gravity = Gravity.CENTER_VERTICAL; marginStart = context.dp(4); marginEnd = context.dp(12)
+                })
+            actions.addView(TvStyle.text(context, "RECENT", 10f, TvStyle.muted).apply {
+                letterSpacing = .1f
+            }, LayoutParams(-2, -1).apply { marginEnd = context.dp(12) })
         }
+        channels.take(8).forEach { item ->
+            addAction(TvStyle.button(context, item.name) { onChannel(item) }, recent = true)
+        }
+        connectShelfNavigation(listOf((0 until actions.childCount).map(actions::getChildAt).filterIsInstance<Button>())) { null }
     }
 
-    private fun addAction(button: Button) {
+    private fun addAction(button: Button, recent: Boolean = false) {
         button.gravity = Gravity.CENTER
-        button.maxLines = 2
-        button.background = TvStyle.focusBackground(context, TvStyle.cell)
-        actions.addView(button, LayoutParams(context.dp(110), -1).apply { marginEnd = context.dp(8) })
+        button.maxLines = 1
+        button.textSize = 13f
+        button.ellipsize = android.text.TextUtils.TruncateAt.END
+        button.contentDescription = button.text
+        button.setPadding(context.dp(16), 0, context.dp(16), 0)
+        button.compoundDrawablePadding = context.dp(8)
+        button.background = android.graphics.drawable.StateListDrawable().apply {
+            fun shape(focused: Boolean) = TvStyle.shape(context,
+                if (focused) 0xFF243E50.toInt() else if (recent) 0x66111D27 else 0xCC13212D.toInt(), 24).apply {
+                setStroke(context.dp(1), if (focused) TvStyle.accent else 0x553D5260)
+            }
+            addState(intArrayOf(android.R.attr.state_focused), shape(true))
+            addState(intArrayOf(android.R.attr.state_pressed), shape(true))
+            addState(intArrayOf(), shape(false))
+        }
+        button.setTextColor(TvStyle.white)
+        actions.addView(button, LayoutParams(if (recent) context.dp(164) else -2, -1).apply { marginEnd = context.dp(8) })
+    }
+
+    private fun icon(button: Button, name: String) {
+        button.setCompoundDrawables(PlaybackControlIcon(name).apply {
+            setBounds(0, 0, context.dp(18), context.dp(18))
+        }, null, null, null)
     }
 
     fun update(item: Channel, programme: Programme?, saved: Boolean, playing: Boolean, state: String) {
@@ -72,8 +107,12 @@ class PlaybackOverlay(context: Context) : LinearLayout(context) {
         progress.progress = programme?.let {
             ((System.currentTimeMillis() - it.start).toDouble() / (it.end - it.start) * 1000).toInt().coerceIn(0, 1000)
         } ?: 0
-        pauseButton.text = if (playing) "Ⅱ\nPause" else "▶\nPlay"
-        favoriteButton.text = if (saved) "★\nSaved" else "☆\nFavorite"
+        pauseButton.text = if (playing) "Pause" else "Play"
+        pauseButton.contentDescription = pauseButton.text
+        icon(pauseButton, if (playing) "pause" else "play")
+        favoriteButton.text = if (saved) "Saved" else "Favorite"
+        favoriteButton.contentDescription = favoriteButton.text
+        icon(favoriteButton, if (saved) "saved" else "favorite")
         message.text = state
     }
 }
