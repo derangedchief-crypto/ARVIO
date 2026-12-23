@@ -245,8 +245,7 @@ class HubIntegrationTest {
         fun watch() {
             sports.onEvent(event)
             assertTrue("Cached event must not scan the lineup again", matchTasks.isEmpty())
-            val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
-            dialog.listView.performItemClick(null, 0, 0)
+            assertFalse(descendants(controller.view).any { it is SportsChannelPicker })
         }
         watch()
         assertEquals(1, player.mediaItemCount)
@@ -262,6 +261,41 @@ class HubIntegrationTest {
         assertTrue(player.playWhenReady)
         assertFalse(descendants(controller.view).any { it is SportsScreen })
         assertEquals(View.VISIBLE, descendants(controller.view).filterIsInstance<GuideScreen>().single().visibility)
+        controller.close()
+        activity.pause().stop().destroy()
+    }
+
+    @Test fun sportsPickerBackCancelsAndSelectionTunesTheChosenManagedChannel() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val controller = StreamGuideController(
+            activity.get(), credentials, "sports-picker", { true }, {}, {},
+            providerClient = XtreamClient(Fixture(extraChannel = true)), executor = ImmediateExecutor(),
+            sportsScreenFactory = { ctx, art -> SportsScreen(ctx, art) { """{"events":[]}""" } },
+            sportsMatcher = ImmediateExecutor()
+        )
+        activity.get().setContentView(controller.view)
+        val main = shadowOf(android.os.Looper.getMainLooper())
+        main.idle()
+        descendants(controller.view).filterIsInstance<TvHomeScreen>().single().onSports()
+        main.idle()
+        val sports = descendants(controller.view).filterIsInstance<SportsScreen>().single()
+        val player = descendants(controller.view).filterIsInstance<PlayerView>().single().player!!
+        val event = SportsEvent("2", "NBA", "Fixture vs News 42", System.currentTimeMillis(),
+            "Live", true, false, listOf("Fixture", "News 42"), emptyList(), emptyList(), emptyList())
+        fun picker() = descendants(controller.view).filterIsInstance<SportsChannelPicker>().single()
+        sports.onEvent(event)
+        main.idle()
+        assertEquals(2, picker().channels.size)
+        controller.onBackPressed()
+        assertEquals(0, player.mediaItemCount)
+        assertTrue(sports.isShown)
+        assertFalse(descendants(sports).any { it is SportsChannelPicker })
+        sports.onEvent(event)
+        descendants(picker()).single { it.contentDescription == "News 42" }.performClick()
+        assertEquals("42.ts", player.currentMediaItem?.localConfiguration?.uri?.lastPathSegment)
+        assertEquals(View.GONE, sports.visibility)
+        controller.onBackPressed()
+        assertTrue(sports.isShown)
         controller.close()
         activity.pause().stop().destroy()
     }

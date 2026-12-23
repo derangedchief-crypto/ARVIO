@@ -126,6 +126,9 @@ fun HubStreamGuideScreen(
             },
             mobileControls = com.arflix.tv.util.detectDeviceType(context) != com.arflix.tv.util.DeviceType.TV,
             brandLogo = androidx.core.content.ContextCompat.getDrawable(context, com.arflix.tv.R.drawable.arvio_loading_logo),
+            sportsLogo = androidx.core.content.ContextCompat.getDrawable(context,
+                if (com.arflix.tv.branding.AppBrand.id.isBlank()) com.arflix.tv.R.drawable.hub_wordmark
+                else com.arflix.tv.R.drawable.arvio_loading_logo),
             onVoiceSearch = { callback ->
                 voiceResult = callback
                 try {

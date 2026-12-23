@@ -54,6 +54,7 @@ class StreamGuideController(
     private val sportsMatcher: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor(),
     private val onPlaybackEvent: (String) -> Unit = {},
     private val initialChannelId: String? = null,
+    private val sportsLogo: android.graphics.drawable.Drawable? = null,
 ) : ContextThemeWrapper(context, R.style.AppTheme) {
     private var pendingHubTune = initialChannelId != null || initialStreamUrl != null
     private val handler = Handler(Looper.getMainLooper())
@@ -329,31 +330,34 @@ class StreamGuideController(
                 }
             }
         }
-        sports = sportsScreenFactory(this, artwork).apply {
-            onBack = ::showTvHome
-            onGuide = ::showTvGuide
-            onPreviewEvent = { event -> findMatches(event) {} }
-            onEvent = { event ->
-                val request = ++selection
-                showMatching()
-                findMatches(event) { matches ->
-                    if (request == selection) {
-                        finishMatching()
-                        if (matches.isEmpty()) {
-                            track(AlertDialog.Builder(this@StreamGuideController).setTitle(event.title)
-                                .setMessage("${event.status}\n${event.networks.joinToString(", ")}\n\nNo matching guide listing or dedicated team channel was found.")
-                                .setPositiveButton("TV Guide") { _, _ -> showTvGuide() }
-                                .setNegativeButton("Close", null).show())
-                        } else {
-                            track(AlertDialog.Builder(this@StreamGuideController).setTitle(event.title)
-                                .setItems(matches.map { it.name }.toTypedArray()) { _, index ->
-                                    tune(matches[index])
-                                    enterFullscreen()
-                                }.setNegativeButton("Cancel", null).show())
-                        }
-                    }
+        fun playMatch(channel: Channel) {
+            if (sportsScreen !== sports || fullscreen || !authorized(channel.url) ||
+                channels.none { it.id == channel.id && it.url == channel.url }) return
+            tune(channel)
+            if (playingChannel == channel) enterFullscreen()
+        }
+        fun select(event: SportsEvent, autoplay: Boolean) {
+            val request = ++selection
+            sports.showMatching()
+            findMatches(event) { matches ->
+                if (request == selection && !fullscreen) {
+                    sports.finishMatching()
+                    if (autoplay && matches.size == 1) playMatch(matches.single())
+                    else sports.showPicker(event, matches, ::playMatch)
                 }
             }
+        }
+        sports = sportsScreenFactory(this, artwork).apply {
+            logo = sportsLogo ?: brandLogo?.constantState?.newDrawable()
+            onBack = ::showTvHome
+            onGuide = ::showTvGuide
+            onPreviewEvent = { event ->
+                selection++
+                finishMatching()
+                findMatches(event) {}
+            }
+            onEvent = { select(it, true) }
+            onChannels = { select(it, false) }
         }
         sportsScreen = sports
         tvHome.visibility = View.GONE
@@ -725,6 +729,7 @@ class StreamGuideController(
 
     fun onBackPressed() {
         if (destroyed) return
+        if (!fullscreen && sportsScreen?.dismissPicker() == true) return
         pendingHubTune = false
         if (capturingFrame) return
         if (renderedFrame && playingChannel != null) {
