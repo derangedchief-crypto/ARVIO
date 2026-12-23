@@ -50,11 +50,11 @@ fun HubLogo(modifier: Modifier = Modifier, stacked: Boolean = false) {
 }
 
 @Composable
-fun HubBackdrop(sunset: Boolean = false, activation: Boolean = false) {
+fun HubBackdrop(@androidx.annotation.DrawableRes artwork: Int = R.drawable.hub_dunes, activation: Boolean = false) {
     if (AppBrand.id.isNotBlank()) return
     Box(Modifier.fillMaxSize().background(HubSurface)) {
         val frame = if (activation) Modifier.fillMaxWidth().fillMaxHeight(.42f) else Modifier.fillMaxSize()
-        Image(painterResource(if (sunset) R.drawable.hub_sunset else R.drawable.hub_dunes),
+        Image(painterResource(artwork),
             null, frame, contentScale = ContentScale.Crop)
         val shade = if (activation) Brush.verticalGradient(
             0f to HubSurface.copy(alpha = .15f), .46f to HubSurface.copy(alpha = .15f), 1f to HubSurface

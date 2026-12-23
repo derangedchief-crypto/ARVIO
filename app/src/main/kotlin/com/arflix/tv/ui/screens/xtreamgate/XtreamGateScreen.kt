@@ -164,7 +164,7 @@ internal fun XtreamGateContent(
                 null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
             )
         } else {
-            HubBackdrop(sunset = true, activation = maxHeight > maxWidth)
+            HubBackdrop(artwork = com.arflix.tv.R.drawable.hub_sunset, activation = maxHeight > maxWidth)
         }
         val inset = if (wide) maxWidth * .063f else 24.dp
         val formWidth = if (wide) maxWidth * .38f else 420.dp

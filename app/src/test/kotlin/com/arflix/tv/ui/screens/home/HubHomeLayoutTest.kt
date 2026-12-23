@@ -95,8 +95,7 @@ class HubHomeLayoutTest {
         val scan = when (name) {
             "hub-tv" -> 415 to 60
             "hub-phone" -> 210 to 30
-            "picker-photos", "picker-manage" -> 260 to 90
-            "picker-phone" -> 300 to 30
+            "picker-photos" -> 250 to 120
             else -> null
         }
         if (scan != null) compose.waitUntil(timeoutMillis = 8000) {
@@ -205,24 +204,51 @@ class HubHomeLayoutTest {
         }
     }
     @Test fun photoPicker() = picker(false, true, false)
-    @Test fun managePicker() = picker(false, true, true)
+    @Test fun managePicker() = picker(false, false, true)
     @Test @Config(qualifiers = "w390dp-h844dp-port-mdpi")
-    fun mobilePicker() = picker(true, true, false)
+    fun mobilePicker() = picker(true, false, false)
+    @Test @Config(qualifiers = "w360dp-h740dp-port-mdpi")
+    fun fullMobilePicker() = picker(true, false, false, full = true)
+    @Test fun fullTvPicker() = picker(false, false, false, full = true)
 
     @Test @Config(qualifiers = "w384dp-h854dp-port-mdpi")
     fun disconnectedPhone() = picker(true, false, false, true)
     @Test fun disconnectedTv() = picker(false, false, false, true)
 
-    private fun picker(phone: Boolean, photos: Boolean, manage: Boolean, disconnected: Boolean = false) {
+    @Test fun profileSceneSurvivesRestorationAndChangesOnReentry() {
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        val visible = androidx.compose.runtime.mutableStateOf(true)
+        var scene = 0
+        restoration.setContent {
+            if (visible.value) {
+                val selected = com.arflix.tv.ui.screens.profile.rememberProfileScene()
+                androidx.compose.runtime.SideEffect { scene = selected }
+            }
+        }
+        val first = compose.runOnIdle { scene }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(first, scene)
+            visible.value = false
+        }
+        compose.runOnIdle { visible.value = true }
+        compose.runOnIdle { org.junit.Assert.assertNotEquals(first, scene) }
+    }
+
+    private fun picker(phone: Boolean, photos: Boolean, manage: Boolean, disconnected: Boolean = false, full: Boolean = false) {
         var selected = ""
         var choices = 0
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
-        val names = if (disconnected) listOf("Profile 1", "test kids") else listOf("Alex", "Sam", "Jamie", "Kids")
+        val names = when {
+            disconnected -> listOf("Profile 1", "test kids")
+            full -> listOf("Alex", "Sam", "Jamie", "Kids", "Chris")
+            else -> listOf("Alex", "Sam", "Jamie", "Kids")
+        }
         val profiles = names.mapIndexed { i, name ->
             val photo = photos && art != null && i < 3
-            if (photo) File(art, "head${listOf(11,47,12)[i]}.jpg")
+            if (photo) File(art, "a${listOf(3,15,35)[i]}-1.jpg")
                 .copyTo(com.arflix.tv.util.ProfileAvatarFiles.localFile(context, name, 1L), overwrite = true)
-            com.arflix.tv.data.model.Profile(id = name, name = name, avatarId = if (disconnected) listOf(77,1)[i] else listOf(7,3,16,6)[i],
+            com.arflix.tv.data.model.Profile(id = name, name = name, avatarId = if (disconnected) listOf(77,1)[i] else listOf(7,3,16,6,77)[i],
                 avatarImageVersion = if (photo) 1L else 0L, isLocked = !disconnected && i == 0, isKidsProfile = name.contains("kids", true))
         }
         val requesters = List(6) { androidx.compose.ui.focus.FocusRequester() }
@@ -244,9 +270,20 @@ class HubHomeLayoutTest {
         if (!phone) compose.runOnIdle { requesters[0].requestFocus() }
         compose.onNodeWithText(names.last()).assertIsDisplayed()
         if (disconnected) compose.onNodeWithText(context.getString(com.arflix.tv.R.string.connect_to_cloud)).assertIsDisplayed()
-        if (!manage && !phone) compose.onNodeWithText("Add").assertIsDisplayed()
+        if (!manage && !full) compose.onNodeWithText("Add").assertIsDisplayed()
+        if (full) {
+            compose.onNodeWithText("Add").assertDoesNotExist()
+            compose.onNodeWithText("Manage Profiles").assertIsDisplayed()
+        }
         if (!phone) compose.onNodeWithText(names.first()).assertIsFocused()
-        capture(when { disconnected -> if (phone) "pair-phone" else "pair-tv"; phone -> "picker-phone"; manage -> "picker-manage"; photos -> "picker-photos"; else -> "picker-builtins" })
+        capture(when {
+            full -> if (phone) "full-phone" else "full-tv"
+            disconnected -> if (phone) "pair-phone" else "pair-tv"
+            phone -> "picker-phone"
+            manage -> "picker-manage"
+            photos -> "picker-photos"
+            else -> "picker-builtins"
+        })
         if (phone) compose.onNodeWithText(names[1]).performTouchInput { click() }
         else compose.onRoot().performKeyInput {
             pressKey(Key.DirectionRight)

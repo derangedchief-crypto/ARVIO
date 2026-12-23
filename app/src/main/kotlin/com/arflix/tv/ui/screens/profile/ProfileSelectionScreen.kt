@@ -22,9 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.Image
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +42,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -245,7 +243,7 @@ fun ProfileSelectionScreen(
                             scaleY = currentScale
                         }
                         .size(avatarBaseSize)
-                        .clip(RoundedCornerShape(8.dp)),
+                        .clip(CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     ProfileAvatarVisual(
@@ -366,6 +364,29 @@ fun ProfileSelectionScreen(
     }
 }
 
+private val profileScenes = listOf(
+    R.drawable.hub_dunes, R.drawable.hub_scene_forest, R.drawable.hub_scene_spiderverse,
+    R.drawable.hub_scene_coco, R.drawable.hub_scene_avengers, R.drawable.hub_scene_galaxy,
+    R.drawable.hub_scene_zootopia
+)
+
+@Composable
+internal fun rememberProfileScene(): Int {
+    val context = LocalContext.current
+    val preferences = remember(context) {
+        context.getSharedPreferences("hub_artwork", android.content.Context.MODE_PRIVATE)
+    }
+    // Save the slot rather than a generated resource ID, which can change between builds.
+    val slot = rememberSaveable {
+        val previous = preferences.getInt("last_profile_scene", -1)
+        profileScenes.indices.filterNot { it == previous }.random()
+    }
+    LaunchedEffect(slot) {
+        preferences.edit().putInt("last_profile_scene", slot).apply()
+    }
+    return profileScenes[slot]
+}
+
 @Composable
 internal fun ProfilePicker(
     state: ProfileUiState,
@@ -382,25 +403,26 @@ internal fun ProfilePicker(
 ) {
     val context = LocalContext.current
     BoxWithConstraints(modifier.fillMaxSize().background(Color(0xFF08090D))) {
-        val phone = maxWidth < 650.dp && maxHeight > maxWidth
+        val phone = maxHeight > maxWidth
         val compact = maxHeight < 450.dp
         val manage = state.isManageMode
-        val pair = state.profiles.size in 1..2 && !manage
-        val stacked = phone && pair
-        val side = maxWidth * when { phone -> .054f; manage -> .065f; else -> .082f }
+        val profiles = state.profiles
+        val columns = if (phone) 2 else profiles.size.coerceIn(2, 5)
+        val rows = (profiles.size + columns - 1) / columns
+        val side = maxWidth * if (phone) .054f else .082f
         val gap = maxWidth * if (phone) .045f else .019f
         val canAdd = state.profiles.size < 5 && !manage
         val available = maxWidth - side * 2
-        val slots = maxOf(if (pair) 3 else 4, state.profiles.size)
-        val width = if (stacked) available else if (phone) (available - gap) / 2 else
-            ((available - gap * (slots - 1 + if (canAdd) 1 else 0)) / (slots + if (canAdd) .49f else 0f))
-                .coerceAtMost(maxHeight * if (pair) .39f else .32f)
-        val height = if (stacked) (maxHeight * .205f).coerceIn(128.dp, 210.dp)
-            else width * when { pair -> 1.08f; phone || manage -> 1.17f; else -> 1.27f }
+        val heightLimit = when (rows) {
+            3 -> .13f
+            2 -> .19f
+            else -> .33f
+        }
+        val width = minOf((available - gap * (columns - 1)) / columns, maxHeight * heightLimit, 204.dp)
         val screenHeight = maxHeight
         val screenWidth = maxWidth
         if (com.arflix.tv.branding.AppBrand.id.isBlank()) {
-            HubBackdrop(sunset = true)
+            HubBackdrop(artwork = rememberProfileScene())
         } else {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 listOf(Color(0xFF171A24), Color(0xFF07080B)))))
@@ -422,56 +444,42 @@ internal fun ProfilePicker(
                 }
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = side),
-                horizontalAlignment = if (pair && !phone) Alignment.CenterHorizontally else Alignment.Start) {
-                Spacer(Modifier.height(screenHeight * if (phone && !stacked) .012f else .055f))
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(screenHeight * when { phone && rows == 1 -> .15f; phone -> .012f; compact -> .01f; else -> .055f }))
                 Text(stringResource(if (manage) R.string.manage_profiles else R.string.whos_watching),
                     fontSize = if (phone) 28.sp else (screenHeight.value * .075f).coerceIn(24f, 56f).sp,
                     color = Color.White, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(screenHeight * if (phone) .032f else .076f))
+                Spacer(Modifier.height(screenHeight * if (compact || rows > 1) .035f else .065f))
                 if (state.isLoading) {
-                    Text(stringResource(R.string.loading_profile), color = Color.White, modifier = Modifier.height(height))
+                    Text(stringResource(R.string.loading_profile), color = Color.White, modifier = Modifier.height(width))
                 } else {
-                    val columns = if (stacked) 1 else if (phone) 2 else 5
-                    val profiles = state.profiles
-                    val count = profiles.size + if (canAdd && !phone) 1 else 0
-                    repeat((count + columns - 1) / columns) { line ->
+                    repeat(rows) { line ->
                         if (line > 0) Spacer(Modifier.height(gap))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap,
-                            if (pair) Alignment.CenterHorizontally else Alignment.Start)) {
-                            for (index in line * columns until minOf(count, (line + 1) * columns)) {
-                                val profile = profiles.getOrNull(index)
-                                if (profile == null) {
-                                    PickerButton(stringResource(R.string.add), onAdd,
-                                        Modifier.size(width * .49f, height).focusRequester(requesters[index]), true)
-                                } else {
-                                    val scene = when {
-                                        profile.isKidsProfile -> R.drawable.hub_portrait_3
-                                        index % 3 == 0 -> R.drawable.hub_portrait_0
-                                        index % 3 == 1 -> R.drawable.hub_portrait_1
-                                        else -> R.drawable.hub_portrait_2
-                                    }
-                                    PortraitCard(profile, width, height, scene, manage,
-                                        lastUsed = !manage && state.activeProfile?.id == profile.id,
-                                        stacked = stacked,
-                                        modifier = Modifier.focusRequester(requesters[index])
-                                            .graphicsLayer { alpha = if (transitionId == profile.id) 0f else 1f },
-                                        onPosition = { onPosition(profile.id, it) },
-                                        onFocus = { onPreload(profile) }, onChoose = { onChoose(profile) })
-                                }
+                            Alignment.CenterHorizontally)) {
+                            for (index in line * columns until minOf(profiles.size, (line + 1) * columns)) {
+                                val profile = profiles[index]
+                                ProfileCircle(profile, width, manage,
+                                    lastUsed = !manage && state.activeProfile?.id == profile.id,
+                                    modifier = Modifier.focusRequester(requesters[index])
+                                        .graphicsLayer { alpha = if (transitionId == profile.id) 0f else 1f },
+                                    onPosition = { onPosition(profile.id, it) },
+                                    onFocus = { onPreload(profile) }, onChoose = { onChoose(profile) })
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(screenHeight * when { compact || manage -> .025f; phone -> .04f; else -> .075f }))
+                Spacer(Modifier.height(screenHeight * when { compact || manage -> .025f; phone && rows == 1 -> .1f; phone -> .04f; else -> .075f }))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     PickerButton(stringResource(if (manage) R.string.done else R.string.manage_profiles),
-                        onManage, if (phone) Modifier.weight(1f) else Modifier)
-                    if (phone && canAdd) PickerButton("+ " + stringResource(R.string.add), onAdd,
-                        Modifier.width(available * .32f).focusRequester(requesters[state.profiles.size]))
-                    if (!phone && !cloudConnected) PickerButton(stringResource(R.string.connect_to_cloud), onCloud)
+                        onManage, if (phone) Modifier.weight(1f) else Modifier, icon = if (!manage) Icons.Default.Edit else null)
+                    if (canAdd) PickerButton(stringResource(R.string.add), onAdd,
+                        Modifier.width(if (phone) available * .32f else 100.dp).focusRequester(requesters[state.profiles.size]),
+                        icon = Icons.Default.Add)
+                    if (!phone && !cloudConnected) PickerButton(stringResource(R.string.connect_to_cloud), onCloud, icon = Icons.Default.Cloud)
                 }
                 if (phone && !cloudConnected) {
-                    Spacer(Modifier.height(screenHeight * if (stacked) .055f else .015f))
+                    Spacer(Modifier.height(screenHeight * if (rows == 1) .03f else .015f))
                     Row(Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(24.dp))
                         .clickable(onClick = onCloud).padding(horizontal = 14.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -487,73 +495,53 @@ internal fun ProfilePicker(
 }
 
 @Composable
-private fun PickerButton(label: String, click: () -> Unit, modifier: Modifier = Modifier, tile: Boolean = false) {
+private fun PickerButton(label: String, click: () -> Unit, modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(if (tile) 13.dp else 7.dp)
-    Box(modifier.then(if (tile) Modifier else Modifier.height(44.dp))
+    val shape = RoundedCornerShape(24.dp)
+    Box(modifier.height(48.dp)
         .onFocusChanged { focused = it.isFocused }
-        .clip(shape).background(if (focused) HubRed else if (tile) Color(0xFF1B1D26) else Color(0xFF292D37))
+        .clip(shape).background(if (focused) HubRed else Color(0xCC22252F))
         .border(if (focused) 3.dp else 1.dp,
-            if (focused) Color.White else if (tile) Color(0xFF48454A) else Color.Transparent, shape)
-        .clickable(onClick = click).padding(horizontal = if (tile) 0.dp else 14.dp),
+            if (focused) Color.White else Color.White.copy(.15f), shape)
+        .clickable(onClick = click).padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center) {
-        if (tile) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Default.Add, null, Modifier.size(32.dp), tint = Color.White)
-            Spacer(Modifier.height(6.dp))
-            Text(stringResource(R.string.add), color = Color.White, fontSize = 15.sp)
-        } else Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
-            textAlign = TextAlign.Center)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = Color.White)
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+                textAlign = TextAlign.Center)
+        }
     }
 }
 
 @Composable
-private fun PortraitCard(
-    profile: Profile, width: Dp, height: Dp, scene: Int, manage: Boolean, lastUsed: Boolean,
-    stacked: Boolean, modifier: Modifier, onPosition: (LayoutCoordinates) -> Unit, onFocus: () -> Unit, onChoose: () -> Unit
+private fun ProfileCircle(
+    profile: Profile, width: Dp, manage: Boolean, lastUsed: Boolean,
+    modifier: Modifier, onPosition: (LayoutCoordinates) -> Unit, onFocus: () -> Unit, onChoose: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(13.dp)
     Column(modifier.width(width).onFocusChanged {
         if (it.isFocused && !focused) onFocus()
         focused = it.isFocused
-    }.clickable(onClick = onChoose)) {
-        Box(Modifier.size(width, height).onGloballyPositioned(onPosition)
-            .clip(shape).border(3.dp, if (focused) Color.White else Color.Transparent, shape)) {
-            if (stacked) {
-                Image(painterResource(scene), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-                    listOf(Color(0xF2090B12), Color(0xB5090B12), Color(0x22090B12)))))
-                Box(Modifier.align(Alignment.CenterEnd).padding(end = width * .045f)
-                    .size(minOf(height * .76f, width * .38f)).clip(androidx.compose.foundation.shape.CircleShape)) {
-                    if (profile.avatarImageVersion <= 0L && profile.avatarId > 0) {
-                        com.arflix.tv.ui.components.AvatarIcon(profile.avatarId, Modifier.padding(8.dp))
-                    } else {
-                        ProfileAvatarVisual(profile, iconPadding = 8.dp)
-                    }
-                }
-            } else ProfileAvatarVisual(profile, iconPadding = width * .12f, portraitScene = scene)
-            if (!stacked) {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to Color.Transparent, .5f to Color.Transparent, 1f to Color(0xF4070910))))
-            }
-            if (lastUsed) Text(stringResource(R.string.profile_last_used).uppercase(),
-                modifier = Modifier.padding(12.dp).background(HubRed, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 7.dp, vertical = 4.dp),
-                color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp)
-            Row(Modifier.align(if (stacked) Alignment.CenterStart else Alignment.BottomStart)
-                .fillMaxWidth(if (stacked) .58f else 1f).padding(width * if (stacked) .05f else .09f),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(profile.name, modifier = Modifier.weight(1f), maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = Color.White,
-                    fontSize = (width.value * .116f).coerceIn(14f, 24f).sp, fontWeight = FontWeight.Bold)
-                if (profile.isLocked) Icon(Icons.Default.Lock, null, Modifier.size(18.dp), tint = Color.White)
-            }
+    }.clickable(onClick = onChoose), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(width * .85f).onGloballyPositioned(onPosition)
+            .border(if (focused) 4.dp else 1.dp, if (focused) Color.White else Color.White.copy(.25f), CircleShape)
+            .padding(7.dp).clip(CircleShape)) {
+            ProfileAvatarVisual(profile, iconPadding = width * .12f)
         }
-        if (manage) {
-            Spacer(Modifier.height(10.dp))
-            Text(stringResource(R.string.profile_edit_title), modifier = Modifier.fillMaxWidth()
-                .background(if (focused) HubRed else Color(0xFF292D37), RoundedCornerShape(7.dp))
-                .padding(vertical = 10.dp), textAlign = TextAlign.Center, color = Color.White, fontSize = 14.sp)
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (profile.isLocked) Icon(Icons.Default.Lock, null, Modifier.size(16.dp), tint = Color.White)
+            Text(profile.name, color = Color.White, fontWeight = FontWeight.SemiBold,
+                fontSize = (width.value * .13f).coerceIn(16f, 23f).sp, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        if (lastUsed || manage) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (manage) Icon(Icons.Default.Edit, null, Modifier.size(14.dp), tint = Color.White)
+            else Box(Modifier.size(7.dp).background(HubRed, CircleShape))
+            Text(stringResource(if (manage) R.string.profile_edit_title else R.string.profile_last_used),
+                color = Color(0xFFC8CAD2), fontSize = 13.sp)
         }
     }
 }
