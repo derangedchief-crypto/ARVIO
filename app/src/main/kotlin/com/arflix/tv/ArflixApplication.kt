@@ -255,7 +255,7 @@ class ArflixApplication : Application(), Configuration.Provider, ImageLoaderFact
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(if (isTvDevice) 128L * 1024L * 1024L else 96L * 1024L * 1024L)
+                    .maxSizeBytes(OkHttpProvider.IMAGE_DISK_CACHE_SIZE)
                     .build()
             }
             .crossfade(false)

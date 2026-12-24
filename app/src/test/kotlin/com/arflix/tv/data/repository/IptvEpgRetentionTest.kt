@@ -27,6 +27,52 @@ class IptvEpgRetentionTest {
     }
     @After fun close() { index.close() }
 
+    @Test fun failedCopyRollsBackToOriginalGuide() = kotlinx.coroutines.runBlocking {
+        val db = index.writableDatabase
+        index.mergeChannels("one", mapOf("a" to IptvNowNext(now = programme("Saved"))), now)
+        // Simulate a legacy table with a damaged row that the replacement cannot accept.
+        db.execSQL("CREATE TABLE legacy AS SELECT * FROM epg_programs")
+        db.execSQL("DROP TABLE epg_programs")
+        db.execSQL("ALTER TABLE legacy RENAME TO epg_programs")
+        db.execSQL("INSERT INTO epg_programs SELECT * FROM epg_programs")
+        try {
+            index.compactStorage()
+            fail("Duplicate primary key must abort the migration")
+        } catch (_: android.database.sqlite.SQLiteConstraintException) { }
+        assertEquals(2, index.countPrograms("one"))
+        assertEquals("Saved", index.loadWindow("one", setOf("a"), now, now + 1000).getValue("a").first().title)
+    }
+
+    @Test fun compactExistingIndexPreservesBothProfilesAfterReopen() = kotlinx.coroutines.runBlocking {
+        val db = index.writableDatabase
+        db.execSQL("DROP TABLE epg_programs")
+        db.execSQL("""CREATE TABLE epg_programs(source_key TEXT NOT NULL, generation INTEGER NOT NULL,
+            channel_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
+            title TEXT NOT NULL, description TEXT,
+            PRIMARY KEY(source_key,generation,channel_id,start_ms,end_ms,title))""")
+        db.execSQL("CREATE INDEX idx_epg_programs_window ON epg_programs(source_key,generation,channel_id,start_ms,end_ms)")
+        val keys = listOf("one", "two").map { "$it|${"a".repeat(64)}" }
+        keys.forEach { key ->
+            index.mergeChannels(key, mapOf("a" to IptvNowNext(now = programme(key))), now)
+            db.execSQL("""WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<6000)
+                INSERT INTO epg_programs SELECT source_key,generation,'ch-'||i,start_ms,end_ms,title,'Synopsis'
+                FROM epg_programs,n WHERE source_key=? AND channel_id='a'""", arrayOf(key))
+        }
+        fun size() = db.compileStatement("PRAGMA page_count").use { it.simpleQueryForLong() }
+        val before = size()
+        index.compactStorage()
+        index.compactStorage()
+        assertTrue("Expected fewer SQLite pages: $before -> ${size()}", size() < before)
+        index.close()
+        index = IptvEpgIndex(RuntimeEnvironment.getApplication())
+        keys.forEach { key ->
+            assertEquals(6001, index.countPrograms(key))
+            val row = index.loadWindow(key, setOf("ch-6000"), now, now + 1000).getValue("ch-6000").single()
+            assertEquals(key, row.title)
+            assertEquals("Synopsis", row.description)
+        }
+    }
+
     @Test fun shortRefreshPreservesOtherChannelAndLaterProgrammes() {
         val live = programme("Now")
         val later = programme("Later", 7_200_000)

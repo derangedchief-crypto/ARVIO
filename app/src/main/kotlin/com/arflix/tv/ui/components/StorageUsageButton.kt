@@ -1,6 +1,7 @@
 package com.arflix.tv.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -37,12 +38,12 @@ internal fun StorageUsageButton() {
         onDismissRequest = { visible = false },
         title = { Text("Storage usage") },
         text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).focusable(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val measured = report
                 if (measured == null) Text("Measuring local app files…") else {
                     Text("Private files: ${storageSize(measured.totalBytes)} (approximate)")
-                    StorageUsage.labels.forEach { (key, label) ->
+                    StorageUsage.labels.entries.sortedByDescending { measured.bytes.getValue(it.key) }.forEach { (key, label) ->
                         Text("$label: ${storageSize(measured.bytes.getValue(key))}")
                     }
                     if (!measured.complete) Text("Partial scan; some files could not be measured. Totals are a lower bound.")
@@ -54,4 +55,4 @@ internal fun StorageUsageButton() {
     )
 }
 
-private fun storageSize(bytes: Long): String = String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
+private fun storageSize(bytes: Long): String = String.format(Locale.ROOT, "%.1f MiB", bytes / (1024.0 * 1024.0))

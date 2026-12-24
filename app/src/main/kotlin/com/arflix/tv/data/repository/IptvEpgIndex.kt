@@ -32,7 +32,9 @@ internal class IptvEpgIndex(context: Context) : SQLiteOpenHelper(
         val refreshStartedAtMs: Long,
     )
 
-    override fun onCreate(db: SQLiteDatabase) {
+    // The primary key already starts with every column of the old window index.
+    // Store the payload in that same tree instead of storing long profile/channel keys three times.
+    private fun createProgramTable(db: SQLiteDatabase) {
         db.execSQL(
             """
             CREATE TABLE epg_programs (
@@ -44,12 +46,13 @@ internal class IptvEpgIndex(context: Context) : SQLiteOpenHelper(
                 title TEXT NOT NULL,
                 description TEXT,
                 PRIMARY KEY(source_key, generation, channel_id, start_ms, end_ms, title)
-            )
+            ) WITHOUT ROWID
             """.trimIndent()
         )
-        db.execSQL(
-            "CREATE INDEX idx_epg_programs_window ON epg_programs(source_key, generation, channel_id, start_ms, end_ms)"
-        )
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        createProgramTable(db)
         db.execSQL(
             """
             CREATE TABLE epg_sources (
@@ -61,6 +64,36 @@ internal class IptvEpgIndex(context: Context) : SQLiteOpenHelper(
             )
             """.trimIndent()
         )
+    }
+
+    /** Optional physical layout change, compatible with existing v4 readers. Keep database
+     * opening cheap and usable even when there isn't room to make a transactional copy. */
+    suspend fun compactStorage() = snapshotMutex.withLock {
+        val db = writableDatabase
+        val path = File(db.path)
+        fun scalar(sql: String) = db.compileStatement(sql).use { it.simpleQueryForLong() }
+        fun hasRoom(bytes: Long) = path.usableSpace > 2 * bytes + 64L * 1024 * 1024
+        if (scalar("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='epg_programs' AND upper(sql) NOT LIKE '%WITHOUT ROWID%'") != 0L) {
+            if (!hasRoom(path.length())) return@withLock
+            val job = currentCoroutineContext()
+            db.runInTransaction {
+                execSQL("ALTER TABLE epg_programs RENAME TO old_programs")
+                createProgramTable(this)
+                execSQL("""INSERT INTO epg_programs
+                    SELECT source_key,generation,channel_id,start_ms,end_ms,title,description
+                    FROM old_programs""")
+                job.ensureActive()
+                execSQL("DROP TABLE old_programs")
+            }
+        }
+        // VACUUM runs outside the transaction. Retry later if interrupted or low on disk.
+        val free = scalar("PRAGMA freelist_count")
+        if (free < 256) return@withLock
+        val pages = scalar("PRAGMA page_count")
+        if (free * 4 >= pages && hasRoom((pages - free) * db.pageSize)) {
+            currentCoroutineContext().ensureActive()
+            db.execSQL("VACUUM")
+        }
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {

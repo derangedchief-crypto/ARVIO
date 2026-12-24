@@ -12,10 +12,12 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 
+/** The SQLite file is valid only for the duration of the withSnapshot callback. */
 internal data class ServerGuideSnapshot(val file: File, val hash: String, val fresh: Boolean)
 
 /** Immutable, verified last-good server files survive refreshes and process restarts. */
@@ -40,14 +42,8 @@ internal class ServerGuideSnapshotCache(context: Context, client: OkHttpClient, 
                 cleanedPendingFiles = true
             }
             val savedHash = prefs.getString("hash", null)?.takeIf { hashPattern.matches(it) }
-            val savedFile = savedHash?.let { File(directory, "server-$it.sqlite") }
-            val candidates = (listOfNotNull(savedFile) + directory.listFiles().orEmpty()
-                .filter { it.name.startsWith("server-") && it.extension == "sqlite" }
-                .sortedByDescending { it.lastModified() }).distinct()
-            val saved = candidates.firstNotNullOfOrNull { file ->
-                val hash = file.name.removePrefix("server-").removeSuffix(".sqlite")
-                if (hashPattern.matches(hash) && validDatabase(file, integrity = true)) ServerGuideSnapshot(file, hash, false) else null
-            }
+            val candidates = directory.listFiles().orEmpty().filter { owned.matches(it.name) }
+                .sortedWith(compareByDescending<File> { hashOf(it) == savedHash }.thenByDescending { it.lastModified() })
             progress(IptvLoadProgress("Checking server guide cache", 0))
             val manifest = try {
                 http.newCall(Request.Builder().url(url.substringBeforeLast('/') + "/manifest").build()).execute().use { response ->
@@ -59,86 +55,115 @@ internal class ServerGuideSnapshotCache(context: Context, client: OkHttpClient, 
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { null }
-            if (saved != null && manifest?.first == saved.hash) {
-                progress(IptvLoadProgress("Server guide unchanged — using saved cache", 55))
-                return@withLock useAndRetire(saved.copy(fresh = true), accepted, use)
-            }
-            if (saved != null && manifest == null) {
-                progress(IptvLoadProgress("Server unavailable — keeping saved guide", 55))
-                return@withLock useAndRetire(saved, accepted, use)
-            }
-            val compressed = File.createTempFile("pending-guide-", ".gz", directory)
             val staged = File.createTempFile("pending-guide-", ".sqlite", directory)
-            var snapshot: ServerGuideSnapshot? = null
             try {
-                val digest = MessageDigest.getInstance("SHA-256")
-                http.newCall(Request.Builder().url(url).header("Accept-Encoding", "identity").build()).execute().use { response ->
-                    check(response.isSuccessful) { "Server guide HTTP ${response.code}" }
-                    val body = requireNotNull(response.body) { "Server guide response was empty" }
-                    val total = body.contentLength().takeIf { it > 0 } ?: manifest?.second ?: 0L
-                    var bytes = 0L
-                    var lastReport = 0L
-                    var lastReportAt = 0L
-                    body.byteStream().use { input -> compressed.outputStream().use { output ->
+                val matching = candidates.firstOrNull {
+                    (manifest == null || hashOf(it) == manifest.first) && prepare(it, staged)
+                }
+                if (matching != null) {
+                    progress(IptvLoadProgress("Using saved guide cache", 55))
+                    return@withLock useSaved(matching, staged, manifest != null, accepted, use)
+                }
+                val compressed = File.createTempFile("pending-guide-", ".gz", directory)
+                try {
+                    val hash = try {
+                        download(compressed, manifest, progress).also {
+                            check(prepare(compressed, staged)) { "Invalid server guide database" }
+                        }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) {
+                        compressed.delete()
+                        val previous = candidates.firstOrNull { prepare(it, staged) } ?: return@withLock null
+                        progress(IptvLoadProgress("Update unavailable — using saved guide cache", 55))
+                        return@withLock useSaved(previous, staged, false, accepted, use)
+                    }
+                    // Never accumulate rejected or interrupted versions alongside the last good guide.
+                    val result = use(ServerGuideSnapshot(staged, hash, true))
+                    currentCoroutineContext().ensureActive()
+                    if (accepted(result)) {
+                        val target = File(directory, "server-$hash.sqlite.gz")
+                        if (compressed.renameTo(target)) retireOthers(target)
+                    }
+                    result
+                } finally { compressed.delete() }
+            } finally { SQLiteDatabase.deleteDatabase(staged) }
+        } }
+
+    private val owned = Regex("server-[a-fA-F0-9]{64}\\.sqlite(\\.gz)?")
+    private fun hashOf(file: File) = file.name.removePrefix("server-").substringBefore('.').lowercase()
+
+    private suspend fun download(compressed: File, manifest: Pair<String, Long>?,
+        progress: (IptvLoadProgress) -> Unit): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        http.newCall(Request.Builder().url(url).header("Accept-Encoding", "identity").build()).execute().use { response ->
+            check(response.isSuccessful) { "Server guide HTTP ${response.code}" }
+            val body = requireNotNull(response.body) { "Server guide response was empty" }
+            val total = body.contentLength().takeIf { it > 0 } ?: manifest?.second ?: 0L
+            var bytes = 0L
+            var lastReport = 0L
+            var lastReportAt = 0L
+            body.byteStream().use { input -> compressed.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    digest.update(buffer, 0, count)
+                    bytes += count
+                    if ((bytes - lastReport >= 256 * 1024 && System.currentTimeMillis() - lastReportAt >= 250) || bytes == total) {
+                        lastReport = bytes
+                        lastReportAt = System.currentTimeMillis()
+                        val percent = if (total > 0) (bytes * 45 / total).toInt().coerceAtMost(45) else 1
+                        progress(IptvLoadProgress("Downloading server guide (${bytes / 1024} KB" +
+                            (if (total > 0) "/${total / 1024} KB)" else ")"), percent))
+                    }
+                }
+            } }
+        }
+        val hash = digest.digest().joinToString("") { "%02x".format(it) }
+        check(manifest == null || manifest.first == hash) { "Server guide changed or download was incomplete" }
+        return hash
+    }
+
+    private suspend fun prepare(file: File, staged: File): Boolean {
+        if (file.extension == "sqlite") return validDatabase(file, integrity = true)
+        return try {
+            // New downloads were hashed during transfer. Check retained bytes during extraction.
+            val digest = if (owned.matches(file.name)) MessageDigest.getInstance("SHA-256") else null
+            file.inputStream().buffered().use { source ->
+                val compressed = if (digest == null) source else DigestInputStream(source, digest)
+                GZIPInputStream(compressed, 64 * 1024).use { input ->
+                    staged.outputStream().use { output ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
                             currentCoroutineContext().ensureActive()
                             val count = input.read(buffer)
                             if (count < 0) break
                             output.write(buffer, 0, count)
-                            digest.update(buffer, 0, count)
-                            bytes += count
-                            if ((bytes - lastReport >= 256 * 1024 && System.currentTimeMillis() - lastReportAt >= 250) || bytes == total) {
-                                lastReport = bytes
-                                lastReportAt = System.currentTimeMillis()
-                                val percent = if (total > 0) (bytes * 45 / total).toInt().coerceAtMost(45) else 1
-                                progress(IptvLoadProgress("Downloading server guide (${bytes / 1024} KB" +
-                                    (if (total > 0) "/${total / 1024} KB)" else ")"), percent))
-                            }
                         }
-                    } }
-                }
-                val hash = digest.digest().joinToString("") { "%02x".format(it) }
-                check(manifest == null || manifest.first == hash) { "Server guide changed or download was incomplete" }
-                progress(IptvLoadProgress("Preparing downloaded guide cache", 48))
-                GZIPInputStream(compressed.inputStream()).use { input -> staged.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
                     }
-                } }
-                check(validDatabase(staged, integrity = true)) { "Invalid server guide database" }
-                val target = File(directory, "server-$hash.sqlite")
-                check(staged.renameTo(target)) { "Could not retain downloaded guide" }
-                snapshot = ServerGuideSnapshot(target, hash, true)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) {
-                snapshot = saved
-                if (saved != null) progress(IptvLoadProgress("Update unavailable — using saved guide cache", 55))
-            } finally {
-                compressed.delete()
-                SQLiteDatabase.deleteDatabase(staged)
+                }
             }
-            val selected = snapshot ?: return@withLock null
-            useAndRetire(selected, accepted, use)
-        } }
+            if (digest != null && digest.digest().joinToString("") { "%02x".format(it) } != hashOf(file)) return false
+            validDatabase(staged, integrity = true)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { false }
+    }
 
-    private suspend fun <T> useAndRetire(snapshot: ServerGuideSnapshot, accepted: (T) -> Boolean,
+    private suspend fun <T> useSaved(saved: File, staged: File, fresh: Boolean, accepted: (T) -> Boolean,
         use: suspend (ServerGuideSnapshot) -> T): T {
-        val result = use(snapshot)
-        // Only retire old files AFTER the caller successfully installs a usable
-        // replacement. Exceptions, cancellation and empty imports keep fallback.
-        if (accepted(result)) {
-            if (prefs.edit().putString("hash", snapshot.hash).commit()) {
-                directory.listFiles().orEmpty().filter {
-                    it != snapshot.file && it.name.matches(Regex("server-[a-fA-F0-9]{64}\\.sqlite"))
-                }.forEach { SQLiteDatabase.deleteDatabase(it) }
-            }
-        }
+        val result = use(ServerGuideSnapshot(if (saved.extension == "gz") staged else saved, hashOf(saved), fresh))
+        currentCoroutineContext().ensureActive()
+        if (accepted(result)) retireOthers(saved)
         return result
+    }
+
+    private fun retireOthers(saved: File) {
+        if (!prefs.edit().putString("hash", hashOf(saved)).commit()) return
+        directory.listFiles().orEmpty().filter { it != saved && owned.matches(it.name) }.forEach {
+            if (it.extension == "gz") it.delete() else SQLiteDatabase.deleteDatabase(it)
+        }
     }
 
     private fun validDatabase(file: File, integrity: Boolean = false): Boolean = try {

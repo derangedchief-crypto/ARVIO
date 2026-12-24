@@ -28,6 +28,11 @@ class IptvEpgRefreshWorker @AssistedInject constructor(
         // cannot cancel it, and overlapping worker/UI requests cannot duplicate it.
         iptvRepository.prefetchFreshStartupData()
         iptvRepository.requestGuideRefresh().join()
+        try {
+            iptvRepository.compactGuideStorage()
+        } catch (_: android.database.SQLException) {
+            // Optional maintenance must not trigger another provider refresh.
+        }
         if (iptvRepository.guideRefreshState.value.failed) Result.retry() else Result.success()
     } catch (error: Throwable) {
         if (error is kotlinx.coroutines.CancellationException) {

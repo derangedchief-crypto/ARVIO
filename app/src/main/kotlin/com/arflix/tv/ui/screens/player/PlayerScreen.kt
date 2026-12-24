@@ -5531,7 +5531,7 @@ private object PlaybackCacheSingleton {
         return instance ?: synchronized(this) {
             instance ?: run {
                 val cacheDir = java.io.File(context.applicationContext.cacheDir, "media3_playback_cache").apply { mkdirs() }
-                val evictor = LeastRecentlyUsedCacheEvictor(256L * 1024L * 1024L)
+                val evictor = LeastRecentlyUsedCacheEvictor(64L * 1024L * 1024L)
                 SimpleCache(cacheDir, evictor, StandaloneDatabaseProvider(context.applicationContext)).also {
                     instance = it
                 }

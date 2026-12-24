@@ -3963,6 +3963,10 @@ class IptvRepository @Inject constructor(
         }
     }
 
+    internal suspend fun compactGuideStorage() = withContext(Dispatchers.IO) {
+        if (!epgPlaybackGate.shouldYieldToPlayback()) epgIndex.compactStorage()
+    }
+
     suspend fun prefetchFreshStartupData() {
         requestLaunchContentRefresh().join()
         // A profile/config switch may have happened while joining the previous

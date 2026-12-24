@@ -47,10 +47,14 @@ class CatalogueDiskFileTest {
         data("databases/guide-wal", 7); data("cache/required-updates/a.apk", 11)
         data("shared_prefs/private.xml", 5); data("cache/epg_1.xml", 13)
         data("cache/epg_1.xmltv", 19); data("cache/epg_2.xmltv.tmp", 3)
+        data("no_backup/streamguide-profile.json", 20); data("cache/media3_playback_cache/1", 30)
+        data("databases/arvio_iptv_epg_index.db-wal", 10)
         val outside = temporary.newFile().apply { writeBytes(ByteArray(100)) }
         Files.createSymbolicLink(File(root, "cache/link").toPath(), outside.toPath())
         val report = StorageUsage.scan(root)
-        assertTrue(report.complete); assertEquals(98L, report.totalBytes)
+        assertTrue(report.complete); assertEquals(158L, report.totalBytes)
+        assertEquals(20L, report.bytes["live_tv"]); assertEquals(30L, report.bytes["playback"])
+        assertEquals(10L, report.bytes["guide_index"]); assertEquals(7L, report.bytes["databases"])
         assertEquals(17L, report.bytes["images"]); assertEquals(16L, report.bytes["guide_temp"]); assertEquals(19L, report.bytes["guide_xml"])
         assertEquals(StorageUsage.labels.keys, report.bytes.keys)
     }

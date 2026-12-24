@@ -24,6 +24,8 @@ import java.util.zip.GZIPOutputStream
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 class ServerGuideSnapshotCacheTest {
     private val context get() = RuntimeEnvironment.getApplication()
+    private val directory get() = File(context.filesDir, "server_guide_snapshots")
+    private fun archive(hash: String) = File(directory, "server-$hash.sqlite.gz")
     private fun payload(title: String): ByteArray {
         val file = File.createTempFile("server-cache-fixture", ".sqlite", context.cacheDir)
         try {
@@ -53,23 +55,33 @@ class ServerGuideSnapshotCacheTest {
         fixture { cache, _, state ->
             val original = cache.withSnapshot({}) { it }
             state.offline = true
-            val saved = cache.withSnapshot({}) { it }
+            val saved = cache.withSnapshot({}) { assertEquals("Old guide", read(it)); it }
             assertNotNull(saved)
             assertFalse(saved!!.fresh)
             assertEquals(original!!.hash, saved.hash)
-            assertEquals("Old guide", read(saved))
+            assertArrayEquals(state.payload, archive(saved.hash).readBytes())
+            assertFalse(saved.file.exists())
             assertEquals(1, state.downloads)
         }
     }
     @Test fun unchangedGuideRetiresLegacyExtraCopiesAfterSuccessfulUse() = runBlocking {
         fixture { cache, _, state ->
+            val legacy = File(directory, "server-${"a".repeat(64)}.sqlite")
             val active = cache.withSnapshot({}) { it }!!
-            val legacy = File(active.file.parentFile, "server-${"a".repeat(64)}.sqlite")
-            active.file.copyTo(legacy)
+            java.util.zip.GZIPInputStream(archive(active.hash).inputStream()).use { legacy.writeBytes(it.readBytes()) }
             cache.withSnapshot({}) { assertTrue(legacy.exists()); read(it) }
             assertFalse(legacy.exists())
-            assertTrue(active.file.exists())
+            assertTrue(archive(active.hash).exists())
             assertEquals(1, state.downloads)
+        }
+    }
+    @Test fun validButMismatchedRetainedArchiveIsRedownloaded() = runBlocking {
+        fixture { cache, _, state ->
+            val hash = cache.withSnapshot({}) { it.hash }!!
+            archive(hash).writeBytes(payload("Wrong guide"))
+            assertEquals("Old guide", cache.withSnapshot({}) { read(it) })
+            assertEquals(2, state.downloads)
+            assertArrayEquals(state.payload, archive(hash).readBytes())
         }
     }
     @Test fun corruptNewDownloadCannotReplaceLastGoodSnapshot() = runBlocking {
@@ -77,9 +89,8 @@ class ServerGuideSnapshotCacheTest {
             val original = cache.withSnapshot({}) { it }
             state.payload = payload("New guide")
             state.corrupt = true
-            val saved = cache.withSnapshot({}) { it }
+            val saved = cache.withSnapshot({}) { assertEquals("Old guide", read(it)); it }
             assertEquals(original!!.hash, saved!!.hash)
-            assertEquals("Old guide", read(saved))
             assertFalse(saved.fresh)
             assertEquals(2, state.downloads)
         }
@@ -89,12 +100,12 @@ class ServerGuideSnapshotCacheTest {
             val original = cache.withSnapshot({}) { it }
             state.payload = payload("New guide")
             val updated = cache.withSnapshot({}) {
-                assertTrue("Old guide must survive until import finishes", original!!.file.isFile)
+                assertTrue("Old guide must survive until import finishes", archive(original!!.hash).isFile)
+                assertEquals("New guide", read(it))
                 it
             }
-            assertEquals("New guide", read(updated!!))
-            assertTrue(updated.fresh)
-            assertFalse(original!!.file.exists())
+            assertTrue(updated!!.fresh)
+            assertFalse(archive(original!!.hash).exists())
             assertNotEquals(original.hash, updated.hash)
         }
     }
@@ -107,8 +118,7 @@ class ServerGuideSnapshotCacheTest {
                 fail("Import must fail")
             } catch (_: IllegalStateException) { }
             state.offline = true
-            val previous = cache.withSnapshot({}) { it }!!
-            assertEquals("Old guide", read(previous))
+            val previous = cache.withSnapshot({}) { assertEquals("Old guide", read(it)); it }!!
             assertFalse(previous.fresh)
             assertEquals(2, state.downloads)
         }
@@ -118,11 +128,27 @@ class ServerGuideSnapshotCacheTest {
             val old = cache.withSnapshot({}) { it }!!
             state.payload = payload("New guide")
             cache.withSnapshot({}, accepted = { false }) { read(it) }
-            assertTrue(old.file.exists())
+            assertTrue(archive(old.hash).exists())
+            assertEquals(1, directory.listFiles()!!.size)
             val recreated = ServerGuideSnapshotCache(context, client, "https://cache.example.test/epg/full.sqlite.gz")
             assertEquals("New guide", recreated.withSnapshot({}) { read(it) })
-            assertFalse(old.file.exists())
-            assertEquals(1, old.file.parentFile!!.listFiles()!!.count { it.extension == "sqlite" })
+            assertFalse(archive(old.hash).exists())
+            assertEquals(1, directory.listFiles()!!.count { it.extension == "gz" })
+        }
+    }
+    @Test fun legacyUncompressedGuideSurvivesOfflineUntilAcceptedReplacement() = runBlocking {
+        fixture { cache, _, state ->
+            directory.mkdirs()
+            val legacy = File(directory, "server-${"b".repeat(64)}.sqlite")
+            java.util.zip.GZIPInputStream(state.payload.inputStream()).use { legacy.writeBytes(it.readBytes()) }
+            state.offline = true
+            assertEquals("Old guide", cache.withSnapshot({}) { read(it) })
+            assertTrue(legacy.exists())
+            state.offline = false
+            state.payload = payload("Replacement")
+            assertEquals("Replacement", cache.withSnapshot({}) { read(it) })
+            assertFalse(legacy.exists())
+            assertArrayEquals(state.payload, directory.listFiles()!!.single().readBytes())
         }
     }
     private class State(var payload: ByteArray) {

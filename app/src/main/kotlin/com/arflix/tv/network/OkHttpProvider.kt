@@ -41,8 +41,8 @@ import java.util.concurrent.TimeUnit
 object OkHttpProvider {
     private const val TAG = "AppDns"
     /** 50 MB disk cache for API responses (TMDB metadata, Trakt data, etc.) */
-    private const val HTTP_CACHE_SIZE = 50L * 1024L * 1024L
-    private const val IMAGE_DISK_CACHE_SIZE = 48L * 1024L * 1024L
+    private const val HTTP_CACHE_SIZE = 16L * 1024L * 1024L
+    internal const val IMAGE_DISK_CACHE_SIZE = 40L * 1024L * 1024L
     private const val CLOUDFLARE_DOH_HOST = "cloudflare-dns.com"
     private const val CLOUDFLARE_DOH_URL = "https://cloudflare-dns.com/dns-query"
     private const val GOOGLE_DOH_HOST = "dns.google"

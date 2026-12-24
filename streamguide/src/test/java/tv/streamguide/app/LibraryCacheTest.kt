@@ -8,6 +8,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.net.URI
+import java.util.zip.GZIPInputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -48,8 +49,9 @@ class LibraryCacheTest {
         assertEquals(1, guideRequests)
         assertEquals("Programme", restored.guide.now(restored.channels.single(), System.currentTimeMillis())?.title)
         val file = activity.get().noBackupFilesDir.listFiles()!!.single { it.name.startsWith("streamguide-") }
-        assertFalse(file.readText().contains(login.password))
-        assertFalse(file.readText().contains("/live/"))
+        val json = GZIPInputStream(file.inputStream()).bufferedReader().use { it.readText() }
+        assertFalse(json.contains(login.password))
+        assertFalse(json.contains("/live/"))
         val rotated = repo().signIn(ProviderCredentials(login.username, "new-password"))
         assertTrue(rotated.channels.single().url.contains("/new-password/"))
         val refresh = repo()
@@ -60,6 +62,27 @@ class LibraryCacheTest {
         refresh.signOut()
         assertNull(repo().cached(login))
         assertFalse(file.exists())
+        activity.pause().stop().destroy()
+    }
+
+    @Test fun legacyGuideCompactsOnOfflineReadAndSurvivesAnotherRestart() {
+        LibraryCache.clearMemory()
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val cache = LibraryCache(activity.get(), "upgrade")
+        val channel = Channel("News", XtreamProvider.stream(login, 7, "ts"), tvgId = "news")
+        val programmes = List(1000) { Programme("news", "News $it", it * 60000L, (it + 1) * 60000L, "Evening news bulletin") }
+        cache.save(login, CachedLibrary(ProviderSession(ProviderAccount(login.username, "Active", null, "ts"),
+            listOf(channel), Guide(programmes), null), 123))
+        val file = activity.get().noBackupFilesDir.listFiles()!!.single { it.name.startsWith("streamguide-") }
+        val plain = GZIPInputStream(file.inputStream()).use { it.readBytes() }
+        file.writeBytes(plain)
+        LibraryCache.clearMemory()
+        assertNull(cache.load(ProviderCredentials("another", "password")))
+        assertArrayEquals(plain, file.readBytes())
+        assertEquals(123L, cache.load(login)!!.loadedAt)
+        assertTrue(file.length() < plain.size / 2)
+        LibraryCache.clearMemory()
+        assertEquals(programmes, cache.load(login)!!.session.guide.cachedProgrammes().toList())
         activity.pause().stop().destroy()
     }
 
