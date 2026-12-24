@@ -328,6 +328,7 @@ class IptvRepository @Inject constructor(
     private val completeGuideIndexMutex = Mutex()
     private val serverGuideCache by lazy { ServerGuideSnapshotCache(context, okHttpClient, DAILY_GUIDE_URL) }
     private val guideRetryAt = ConcurrentHashMap<String, Long>()
+    private var lastHomeGuideCheck: Pair<String, Long>? = null
     private val guideRefreshCoordinator = GuideRefreshCoordinator()
     private val launchContentCoordinator = GuideRefreshCoordinator()
     private val playlistRefreshScheduler = PlaylistRefreshScheduler()
@@ -2749,7 +2750,11 @@ class IptvRepository @Inject constructor(
                     cachedEpgAt = guideCache.epgLoadedAtEpochMs
                         .takeIf { it > 0L }
                         ?: 0L
-                    persistEpgIndexChannels(config, guideCache.nowNext, cachedEpgAt)
+                    val toIndex = if (usesHomeGuideOnly(config)) {
+                        val favourites = observeFavoriteChannels().first().toSet()
+                        guideCache.nowNext.filterKeys { it in favourites }
+                    } else guideCache.nowNext
+                    persistEpgIndexChannels(config, toIndex, cachedEpgAt)
                     val indexedChannels = countIndexedGuideChannels()
                     val indexedPrograms = countIndexedGuidePrograms()
                     System.err.println(
@@ -3055,7 +3060,18 @@ class IptvRepository @Inject constructor(
     fun pagedSearchChannels(query: String, limit: Int): List<IptvChannel> =
         runCatching { channelStore.search(currentEpgIndexKey, query, limit) }.getOrDefault(emptyList())
 
-    /** Shared, cache-first, full-playlist job. No screen owns or cancels this work. */
+    /** StreamGuide owns the primary TV schedule. Only Home favourites consume the old
+     * index. Extra playlists, portals and explicitly configured guides still need it. */
+    internal fun usesHomeGuideOnly(config: IptvConfig): Boolean {
+        if (config.stalkerPortals.isNotEmpty() || config.playlists.size > 1 || !primaryAccess.primaryAllowed()) return false
+        val playlist = activePlaylists(config).singleOrNull() ?: return false
+        if (!primaryAccess.isPrimary(playlist.m3uUrl)) return false
+        return (playlist.allEpgUrls() + normalizeEpgInputs(config.epgUrl)).all { url ->
+            primaryAccess.isPrimary(url) && url.toHttpUrlOrNull()?.encodedPath == "/xmltv.php"
+        }
+    }
+
+    /** Shared, cache-first job. No screen owns or cancels this work. */
     fun requestGuideRefresh(force: Boolean = false): kotlinx.coroutines.Job = guideRefreshCoordinator.request {
         var refreshKey = ""
         try {
@@ -3064,6 +3080,26 @@ class IptvRepository @Inject constructor(
             if (!hasAnyConfiguredSource(config)) return@request
             val key = currentEpgIndexKey(config)
             refreshKey = key
+            if (usesHomeGuideOnly(config)) {
+                // Cover cold start before Home's timer runs, coalescing worker/launch checks.
+                val now = System.currentTimeMillis()
+                val recent = lastHomeGuideCheck?.let { it.first == key && now - it.second in 0 until 300_000L } == true
+                if (force || (!recent && !epgPlaybackGate.shouldYieldToPlayback())) {
+                    val profile = profileManager.getProfileIdSync()
+                    val ids = homeFavouriteIds(profile).orEmpty()
+                    if (ids.isNotEmpty() && key == epgIndexKey(profile, config) &&
+                        profileManager.getProfileIdSync() == profile && playbackConfig() == config) {
+                        val cached = if (force) emptyMap() else epgIndex.loadNowNext(key, ids, now)
+                        val missing = ids.filterTo(linkedSetOf()) { cached[it]?.now == null }
+                        if (missing.isNotEmpty() && channelsForEpgRefresh(missing).isNotEmpty()) {
+                            lastHomeGuideCheck = key to now
+                            refreshEpgForChannels(missing, retainInMemory = false, allowXmlFallback = false, expectedSourceKey = key)
+                        }
+                    }
+                }
+                _guideRefreshState.value = GuideRefreshState()
+                return@request
+            }
             val prefs = context.getSharedPreferences("arvio_guide_refresh", Context.MODE_PRIVATE)
             // Recheck old pipeline checkpoints once after upgrading, without
             // deleting any of their cached rows.
@@ -3374,10 +3410,14 @@ class IptvRepository @Inject constructor(
         preferFullCatchupHistory: Boolean = false,
         retainInMemory: Boolean = true,
         allowXmlFallback: Boolean = true,
+        expectedSourceKey: String? = null,
     ): Map<String, IptvNowNext>? {
         if (channelIds.isEmpty()) return null
         return withContext(Dispatchers.IO) {
             val config = playbackConfig()
+            fun sourceChanged() = expectedSourceKey != null && (currentEpgIndexKey != expectedSourceKey ||
+                epgIndexKey(profileManager.getProfileIdSync(), config) != expectedSourceKey)
+            if (sourceChanged()) return@withContext null
             val requested = if (maxChannels > 0) {
                 channelIds.take(maxChannels).toHashSet()
             } else {
@@ -3515,6 +3555,7 @@ class IptvRepository @Inject constructor(
                     mergedNowNext.putAll(freshNowNext)
                 }
             }
+            if (sourceChanged()) return@withContext null
             val localFallback = if (!preferFullCatchupHistory) epgIndex.loadNowNext(currentEpgIndexKey(config),
                 channels.filterNot { hasProgramData(mergedNowNext[it.id]) }.mapTo(linkedSetOf()) { it.id },
                 pastWindowMs = 0L, futureWindowMs = 6 * 60 * 60_000L) else emptyMap()
@@ -3558,7 +3599,8 @@ class IptvRepository @Inject constructor(
                 mergedForCache
             }).filterKeys { it !in localFallback.keys }
             if (toPersist.isNotEmpty()) {
-                persistEpgIndexChannels(config, toPersist, cachedEpgAt, pruneHistory = retainInMemory)
+                persistEpgIndexChannels(config, toPersist, cachedEpgAt, pruneHistory = retainInMemory,
+                    sourceKey = expectedSourceKey ?: currentEpgIndexKey(config))
             }
 
             System.err.println(
@@ -3807,10 +3849,11 @@ class IptvRepository @Inject constructor(
         nowNext: Map<String, IptvNowNext>,
         updatedAtMs: Long = System.currentTimeMillis(),
         pruneHistory: Boolean = true,
+        sourceKey: String = currentEpgIndexKey(config),
     ) {
         if (!hasAnyProgramData(nowNext)) return
         runCatching {
-            epgIndex.mergeChannels(currentEpgIndexKey(config), nowNext, updatedAtMs, pruneHistory)
+            epgIndex.mergeChannels(sourceKey, nowNext, updatedAtMs, pruneHistory)
             clearIndexedGuideWindowCache()
             signalGuideIndexChanged(force = true)
         }.onFailure { error ->
@@ -3963,7 +4006,31 @@ class IptvRepository @Inject constructor(
         }
     }
 
+    private suspend fun homeFavouriteIds(profile: String): Set<String>? {
+        val raw = context.settingsDataStore.data.first()[favoriteChannelsKeyFor(profile)].orEmpty()
+        if (raw.isBlank()) return emptySet()
+        // An unreadable preference is not an empty list. Keep the offline fallback.
+        return runCatching {
+            gson.fromJson(raw, Array<String>::class.java).map { it.trim() }.toSet()
+        }.getOrNull()
+    }
+
     internal suspend fun compactGuideStorage() = withContext(Dispatchers.IO) {
+        if (epgPlaybackGate.shouldYieldToPlayback()) return@withContext
+        val profile = profileManager.getProfileIdSync()
+        val config = observeConfig().first()
+        if (profile.isNotBlank() && usesHomeGuideOnly(config)) {
+            val key = epgIndexKey(profile, config)
+            val keep = homeFavouriteIds(profile) ?: return@withContext
+            if (key != currentEpgIndexKey || profile != profileManager.getProfileIdSync() ||
+                playbackConfig() != config || epgPlaybackGate.shouldYieldToPlayback()) return@withContext
+            val prefs = context.getSharedPreferences("arvio_guide_refresh", Context.MODE_PRIVATE)
+            val markers = prefs.all.keys.filter { it.startsWith("server_import_$key|") || it.startsWith("completed_v3_$key|") }
+            if (markers.isNotEmpty() && !prefs.edit().apply { markers.forEach { remove(it) } }.commit()) return@withContext
+            epgIndex.retainHomeGuide(key, keep)
+            clearIndexedGuideWindowCache()
+            serverGuideCache.retireUnused { epgIndex.onlyHomeSources() }
+        }
         if (!epgPlaybackGate.shouldYieldToPlayback()) epgIndex.compactStorage()
     }
 
@@ -3994,7 +4061,7 @@ class IptvRepository @Inject constructor(
             val guideKey = currentEpgIndexKey(config)
             val completed = context.getSharedPreferences("arvio_guide_refresh", Context.MODE_PRIVATE)
                 .getLong("completed_v3_$guideKey|${buildEpgSourceSignature(config)}", 0L)
-            if (!_guideRefreshState.value.loading && now >= (guideRetryAt[guideKey] ?: 0L) && (now - completed >= 6 * 60 * 60_000L ||
+            if (!usesHomeGuideOnly(config) && !_guideRefreshState.value.loading && now >= (guideRetryAt[guideKey] ?: 0L) && (now - completed >= 6 * 60 * 60_000L ||
                     epgIndex.sourceState(guideKey)?.status != "ready" || !epgIndex.hasCurrentPrograms(guideKey))) {
                 _guideRefreshState.value = GuideRefreshState(loading = true, message = "Checking playlists before guide update", percent = 0)
             }

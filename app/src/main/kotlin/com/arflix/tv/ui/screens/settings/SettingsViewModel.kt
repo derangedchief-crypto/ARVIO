@@ -2693,6 +2693,7 @@ class SettingsViewModel @Inject constructor(
                 val epgMissing = (channelCount - epgCovered).coerceAtLeast(0)
                 val epgStatus = when {
                     channelCount == 0 -> ""
+                    iptvRepository.usesHomeGuideOnly(currentConfig) -> " Live TV manages its own guide."
                     epgCovered > 0 -> " EPG: $epgCovered matched, $epgMissing missing."
                     else -> " EPG: no guide data yet."
                 }

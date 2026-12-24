@@ -27,6 +27,26 @@ class IptvEpgRetentionTest {
     }
     @After fun close() { index.close() }
 
+    @Test fun homePruningReturnsPagesAndProtectsOtherSources() = kotlinx.coroutines.runBlocking {
+        val db = index.writableDatabase
+        val show = IptvNowNext(now = programme("Offline show"))
+        index.mergeChannels("extra", mapOf("offline" to show), now)
+        index.mergeChannels("primary", mapOf("original" to show), now)
+        db.execSQL("""WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+            INSERT INTO epg_programs SELECT source_key,generation,'ch-'||i,start_ms,end_ms,title,'Synopsis'
+            FROM epg_programs,n WHERE source_key='primary' AND channel_id='original'""")
+        fun pages() = db.compileStatement("PRAGMA page_count").use { it.simpleQueryForLong() }
+        val before = pages()
+        index.retainHomeGuide("primary", (1..1200).mapTo(hashSetOf()) { "ch-$it" })
+        index.compactStorage()
+        assertTrue(pages() < before / 4)
+        assertEquals(1200, index.countPrograms("primary"))
+        assertFalse(index.onlyHomeSources())
+        index.retainHomeGuide("primary", emptySet())
+        assertEquals(0, index.countPrograms("primary"))
+        assertEquals(1, index.countPrograms("extra"))
+    }
+
     @Test fun failedCopyRollsBackToOriginalGuide() = kotlinx.coroutines.runBlocking {
         val db = index.writableDatabase
         index.mergeChannels("one", mapOf("a" to IptvNowNext(now = programme("Saved"))), now)

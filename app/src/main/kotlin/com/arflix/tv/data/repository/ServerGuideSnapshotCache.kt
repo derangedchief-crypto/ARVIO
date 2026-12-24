@@ -30,6 +30,14 @@ internal class ServerGuideSnapshotCache(context: Context, client: OkHttpClient, 
     private val hashPattern = Regex("[a-fA-F0-9]{64}")
     private var cleanedPendingFiles = false
 
+    /** Recheck ownership while holding the same lock as downloads, readers and imports. */
+    suspend fun retireUnused(onlyHomeSources: () -> Boolean) = mutex.withLock {
+        if (!onlyHomeSources()) return@withLock
+        directory.listFiles().orEmpty().filter { owned.matches(it.name) || it.name.startsWith("pending-guide-") }
+            .forEach { if (it.extension == "gz") it.delete() else SQLiteDatabase.deleteDatabase(it) }
+        prefs.edit().remove("hash").apply()
+    }
+
     suspend fun <T> withSnapshot(progress: (IptvLoadProgress) -> Unit,
         accepted: (T) -> Boolean = { true }, use: suspend (ServerGuideSnapshot) -> T): T? =
         withContext(Dispatchers.IO) { mutex.withLock {

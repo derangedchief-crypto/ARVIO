@@ -66,6 +66,33 @@ internal class IptvEpgIndex(context: Context) : SQLiteOpenHelper(
         )
     }
 
+    /** This is the old Hub index, not StreamGuide's Live TV library. Never truncate an
+     * unrelated profile or extra provider. A temporary table avoids SQLite's bind limit. */
+    suspend fun retainHomeGuide(sourceKey: String, favourites: Set<String>) = snapshotMutex.withLock {
+        require(sourceKey.isNotBlank())
+        val job = currentCoroutineContext()
+        writableDatabase.runInTransaction {
+            execSQL("CREATE TEMP TABLE home_guide_keep(id TEXT PRIMARY KEY NOT NULL)")
+            compileStatement("INSERT INTO home_guide_keep VALUES (?)").use { statement ->
+                favourites.forEach { id ->
+                    statement.bindString(1, id)
+                    statement.executeInsert()
+                }
+            }
+            delete("epg_programs", "source_key=? AND (end_ms < ? OR channel_id NOT IN (SELECT id FROM home_guide_keep))",
+                arrayOf(sourceKey, (System.currentTimeMillis() - DEFAULT_PAST_WINDOW_MS).toString()))
+            execSQL("DROP TABLE home_guide_keep")
+            // A future switch back to a custom guide must perform a full import.
+            execSQL("UPDATE epg_sources SET status='home' WHERE source_key=?", arrayOf(sourceKey))
+            job.ensureActive()
+        }
+    }
+
+    fun onlyHomeSources(): Boolean = readableDatabase.rawQuery(
+        "SELECT EXISTS(SELECT 1 FROM epg_sources) AND NOT EXISTS(SELECT 1 FROM epg_sources WHERE status!='home')",
+        null
+    ).use { it.moveToFirst() && it.getInt(0) == 1 }
+
     /** Optional physical layout change, compatible with existing v4 readers. Keep database
      * opening cheap and usable even when there isn't room to make a transactional copy. */
     suspend fun compactStorage() = snapshotMutex.withLock {
@@ -73,8 +100,8 @@ internal class IptvEpgIndex(context: Context) : SQLiteOpenHelper(
         val path = File(db.path)
         fun scalar(sql: String) = db.compileStatement(sql).use { it.simpleQueryForLong() }
         fun hasRoom(bytes: Long) = path.usableSpace > 2 * bytes + 64L * 1024 * 1024
-        if (scalar("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='epg_programs' AND upper(sql) NOT LIKE '%WITHOUT ROWID%'") != 0L) {
-            if (!hasRoom(path.length())) return@withLock
+        if (hasRoom(path.length()) &&
+            scalar("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='epg_programs' AND upper(sql) NOT LIKE '%WITHOUT ROWID%'") != 0L) {
             val job = currentCoroutineContext()
             db.runInTransaction {
                 execSQL("ALTER TABLE epg_programs RENAME TO old_programs")
@@ -88,7 +115,7 @@ internal class IptvEpgIndex(context: Context) : SQLiteOpenHelper(
         }
         // VACUUM runs outside the transaction. Retry later if interrupted or low on disk.
         val free = scalar("PRAGMA freelist_count")
-        if (free < 256) return@withLock
+        if (free < 64) return@withLock
         val pages = scalar("PRAGMA page_count")
         if (free * 4 >= pages && hasRoom((pages - free) * db.pageSize)) {
             currentCoroutineContext().ensureActive()

@@ -119,10 +119,6 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
-import androidx.media3.database.StandaloneDatabaseProvider
-import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
-import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -912,18 +908,11 @@ fun PlayerScreen(
             .setUserAgent(OkHttpProvider.userAgent)
             .setDefaultRequestProperties(baseRequestHeaders)
     }
-    val mediaCache = remember(context) { PlaybackCacheSingleton.getInstance(context) }
     // Wrap the OkHttp factory so file:// URIs also work — matched subtitles are served from a
     // local cache file (already downloaded by the scan) instead of re-fetching addon servers.
     // http/https still routes through the same OkHttp client as before.
     val fileCapableDataSourceFactory = remember(httpDataSourceFactory) {
         androidx.media3.datasource.DefaultDataSource.Factory(context, httpDataSourceFactory)
-    }
-    val cacheDataSourceFactory = remember(fileCapableDataSourceFactory, mediaCache) {
-        CacheDataSource.Factory()
-            .setCache(mediaCache)
-            .setUpstreamDataSourceFactory(fileCapableDataSourceFactory)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
     // Dolby Vision compatibility (see com.arflix.tv.player.dv): on devices
     // whose display/decoder can't do DV, profile-7 remux MKVs are rewritten on the fly to their
@@ -970,16 +959,8 @@ fun PlayerScreen(
     val dashFactory = remember(httpDataSourceFactory) {
         DashMediaSource.Factory(httpDataSourceFactory)
     }
-    val mediaSourceFactory = remember(httpDataSourceFactory) {
-        (dvStripExtractorsFactory?.let { DefaultMediaSourceFactory(context, it) }
-            ?: DefaultMediaSourceFactory(context))
-            .setDataSourceFactory(cacheDataSourceFactory)
-    }
-    // "Preload Subtitles" mode: sidecar subtitle configs only merge through a
-    // DefaultMediaSourceFactory, but the cached one above would route heavy/debrid video through
-    // the disk cache (I/O bottleneck). This variant keeps file:// support for the local subtitle
-    // copies while streaming video uncached, like directProgressiveFactory.
-    val preloadMediaSourceFactory = remember(fileCapableDataSourceFactory) {
+    // Keep local sidecar support and ExoPlayer's in-memory buffers without recording video to disk.
+    val mediaSourceFactory = remember(fileCapableDataSourceFactory, dvStripExtractorsFactory) {
         (dvStripExtractorsFactory?.let { DefaultMediaSourceFactory(context, it) }
             ?: DefaultMediaSourceFactory(context))
             .setDataSourceFactory(fileCapableDataSourceFactory)
@@ -1866,11 +1847,9 @@ fun PlayerScreen(
             val isHeavy = isLikelyHeavyStream(latestUiState.selectedStream)
             val isRemoteHttp = urlLower.startsWith("http://") || urlLower.startsWith("https://")
             val mediaSource: MediaSource = when {
-                // Sidecar subtitle configs only merge through a DefaultMediaSourceFactory; the
-                // preload variant streams video uncached (like directProgressiveFactory) and
-                // resolves HLS/DASH from the MIME hints set above.
+                // Sidecars merge through DefaultMediaSourceFactory using the MIME hints above.
                 preloadedSubtitleConfigs.isNotEmpty() ->
-                    preloadMediaSourceFactory.createMediaSource(mediaItem)
+                    mediaSourceFactory.createMediaSource(mediaItem)
                 isHlsStream ->
                     hlsFactory.createMediaSource(mediaItem)
                 isDashStream ->
@@ -5521,23 +5500,6 @@ private fun resolveFrameRateOffStrategy(): Int {
 
 private fun readMedia3FrameRateConst(fieldName: String, fallback: Int): Int {
     return runCatching { C::class.java.getField(fieldName).getInt(null) }.getOrDefault(fallback)
-}
-
-private object PlaybackCacheSingleton {
-    @Volatile
-    private var instance: SimpleCache? = null
-
-    fun getInstance(context: android.content.Context): SimpleCache {
-        return instance ?: synchronized(this) {
-            instance ?: run {
-                val cacheDir = java.io.File(context.applicationContext.cacheDir, "media3_playback_cache").apply { mkdirs() }
-                val evictor = LeastRecentlyUsedCacheEvictor(64L * 1024L * 1024L)
-                SimpleCache(cacheDir, evictor, StandaloneDatabaseProvider(context.applicationContext)).also {
-                    instance = it
-                }
-            }
-        }
-    }
 }
 
 private class PlaybackCookieJar : CookieJar {

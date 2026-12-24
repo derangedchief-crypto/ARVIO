@@ -8,7 +8,13 @@ guide. Temporary extra disk space for old + new is necessary during replacement.
 
 ## Current owners
 
-- Server EPG snapshots: keep the verified gzip download after a usable import.
+- Standard primary activation: StreamGuide owns the complete Live TV guide. Hub
+  no longer runs a second full import at startup, in the periodic worker or when
+  refreshing settings. Home keeps Favourite TV schedules. Background maintenance
+  filters the old index by profile, source and saved favourite IDs, and retires
+  shared snapshots only when every recorded source has moved to Home-only use.
+  A custom guide, extra playlist or portal still uses the full import path.
+- Server EPG snapshots for full imports: keep the verified gzip download after a usable import.
   Expand SQLite only inside the reader mutex; the callback must not retain its path.
   Earlier uncompressed snapshots remain readable offline until a new guide is accepted.
   An empty/rejected import, exception or cancellation retains fallback. Temporary
@@ -25,8 +31,10 @@ guide. Temporary extra disk space for old + new is necessary during replacement.
 - Movie/series/category catalogues: existing CatalogueDiskFile already streams a
   compressed replacement to a temporary file, syncs it and atomically replaces the
   old file. These are scoped by provider credentials, not downloaded once per refresh.
-- Image/HTTP/playback caches: size-limited eviction (image disk 40 MiB,
-  HTTP 16 MiB, Media3 playback 64 MiB). Each cache trims as its owner uses it.
+- Image and HTTP caches: 16 MiB and 4 MiB. Startup trims oversized caches via
+  their owners. Media3 streams without a disk cache; startup retires the old
+  playback segments and their index through Media3, preserving matched subtitles,
+  playback memory buffers, personal data and pending installers.
 - Update APKs: completed files for this installed package at the installed or older
   version are removed on app startup in the background, from only the two owned
   update directories. Newer/unrecognized/different-package archives are retained.
@@ -55,3 +63,8 @@ table plus two indexes used 268,419,072 bytes; after copying to the compact tabl
 and vacuuming, 118,419,456 bytes. Row counts and aggregate title/description
 lengths matched, `quick_check` passed and window queries used the primary key.
 Actual mappings, time windows and profile counts vary.
+
+Repeating the test with the first 40 distinct channel IDs as Home favourites
+and reclaiming freed pages reduced that old Hub table to 856,064 bytes. All
+3,760 favourite rows compared equal, including descriptions. This exercise
+excluded the separate StreamGuide library; the latter still serves all TV channels.

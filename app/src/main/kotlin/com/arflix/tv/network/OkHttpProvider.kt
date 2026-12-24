@@ -41,8 +41,8 @@ import java.util.concurrent.TimeUnit
 object OkHttpProvider {
     private const val TAG = "AppDns"
     /** 50 MB disk cache for API responses (TMDB metadata, Trakt data, etc.) */
-    private const val HTTP_CACHE_SIZE = 16L * 1024L * 1024L
-    internal const val IMAGE_DISK_CACHE_SIZE = 40L * 1024L * 1024L
+    private const val HTTP_CACHE_SIZE = 4L * 1024L * 1024L
+    internal const val IMAGE_DISK_CACHE_SIZE = 16L * 1024L * 1024L
     private const val CLOUDFLARE_DOH_HOST = "cloudflare-dns.com"
     private const val CLOUDFLARE_DOH_URL = "https://cloudflare-dns.com/dns-query"
     private const val GOOGLE_DOH_HOST = "dns.google"
@@ -276,6 +276,11 @@ object OkHttpProvider {
         }
     }
 
+    internal fun trimDiskCache(context: Context) {
+        val cache = getOrCreateHttpCache(context)
+        if (cache.size() > HTTP_CACHE_SIZE) cache.flush()
+    }
+
     /** Does not create/close clients, touch playback caches or remove any files by path. */
     fun clearExpendableHttpResponses() {
         synchronized(clientLock) { appHttpCache?.evictAll() }
@@ -406,8 +411,7 @@ object OkHttpProvider {
     fun createCoilImageLoader(context: Context): ImageLoader {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         // Keep the image cache modest: TV boxes cap the heap at ~384MB and the Live
-        // TV page (player buffers + channel data) needs the headroom. Disk cache
-        // still holds 48MB, so posters reload quickly without pinning Java heap.
+        // TV page (player buffers + channel data) needs the headroom.
         val imageCacheBytes = if (activityManager?.isLowRamDevice == true) {
             24 * 1024 * 1024
         } else {

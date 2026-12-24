@@ -126,6 +126,10 @@ class ArflixApplication : Application(), Configuration.Provider, ImageLoaderFact
         appScope.launch(Dispatchers.IO) {
             delay(5_000L)
             runCatching { com.arflix.tv.updater.removeInstalledUpdateDownloads(this@ArflixApplication) }
+            runCatching { retirePlaybackCache(this@ArflixApplication) }
+            // Old cache journals may be oversized even if the owner never writes another entry.
+            runCatching { OkHttpProvider.trimDiskCache(this@ArflixApplication) }
+            runCatching { imageLoader.diskCache?.let { if (it.size > it.maxSize) it.clear() } }
         }
 
         // Initialize global DNS provider and user agent from DataStore before network calls.
@@ -398,5 +402,19 @@ class ArflixApplication : Application(), Configuration.Provider, ImageLoaderFact
                 instance.clearImageMemoryCaches()
             }
         }
+    }
+}
+
+/** Media3 also owns per-cache index tables; let it remove those with the obsolete segments. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun retirePlaybackCache(context: android.content.Context) {
+    val directory = context.cacheDir.resolve("media3_playback_cache")
+    if (!directory.isDirectory || java.nio.file.Files.isSymbolicLink(directory.toPath())) return
+    // On older Android versions SQLiteOpenHelper has close() but isn't AutoCloseable.
+    val provider = androidx.media3.database.StandaloneDatabaseProvider(context)
+    try {
+        androidx.media3.datasource.cache.SimpleCache.delete(directory, provider)
+    } finally {
+        provider.close()
     }
 }
