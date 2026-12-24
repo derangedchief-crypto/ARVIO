@@ -20,6 +20,8 @@ class TvHomeScreen(
     brandLogo: android.graphics.drawable.Drawable? = null,
     private val artwork: TvArtwork? = null,
     private val lineupExecutor: java.util.concurrent.Executor = java.util.concurrent.Executor { it.run() },
+    private val initialOnNowIds: List<String> = emptyList(),
+    private val saveOnNow: (List<String>) -> Unit = {},
 ) : FrameLayout(context) {
     val backdrop = FrameLayout(context)
     private val lastFrame = ImageView(context).apply {
@@ -38,6 +40,7 @@ class TvHomeScreen(
     var onSettings: () -> Unit = {}
     var onWatch: (Channel) -> Unit = {}
     private val shelves = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val shelfCards = mutableListOf<List<View>>()
     private val title = TvStyle.text(context, "Your live TV starts here", 30f)
     private val channelName = TvStyle.text(context, "LIVE TV", 12f)
     private val description = TvStyle.text(context, "Loading your channels and programme guide…", 14f)
@@ -80,6 +83,9 @@ class TvHomeScreen(
     private var onNowItems = emptyList<Channel>()
     @Volatile private var lineupGeneration = 0
     private var selectingLineup = false
+    private var selectionMinute = -1L
+    private var wasLoadingGuide = false
+    private var needsInitialFocus = true
     private var section = "Home"
 
     init {
@@ -105,9 +111,8 @@ class TvHomeScreen(
             setImageDrawable(brandLogo)
             contentDescription = "Extreme Hub"
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setOnClickListener { onHub() }
-            isFocusable = true
-            background = focusShape(12)
+            isClickable = false
+            isFocusable = false
         }, LinearLayout.LayoutParams(context.dp(90), context.dp(38)))
         header.addView(Space(context), LinearLayout.LayoutParams(0, 1, 1f))
         nav.gravity = Gravity.CENTER
@@ -121,6 +126,7 @@ class TvHomeScreen(
                 background = focusShape(24)
                 setTextColor(Color.WHITE)
                 isSelected = label == "Home"
+                isFocusableInTouchMode = true
             }, LinearLayout.LayoutParams(-2, context.dp(36)))
         }
         tab("Hub", "Return to Hub") { onHub() }
@@ -131,6 +137,7 @@ class TvHomeScreen(
         tab("⌕", "Search channels") { onSearch() }
         tab("⚙", "TV settings") { onSettings() }
         header.addView(HorizontalScrollView(context).apply {
+            isFocusable = false
             isHorizontalScrollBarEnabled = false
             addView(nav)
         }, LinearLayout.LayoutParams(-2, -1))
@@ -156,6 +163,7 @@ class TvHomeScreen(
         hero.addView(defaultLogo)
         content.addView(hero, LinearLayout.LayoutParams(-1, 0, 1f))
         shelfScroll = ScrollView(context).apply {
+            isFocusable = false
             isVerticalScrollBarEnabled = false
             addView(shelves)
         }
@@ -220,27 +228,39 @@ class TvHomeScreen(
     }
 
     fun submit(items: List<Channel>, listings: Guide, saved: Set<String>, recent: List<String>, loadingGuide: Boolean = false) {
-        if (items !== channels && items != channels) onNowItems = emptyList()
+        val now = System.currentTimeMillis()
+        val needsSelection = channels !== items || guide !== listings ||
+            selectionMinute != now / 60_000 || wasLoadingGuide != loadingGuide
+        if (items !== channels) {
+            val ids = onNowItems.map { it.id }.ifEmpty { initialOnNowIds }
+            val wanted = ids.toHashSet()
+            val available = if (wanted.isEmpty()) emptyMap() else items.filter { it.id in wanted }.associateBy { it.id }
+            onNowItems = ids.mapNotNull { available[it] }
+        }
         channels = items
         guide = listings
         favorites = saved.toSet()
         history = recent.toList()
-        val generation = ++lineupGeneration
-        selectingLineup = items.isNotEmpty()
-        val now = System.currentTimeMillis()
-        lineupExecutor.execute {
-            if (generation != lineupGeneration) return@execute
-            val selectedItems = onNowChannels.select(items, listings, now, loadingGuide)
-            val apply = Runnable {
-                if (generation == lineupGeneration) {
-                    selectingLineup = false
-                    onNowItems = selectedItems
-                    renderShelves()
-                    if (!userSelected) selectedItems.firstOrNull()?.let(::highlight)
+        if (needsSelection) {
+            selectionMinute = now / 60_000
+            wasLoadingGuide = loadingGuide
+            val generation = ++lineupGeneration
+            selectingLineup = items.isNotEmpty()
+            lineupExecutor.execute {
+                if (generation != lineupGeneration) return@execute
+                val selectedItems = onNowChannels.select(items, listings, now, loadingGuide)
+                val apply = Runnable {
+                    if (generation == lineupGeneration) {
+                        selectingLineup = false
+                        if (selectedItems.isNotEmpty() || listings.count > 0 || items.isEmpty()) onNowItems = selectedItems
+                        if (selectedItems.isNotEmpty()) saveOnNow(selectedItems.map { it.id })
+                        renderShelves()
+                        if (!userSelected) onNowItems.firstOrNull()?.let(::highlight)
+                    }
                 }
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) apply.run()
+                else post(apply)
             }
-            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) apply.run()
-            else post(apply)
         }
         renderShelves()
         (selected?.let { old -> channels.firstOrNull { it.id == old.id && guide.now(it, System.currentTimeMillis()) != null } } ?: onNow().firstOrNull()
@@ -248,6 +268,13 @@ class TvHomeScreen(
     }
 
     fun focusNavigation() { nav.getChildAt(1).requestFocus() }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (needsInitialFocus && isShown && right > left && bottom > top) {
+            needsInitialFocus = !nav.getChildAt(1).requestFocus()
+        }
+    }
 
     fun refreshClock() {
         clock.text = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
@@ -267,6 +294,8 @@ class TvHomeScreen(
     }
 
     private fun renderShelves() {
+        val focusedTag = shelves.findFocus()?.tag
+        shelfCards.clear()
         shelves.removeAllViews()
         when (section) {
             "Library" -> {
@@ -284,6 +313,8 @@ class TvHomeScreen(
                 if (recent.isNotEmpty()) shelf("Recently watched", recent)
             }
         }
+        connectShelfNavigation(shelfCards) { nav.getChildAt(if (section == "Library") 3 else 1) }
+        if (focusedTag != null) shelves.findViewWithTag<View>(focusedTag)?.requestFocus()
     }
 
     private fun onNow(): List<Channel> =
@@ -298,6 +329,7 @@ class TvHomeScreen(
             return
         }
         val row = LinearLayout(context)
+        val cards = mutableListOf<View>()
         items.take(40).forEach { channel ->
             val programme = guide.now(channel, System.currentTimeMillis())
             val card = LinearLayout(context).apply {
@@ -307,6 +339,7 @@ class TvHomeScreen(
                 isFocusable = true
                 isClickable = true
                 contentDescription = "${channel.name}, ${programme?.title ?: "Live now"}"
+                tag = "$label:${channel.id}"
                 setOnFocusChangeListener { _, focused -> if (focused) { userSelected = true; highlight(channel) } }
                 setOnClickListener { userSelected = true; highlight(channel); onWatch(channel) }
             }
@@ -351,8 +384,11 @@ class TvHomeScreen(
                 rightMargin = context.dp(8)
                 bottomMargin = context.dp(4)
             })
+            cards.add(card)
         }
+        shelfCards.add(cards)
         shelves.addView(HorizontalScrollView(context).apply {
+            isFocusable = false
             isHorizontalScrollBarEnabled = false
             addView(row, FrameLayout.LayoutParams(-2, -1))
         }, LinearLayout.LayoutParams(-1, context.dp(154)))

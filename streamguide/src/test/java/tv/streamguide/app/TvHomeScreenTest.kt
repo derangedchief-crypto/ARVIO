@@ -67,10 +67,45 @@ class TvHomeScreenTest {
         tasks.remove().run()
         assertTrue(descendants(home).any { it.contentDescription == "CA | CP24, Live news" })
         home.submit(lineup, guide, emptySet(), emptyList())
+        assertEquals("Unchanged lineup must not repeat the scan", 0, tasks.size)
+        home.submit(lineup.toList(), guide, emptySet(), emptyList())
         home.submit(emptyList(), Guide(emptyList()), emptySet(), emptyList())
         tasks.remove().run()
         tasks.remove().run()
         assertFalse(descendants(home).any { it.contentDescription == "CA | CP24, Live news" })
+        logos.close()
+        activity.pause().stop().destroy()
+    }
+
+    @Test fun savedOnNowAppearsBeforeWorkerRunsAndHomeReceivesInitialFocus() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val logos = LogoStore()
+        val tasks = java.util.ArrayDeque<Runnable>()
+        val channel = Channel("CA | CP24", "https://example.test/cp24", group = "CA NEWS", tvgId = "cp24")
+        val now = System.currentTimeMillis()
+        val repository = Repository(activity.get(), "instant-on-now")
+        repository.saveOnNow(listOf(channel.id))
+        val home = TvHomeScreen(activity.get(), logos,
+            lineupExecutor = java.util.concurrent.Executor { tasks.add(it) },
+            initialOnNowIds = Repository(activity.get(), "instant-on-now").onNowIds())
+        activity.get().setContentView(home)
+        activity.visible()
+        home.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
+        home.layout(0, 0, 1920, 1080)
+        home.submit(listOf(channel), Guide(listOf(Programme("cp24", "Live news", now - 1000, now + 60000))),
+            emptySet(), emptyList())
+        fun descendants(view: View): List<View> = listOf(view) +
+            if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
+        assertEquals(1, tasks.size)
+        assertTrue("Saved channels appear without waiting for selection", descendants(home).any {
+            it.contentDescription == "CA | CP24, Live news"
+        })
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val tabs = descendants(home).filterIsInstance<Button>()
+        assertTrue(tabs.single { it.text == "Home" }.hasFocus())
+        assertFalse(tabs.single { it.text == "Hub" }.hasFocus())
         logos.close()
         activity.pause().stop().destroy()
     }

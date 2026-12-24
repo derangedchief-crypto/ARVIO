@@ -47,6 +47,7 @@ class SportsScreen(context: Context, private val art: TvArtwork,
     private lateinit var tabs: LinearLayout
     private lateinit var hero: LinearLayout
     private lateinit var rows: LinearLayout
+    private val shelfCards = mutableListOf<List<View>>()
     private lateinit var scroll: ScrollView
     private lateinit var backdrop: TvArtView
     private val refresh = Runnable { load() }
@@ -126,6 +127,7 @@ class SportsScreen(context: Context, private val art: TvArtwork,
         header.put(home, -2, px(42))
         tabs = row()
         val tabScroll = HorizontalScrollView(context).apply {
+            isFocusable = false
             isHorizontalScrollBarEnabled = false
             addView(tabs)
         }
@@ -156,6 +158,7 @@ class SportsScreen(context: Context, private val art: TvArtwork,
 
         val body = row(true).apply { gravity = Gravity.TOP }
         scroll = ScrollView(context).apply {
+            isFocusable = false
             isVerticalScrollBarEnabled = false
             addView(body)
         }
@@ -277,6 +280,7 @@ class SportsScreen(context: Context, private val art: TvArtwork,
             }, 20, true))
             if (remaining == 0) hero.put(button("Open TV Guide", primary = true) { onGuide() }, px(154), px(42), gap = px(14))
         }
+        shelfCards.clear()
         rows.removeAllViews()
         if (upcoming.isNotEmpty()) {
             val dates = upcoming.map { it.localStart.toLocalDate() }.distinct().sorted()
@@ -300,6 +304,9 @@ class SportsScreen(context: Context, private val art: TvArtwork,
             resultsPages = 0
             render()
         }
+        connectShelfNavigation(shelfCards) {
+            hero.findViewWithTag<View>("watch") ?: hero.findViewWithTag<View>("channels")
+        }
         rows.put(label(if (failures > 0) "Some schedules unavailable  ·  ESPN" else "Scores and schedules by ESPN", 11,
             color = muted).apply { gravity = Gravity.START }, -1, px(34), gap = px(10))
         if (initialFocus && chosen != null && !phone && !isInTouchMode && focused == null) {
@@ -319,6 +326,7 @@ class SportsScreen(context: Context, private val art: TvArtwork,
         val vertical = phone || (results && expanded)
         val rail = row(vertical)
         val viewport = if (vertical) null else HorizontalScrollView(context).apply {
+            isFocusable = false
             isHorizontalScrollBarEnabled = false
             addView(rail)
         }
@@ -341,6 +349,11 @@ class SportsScreen(context: Context, private val art: TvArtwork,
             }
             rail.put(more, if (vertical) -1 else px(115), px(40), gap = gap)
         }
+        // Keep date and results controls reachable without landing on scroll containers.
+        shelfCards.add(listOf(control))
+        val cards = (0 until rail.childCount).map(rail::getChildAt)
+        if (vertical) cards.forEach { shelfCards.add(listOf(it)) }
+        else if (cards.isNotEmpty()) shelfCards.add(cards)
         rows.put(viewport ?: rail, -1)
     }
 

@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -103,7 +104,25 @@ class SportsLayoutTest {
                 Thread.yield()
             } while (sports.findViewWithTag<View>("watch") == null && System.nanoTime() < deadline)
             measure(1920,1080)
+            fun press(code: Int) {
+                val target = requireNotNull(sports.findFocus())
+                target.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+                sports.findFocus()?.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+            }
+            val dates = sports.findViewWithTag<View>("Live & upcoming")
+            assertTrue(dates.requestFocusFromTouch())
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            val live = requireNotNull(sports.findFocus())
+            assertTrue(live.contentDescription.toString().contains("Mavericks"))
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            assertNotSame(live, sports.findFocus())
+            press(KeyEvent.KEYCODE_DPAD_LEFT)
+            assertSame(live, sports.findFocus())
+            press(KeyEvent.KEYCODE_DPAD_UP)
+            assertTrue(dates.hasFocus())
+            press(KeyEvent.KEYCODE_DPAD_UP)
             val watch = sports.findViewWithTag<TextView>("watch")
+            assertTrue(watch.hasFocus())
             assertTrue(watch.requestFocusFromTouch())
             capture("android-tv")
             watch.performClick()

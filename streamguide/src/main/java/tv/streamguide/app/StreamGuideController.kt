@@ -55,12 +55,11 @@ class StreamGuideController(
     private val onPlaybackEvent: (String) -> Unit = {},
     private val initialChannelId: String? = null,
     private val sportsLogo: android.graphics.drawable.Drawable? = null,
+    private val lineupWorker: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor(),
 ) : ContextThemeWrapper(context, R.style.AppTheme) {
     private var pendingHubTune = initialChannelId != null || initialStreamUrl != null
     private val handler = Handler(Looper.getMainLooper())
     private val logos = LogoStore()
-    // XMLTV fetch, parsing and disk writes can occupy the provider worker for seconds.
-    private val lineupWorker = Executors.newSingleThreadExecutor()
     private val artwork = TvArtwork(artworkMetadata)
     private var sportsScreen: SportsScreen? = null
     private lateinit var repository: Repository
@@ -95,6 +94,7 @@ class StreamGuideController(
     private var filter = "all"
     private var searchQuery = ""
     private var fullscreen = false
+    private var guideOverPlayback = false
     private var backPressed = false
     private var searchScreen: SearchScreen? = null
     private var playbackFromSearch = false
@@ -181,8 +181,10 @@ class StreamGuideController(
 
     private fun createUi() {
         root = object : FrameLayout(this) {
-            override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-                handleKeyEvent(event) || super.dispatchKeyEvent(event)
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                val key = desktopKey(event)
+                return handleKeyEvent(key) || super.dispatchKeyEvent(key)
+            }
         }.apply {
             setBackgroundColor(Color.BLACK)
             keepScreenOn = true
@@ -227,7 +229,8 @@ class StreamGuideController(
         }
         screen.previewSlot.addView(video, 0, FrameLayout.LayoutParams(-1, -1))
         root.addView(screen, FrameLayout.LayoutParams(-1, -1))
-        tvHome = TvHomeScreen(this, logos, brandLogo, artwork, lineupWorker).apply {
+        tvHome = TvHomeScreen(this, logos, brandLogo, artwork, lineupWorker,
+            repository.onNowIds(), repository::saveOnNow).apply {
             onSports = ::showSports
             onHub = ::returnToHub
             onGuide = ::showTvGuide
@@ -267,6 +270,7 @@ class StreamGuideController(
     }
 
     private fun showTvHome() {
+        guideOverPlayback = false
         closeSports()
         homeVisible = true
         screen.visibility = View.GONE
@@ -651,6 +655,7 @@ class StreamGuideController(
     }
 
     private fun stopPlayback() {
+        guideOverPlayback = false
         if (playingChannel != null) onPlaybackEvent("stop")
         resumePlayback = false
         playingChannel = null
@@ -685,6 +690,7 @@ class StreamGuideController(
         if (fullscreen) return
         if (player.mediaItemCount == 0) { highlightedChannel?.let(::tune) ?: toast("Select a channel first"); if (player.mediaItemCount == 0) return }
         fullscreen = true
+        guideOverPlayback = false
         onFullscreenChanged(true)
         (video.parent as? android.view.ViewGroup)?.removeView(video)
         tvHome.visibility = View.GONE
@@ -713,8 +719,10 @@ class StreamGuideController(
         root.removeView(video)
         if (openGuide) {
             playbackFromSearch = false
-            searchScreen?.visibility = View.GONE
+            searchScreen?.let { it.close(); root.removeView(it) }
+            searchScreen = null
             showTvGuide()
+            guideOverPlayback = true
         } else if (sportsScreen != null) {
             moveVideoTo(screen.previewSlot)
             sportsScreen?.visibility = View.VISIBLE
@@ -731,6 +739,10 @@ class StreamGuideController(
         if (destroyed) return
         if (!fullscreen && sportsScreen?.dismissPicker() == true) return
         pendingHubTune = false
+        if (guideOverPlayback && !fullscreen && !homeVisible && player.mediaItemCount > 0) {
+            if (searchScreen != null) finishBackNavigation() else enterFullscreen()
+            return
+        }
         if (capturingFrame) return
         if (renderedFrame && playingChannel != null) {
             captureLastFrame {

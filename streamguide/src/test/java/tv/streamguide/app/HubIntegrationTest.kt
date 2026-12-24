@@ -1,6 +1,7 @@
 package tv.streamguide.app
 
 import android.app.Activity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.media3.ui.PlayerView
@@ -194,6 +195,19 @@ class HubIntegrationTest {
         assertEquals(media, player.currentMediaItem)
         assertTrue(player.playWhenReady)
         assertSame(screen.previewSlot, video.parent)
+        screen.onSearch()
+        assertTrue(descendants(controller.view).any { it is SearchScreen })
+        controller.view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
+        controller.view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+        assertFalse(descendants(controller.view).any { it is SearchScreen })
+        assertEquals(View.VISIBLE, screen.visibility)
+        assertEquals(media, player.currentMediaItem)
+        controller.onBackPressed()
+        assertEquals("Guide Back must keep the current media item", media, player.currentMediaItem)
+        assertTrue(player.playWhenReady)
+        assertEquals(View.GONE, screen.visibility)
+        assertEquals(View.GONE, home.visibility)
+        assertTrue(descendants(controller.view).any { it is PlaybackOverlay })
         controller.onBackPressed()
         assertEquals(0, player.mediaItemCount)
         assertFalse(player.playWhenReady)
@@ -386,7 +400,7 @@ class HubIntegrationTest {
         activity.pause().stop().destroy()
     }
 
-    @Test fun homeLogoReturnsToHubAndReleasesPlayerWithoutConfirmation() {
+    @Test fun homeLogoIsDecorativeAndBackReturnsToHubWithoutConfirmation() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         shadowOf(activity.get().packageManager).setSystemFeature("android.hardware.touchscreen", true)
         var exits = 0
@@ -402,7 +416,11 @@ class HubIntegrationTest {
         }
         assertTrue(home.isShown)
         val playerView = descendants(controller.view).filterIsInstance<PlayerView>().single()
-        home.performClick()
+        assertFalse(home.isFocusable)
+        assertFalse(home.isClickable)
+        assertFalse(home.performClick())
+        assertEquals(0, exits)
+        controller.onBackPressed()
         assertEquals(1, exits)
         assertNull(playerView.player)
         assertNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())

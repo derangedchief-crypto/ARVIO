@@ -43,6 +43,7 @@ class SearchScreen(
     private val handler = Handler(Looper.getMainLooper())
     private var generation = 0
     private var closed = false
+    private var focusResultsAfterSearch = false
     private var channels = emptyList<Channel>()
     private var guide = Guide(emptyList())
     private var selected: View? = null
@@ -140,11 +141,15 @@ class SearchScreen(
             }
             override fun afterTextChanged(s: Editable?) {}
         })
+        queryField.setOnKeyListener { _, code, event ->
+            if (code == android.view.KeyEvent.KEYCODE_ENTER || code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) submitSearch()
+                true
+            } else false
+        }
         queryField.setOnEditorActionListener { _, action, _ ->
             if (action == EditorInfo.IME_ACTION_SEARCH) {
-                repository.rememberSearch(queryField.text.toString().trim())
-                hideKeyboard()
-                results.focusSearch(FOCUS_DOWN)?.requestFocus()
+                submitSearch()
                 true
             } else false
         }
@@ -160,6 +165,14 @@ class SearchScreen(
 
     fun focusSearch() { queryField.requestFocus() }
     fun restoreResultFocus() { (selected?.takeIf { it.isAttachedToWindow } ?: queryField).requestFocus() }
+
+    private fun submitSearch() {
+        repository.rememberSearch(queryField.text.toString().trim())
+        hideKeyboard()
+        focusResultsAfterSearch = queryField.text.isNotBlank()
+        handler.removeCallbacks(update)
+        search()
+    }
 
     private fun search() {
         if (closed) return
@@ -181,6 +194,10 @@ class SearchScreen(
                 if (showKinds[1]) row("Programs", matches.programmes.map { (channel, programme) ->
                     Triple(channel, programme.title) { onProgramme(channel, programme) }
                 })
+                if (focusResultsAfterSearch && queryField.hasFocus()) {
+                    results.getFocusables(FOCUS_FORWARD).firstOrNull { it.isClickable }?.requestFocus()
+                }
+                focusResultsAfterSearch = false
             }
         }
     }
@@ -196,6 +213,7 @@ class SearchScreen(
             val card = LinearLayout(context).apply {
                 orientation = VERTICAL
                 isFocusable = true
+                isFocusableInTouchMode = true
                 setPadding(context.dp(8), context.dp(6), context.dp(8), context.dp(6))
                 background = TvStyle.focusBackground(context, Color.rgb(35, 43, 52))
                 contentDescription = "${channel.name}, $subtitle"

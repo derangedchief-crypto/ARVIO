@@ -28,6 +28,21 @@ Search includes an alphabet keyboard usable with a TV remote. Programme details
 open over real programme artwork. Settings continues to expose the app's actual
 refresh and sign-out controls.
 
+## Desktop input in the mobile Live TV layout
+
+- Arrow keys browse listings and cards. In the horizontal mobile Categories
+  strip, Left/Right moves between categories and Down returns to listings.
+  Up from the first listing returns to the visible category strip.
+- Enter and numeric-keypad Enter select; holding either in listings retains
+  the existing favorite action. Escape follows the same playback/guide Back
+  behavior as Android Back.
+- Page Up/Down browses a page of channels. Mouse wheel scrolls listings without
+  tuning; horizontal wheel movement browses time.
+- Physical-keyboard Enter in Search submits and focuses the first available
+  result after the search completes. Typing and text-editing keys remain native.
+- These controls retain the phone layout and existing touch gestures.
+  BlueStacks-specific key interception still requires testing in BlueStacks.
+
 ## Visual research
 
 - Rogers official interactive tutorial, version 202.0.2:
@@ -68,10 +83,32 @@ Unit-test visual baselines use fixtures and do not establish device playback.
 
 ## Revised X1-style version
 
-- TV Categories uses at most 208dp / 24% of the screen with 34dp rows,
-  13sp labels and borderless inactive entries. Home stays at the top;
-  the scrolling list extends to the bottom without a TV Guide footer.
-  Right focuses the listings. Mobile chips retain their touch sizing.
+- Home and Sports shelves move directly between cards on each D-pad press,
+  including offscreen cards and unequal row lengths. Scroll containers are
+  not focus targets. Home preserves the focused card across shelf refreshes.
+- Playback actions use compact rounded pills, consistent drawn icons and
+  cyan focus outlines. Recent-channel pills are separated and labelled rather
+  than appearing as oversized action tiles.
+
+- On Now has a dedicated worker so provider/XMLTV downloads cannot hold up
+  selection. It restores up to 40 saved channel IDs from profile preferences as
+  soon as the lineup is available, reuses channel classifications, and avoids
+  rescanning unchanged submissions within the same minute. Programme lookup
+  no longer builds an entire future schedule for each candidate.
+- TV Home requests Home-tab focus after its first layout, preventing Android's
+  initial first-child focus from highlighting Hub alongside selected Home.
+
+- TV Categories now occupies at most 208dp / 24% of the screen, with 34dp
+  rows, 13sp labels and borderless inactive entries. Mobile category chips
+  retain their touch sizing.
+- Removed the redundant TV Guide footer and divider from Categories; Right
+  returns focus to listings and the category list uses the freed space.
+- Sports uses the Hub 8 channel drawer on TV and bottom sheet on phones.
+  Watch Live plays a single match directly; Channels opens the picker.
+  Cancelling leaves Sports and playback untouched.
+- Home and Guide branding is decorative, not a clickable or focusable control.
+- Back from Guide opened over playback restores that same fullscreen stream;
+  Back from fullscreen retains the existing stop-and-return behavior.
 
 - Hub Home startup restores cached categories even when Continue Watching or
   placeholder rows arrive first. Fresh rows remain intact, and delayed skeleton

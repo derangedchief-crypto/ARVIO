@@ -31,6 +31,36 @@ class SearchScreenTest {
         override fun awaitTermination(timeout: Long, unit: TimeUnit) = stopped
     }
 
+    @Test fun physicalEnterWaitsForResultsAndFocusesWithoutPlaying() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val logos = LogoStore()
+        val screen = SearchScreen(activity.get(), Repository(activity.get(), "keyboard-search"),
+            logos, worker = ImmediateExecutor())
+        activity.get().setContentView(screen)
+        screen.measure(View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY))
+        screen.layout(0, 0, 720, 1280)
+        screen.submit(listOf(Channel("CNN", "https://example.test/live.ts")), Guide(emptyList()))
+        var plays = 0
+        screen.onChannel = { plays++ }
+        screen.queryField.requestFocus()
+        screen.queryField.setText("cnn")
+        for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+            screen.dispatchKeyEvent(android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_ENTER))
+        }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+        assertEquals(listOf("cnn"), Repository(activity.get(), "keyboard-search").searches())
+        screen.measure(View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY))
+        screen.layout(0, 0, 720, 1280)
+        assertEquals("CNN, No information", screen.findFocus()?.contentDescription)
+        assertEquals(0, plays)
+        screen.close()
+        logos.close()
+        activity.pause().stop().destroy()
+    }
+
     @Test fun fullScreenSearchHasChannelCardsProgrammeMatchesAndPersistentHistory() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         val repository = Repository(activity.get(), "search-test")
